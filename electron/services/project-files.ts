@@ -6,11 +6,13 @@ import { createDocument, validateDocument, buildRom, type ProjectDocument } from
 import { profile } from "#core/profiles/run-bun.js"
 import { readSpecies, type Species } from "#core/pokemon/stats.js"
 import { readItems, type Item } from "#core/item/items.js"
+import { readMoves, type Move } from "#core/move/moves.js"
+import { exportArtworkArchive, importArtworkArchive, maxArchiveSize } from "#core/item/artwork-archive.js"
 import type { SessionData } from "#core/project/session.js"
-import type { ProjectCommand, ProjectErrorCode, ProjectResult } from "#shared/ipc/desktop.js"
+import type { ArtworkCommand, ProjectCommand, ProjectErrorCode, ProjectResult } from "#shared/ipc/desktop.js"
 import { appPaths } from "../paths.js"
 
-const maxProjectSize = 1024 * 1024
+const maxProjectSize = 4 * 1024 * 1024
 
 class ProjectError extends Error {
   constructor(readonly projectCode: ProjectErrorCode, message: string, cause?: unknown) {
@@ -22,6 +24,7 @@ interface ProjectBase {
   base: Uint8Array
   species: Species[]
   items: Item[]
+  moves: Move[]
 }
 
 interface ActiveProject {
@@ -60,9 +63,9 @@ export async function loadBase(): Promise<ProjectBase> {
     throw failure("BASE_UNAVAILABLE", "物种字典缺失或格式错误，请检查 resources/data/pokemon.json。", cause)
   }
   try {
-    return { base, species, items: readItems(base) }
+    return { base, species, items: readItems(base), moves: readMoves(base) }
   } catch (cause) {
-    throw failure("BASE_UNAVAILABLE", "无法解析底版中的道具表。", cause)
+    throw failure("BASE_UNAVAILABLE", "无法解析底版中的道具表或技能表。", cause)
   }
 }
 
@@ -76,7 +79,7 @@ async function readProject(filename: string): Promise<string> {
   checkExtension(filename, ".rbproj")
   const info = await fs.lstat(filename)
   if (!info.isFile() || info.size > maxProjectSize) {
-    throw failure("INVALID_PROJECT", "请选择不超过 1 MiB 的工程文件。")
+    throw failure("INVALID_PROJECT", "请选择不超过 4 MiB 的工程文件。")
   }
   return fs.readFile(filename, "utf8")
 }
@@ -127,6 +130,7 @@ export function createProjectFiles(dialog: ProjectDialogs, getBase: typeof loadB
   let active: ActiveProject | null = null
   let resources: ProjectBase | null = null
   const projectFilters = [{ name: "RB Studio 工程", extensions: ["rbproj"] }]
+  const artworkFilters = [{ name: "道具图标压缩包", extensions: ["zip"] }]
 
   async function selectTarget(title: string, defaultPath: string, exportRom = false): Promise<string | null> {
     const filters = exportRom ? [{ name: "GBA ROM", extensions: ["gba"] }] : projectFilters
@@ -137,9 +141,43 @@ export function createProjectFiles(dialog: ProjectDialogs, getBase: typeof loadB
     return result.filePath
   }
 
-  async function run(command: ProjectCommand, input?: unknown): Promise<SessionData | { name: string } | null> {
+  async function importArtwork() {
+    const result = await dialog.showOpenDialog({ title: "替换图标", properties: ["openFile"], filters: artworkFilters })
+    const [filename] = result.filePaths
+    if (result.canceled || !filename) return null
+    checkExtension(filename, ".zip")
+    const info = await fs.lstat(filename)
+    if (!info.isFile() || info.size > maxArchiveSize) throw failure("INVALID_ARTWORK", "请选择不超过 256 KiB 的图标 ZIP。")
+    const bytes = await fs.readFile(filename)
+    try {
+      return { name: path.basename(filename), artwork: importArtworkArchive(bytes) }
+    } catch (cause) {
+      const message = cause instanceof Error && /[\u4e00-\u9fff]/.test(cause.message) ? cause.message : "压缩包或图标数据损坏。"
+      throw failure("INVALID_ARTWORK", message, cause)
+    }
+  }
+
+  async function exportArtwork(input: unknown) {
+    if (!input || typeof input !== "object" || Object.keys(input).length !== 2 || !("id" in input) || !("artwork" in input) ||
+      typeof input.id !== "number" || !Number.isInteger(input.id) || input.id < 0 || input.id >= profile.itemCount ||
+      typeof input.artwork !== "string") throw failure("INVALID_REQUEST", "无效的图标导出请求。")
+    let bytes: Uint8Array
+    try {
+      bytes = exportArtworkArchive(input.artwork)
+    } catch (cause) {
+      throw failure("INVALID_ARTWORK", "无法导出当前图标，请检查图标和调色板。", cause)
+    }
+    const defaultPath = `item-${String(input.id).padStart(4, "0")}.zip`
+    const result = await dialog.showSaveDialog({ title: "导出图标", defaultPath, filters: artworkFilters })
+    if (result.canceled || !result.filePath) return null
+    checkExtension(result.filePath, ".zip")
+    await writeNew(result.filePath, bytes)
+    return { name: path.basename(result.filePath) }
+  }
+
+  async function run(command: ProjectCommand | ArtworkCommand, input?: unknown): Promise<SessionData | { name: string } | null> {
     resources ??= await getBase()
-    const { base, species, items } = resources
+    const { base, species, items, moves } = resources
     function validate(document: unknown): ProjectDocument {
       try {
         return validateDocument(document, base)
@@ -164,7 +202,7 @@ export function createProjectFiles(dialog: ProjectDialogs, getBase: typeof loadB
       }
       const document = validate(parsed)
       active = { filename, text }
-      return { name: path.basename(filename), species, items, document }
+      return { name: path.basename(filename), species, items, moves, document }
     }
 
     if (command === "create") {
@@ -174,9 +212,11 @@ export function createProjectFiles(dialog: ProjectDialogs, getBase: typeof loadB
       const text = JSON.stringify(document, null, 2) + "\n"
       await writeNew(filename, text)
       active = { filename, text }
-      return { name: path.basename(filename), species, items, document }
+      return { name: path.basename(filename), species, items, moves, document }
     }
     if (!active) throw failure("NO_PROJECT", "请先新建或打开工程。")
+    if (command === "import-artwork") return importArtwork()
+    if (command === "export-artwork") return exportArtwork(input)
     const document = validate(input)
     if (command === "export") {
       const target = await selectTarget("导出 ROM 到新文件", `${path.parse(active.filename).name}.gba`, true)
@@ -195,7 +235,7 @@ export function createProjectFiles(dialog: ProjectDialogs, getBase: typeof loadB
   }
 
   let busy = false
-  return async (command: ProjectCommand, input?: unknown): Promise<ProjectResult> => {
+  return async (command: ProjectCommand | ArtworkCommand, input?: unknown): Promise<ProjectResult> => {
     if (busy) return { code: "BUSY", message: "工程操作进行中，请稍后再试。" }
     busy = true
     try {

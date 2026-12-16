@@ -1,5 +1,14 @@
 import { profile } from "#core/profiles/run-bun.js"
 
+export function setTestDescriptions(base: Uint8Array): void {
+  const view = new DataView(base.buffer, base.byteOffset, base.byteLength)
+  for (let id = 0; id < profile.itemCount; id += 1) {
+    view.setUint32(profile.itemStart + id * profile.itemStride + 0x14, 0x08000400, true)
+  }
+  base.set([0xbb, 0xfe, 0xbc, 0xff], 0x400)
+  base.fill(0xff, profile.freeStart, profile.freeEnd)
+}
+
 export function setTestItemIcon(base: Uint8Array, id: number): void {
   const view = new DataView(base.buffer, base.byteOffset, base.byteLength)
   const entry = profile.itemIconStart + id * profile.itemIconStride

@@ -1,50 +1,81 @@
 import { profile } from "../profiles/run-bun.js"
-import { readItemIcon } from "./icon.js"
+import { romPointerBase } from "../rom/free-space.js"
+import { decodeGameText, encodeGameText } from "../text/game-text.js"
+import { readItemArtwork, renderArtwork } from "./icon.js"
+import { berryFields, berryOffset, hasBerryData, isBerryField, readBerry, type BerryField, type BerryValues } from "./berry.js"
+import { pockets } from "./pocket.js"
 
 export interface Item {
   id: number
   name: string
+  description: string
+  artwork: string
   icon: Uint8ClampedArray<ArrayBuffer> | null
   original: ItemValues
+  berry?: BerryValues
 }
 
-export interface ItemValues {
-  price: number
-  flingPower: number
-}
+export type ItemValues = Record<typeof itemFields[number]["key"], number>
+export type ItemField = keyof ItemValues | BerryField
 
-export type ItemField = keyof ItemValues
+export const itemTextFields = [
+  { key: "name", label: "名称", offset: 0, maximum: 13, rows: 1 },
+  { key: "description", label: "描述", offset: 0x14, maximum: 63, rows: 3 },
+] as const
 
-export interface ItemChange {
-  id: number
-  field: ItemField
-  value: number
-}
+export type ItemTextField = typeof itemTextFields[number]["key"]
+export type ItemChange =
+  | { id: number; field: ItemField; value: number }
+  | { id: number; field: "name"; value: string }
+  | { id: number; field: "description"; value: string }
+  | { id: number; field: "artwork"; value: string }
 
 export const itemFields = [
   { key: "price", label: "价格", maximum: 65535, offset: 0x10 },
+  { key: "holdEffect", label: "携带效果", maximum: 255, offset: 0x12 },
+  { key: "holdEffectParam", label: "效果参数", maximum: 255, offset: 0x13 },
+  { key: "importance", label: "重要度", maximum: 2, offset: 0x18 },
+  { key: "exitsBagOnUse", label: "使用后退出背包", maximum: 1, offset: 0x19 },
+  { key: "pocket", label: "背包分类", maximum: pockets.length, offset: 0x1a },
+  { key: "type", label: "使用类型", maximum: 26, offset: 0x1b },
+  { key: "fieldUseFunc", label: "场外使用函数", maximum: 0xffffffff, offset: 0x1c },
   { key: "flingPower", label: "投掷伤害", maximum: 255, offset: 0x29 },
-] as const satisfies ReadonlyArray<{ key: ItemField; label: string; maximum: number; offset: number }>
+] as const
 
-const textMap: Record<number, string> = {
-  0x00: " ", 0x01: "À", 0x02: "Á", 0x03: "Â", 0x04: "Ç", 0x05: "È", 0x06: "É",
-  0x07: "Ê", 0x08: "Ë", 0x09: "Ì", 0x0b: "Î", 0x0c: "Ï", 0x0d: "Ò", 0x0e: "Ó",
-  0x0f: "Ô", 0x10: "Œ", 0x11: "Ù", 0x12: "Ú", 0x13: "Û", 0x14: "Ñ", 0x15: "ß",
-  0x16: "à", 0x17: "á", 0x19: "ç", 0x1a: "è", 0x1b: "é", 0x1c: "ê", 0x1d: "ë",
-  0x1e: "ì", 0x20: "î", 0x21: "ï", 0x22: "ò", 0x23: "ó", 0x24: "ô", 0x25: "œ",
-  0x26: "ù", 0x27: "ú", 0x28: "û", 0x29: "ñ", 0x2a: "º", 0x2b: "ª", 0x2d: "&",
-  0x2e: "+", 0x35: "=", 0x36: ";", 0x51: "¿", 0x52: "¡", 0x5a: "Í", 0x5b: "%",
-  0x5c: "(", 0x5d: ")", 0x68: "â", 0x6f: "í", 0x79: "↑", 0x7a: "↓", 0x7b: "←",
-  0x7c: "→", 0x85: "<", 0x86: ">", 0xac: "?", 0xad: ".", 0xae: "-", 0xaf: "·",
-  0xb0: "…", 0xb1: "“", 0xb2: "”", 0xb3: "‘", 0xb4: "’", 0xb5: "♂", 0xb6: "♀",
-  0xb7: "¥", 0xb8: ",", 0xb9: "×", 0xba: "/", 0xf0: ":", 0xf1: "Ä", 0xf2: "Ö",
-  0xf3: "Ü", 0xf4: "ä", 0xf5: "ö", 0xf6: "ü",
+export function readItemNumber(view: DataView, field: ItemField, offset: number): number {
+  if (field === "price") return view.getUint16(offset, true)
+  if (field === "fieldUseFunc") return view.getUint32(offset, true)
+  return view.getUint8(offset)
 }
 
-for (let index = 0; index < 10; index += 1) textMap[0xa1 + index] = String(index)
-for (let index = 0; index < 26; index += 1) {
-  textMap[0xbb + index] = String.fromCharCode(65 + index)
-  textMap[0xd5 + index] = String.fromCharCode(97 + index)
+export const numericItemFields = [...itemFields, ...berryFields]
+export const allItemFields = [...itemTextFields, ...numericItemFields, { key: "artwork", label: "图标与调色板", offset: 0 } as const]
+
+export function originalItemValue(item: Item, field: ItemField): number {
+  if (!isBerryField(field)) return item.original[field]
+  if (!item.berry) throw new RangeError("该道具没有对应的树果产量记录。")
+  return item.berry[field]
+}
+
+export function isItemTextField(field: string): field is ItemTextField {
+  return itemTextFields.some(entry => entry.key === field)
+}
+
+export function encodeItemText(field: ItemTextField, value: string): Uint8Array {
+  const { label, maximum, rows } = itemTextFields.find(entry => entry.key === field)!
+  if (typeof value !== "string" || (field === "name" && !value.trim())) throw new Error(`道具${label}无效。`)
+  if (value.split("\n").length > rows) throw new RangeError(`道具${label}最多 ${rows} 行。`)
+  const bytes = encodeGameText(value)
+  if (bytes.length > maximum + 1) throw new RangeError(`道具${label}最多 ${maximum} 字节。`)
+  return bytes
+}
+
+export function readItemText(bytes: Uint8Array, field: ItemTextField, offset: number): string {
+  if (field === "name") return decodeGameText(bytes.subarray(offset, offset + itemTextFields[0].maximum + 1))
+  const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength)
+  const start = view.getUint32(offset, true) - romPointerBase
+  if (start < 0 || start >= bytes.length) throw new RangeError("道具描述指针超出底版范围。")
+  return decodeGameText(bytes.subarray(start, start + itemTextFields[1].maximum + 1))
 }
 
 /** 道具表和图标表按槽位关联。底版槽位 581 的记录内编号为 574，不能按记录内编号重排。 */
@@ -56,51 +87,25 @@ export function readItems(bytes: Uint8Array): Item[] {
 
   const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength)
   return Array.from({ length: profile.itemCount }, (_, id) => {
-    const offset = profile.itemStart + id * profile.itemStride
+    const artwork = readItemArtwork(view, itemOffset(id, "artwork"))
+    const original = {} as ItemValues
+    for (const { key } of itemFields) original[key] = readItemNumber(view, key, itemOffset(id, key))
     return {
-      id,
-      name: decodeItemName(bytes.subarray(offset, offset + 14)),
-      icon: readItemIcon(view, id),
-      original: {
-        price: view.getUint16(itemOffset(id, "price"), true),
-        flingPower: view.getUint8(itemOffset(id, "flingPower")),
-      },
+      id, original, artwork, icon: renderArtwork(artwork),
+      berry: hasBerryData(id) ? readBerry(view, id) : undefined,
+      name: readItemText(bytes, "name", itemOffset(id, "name")),
+      description: readItemText(bytes, "description", itemOffset(id, "description")),
     }
   })
 }
 
 /** 返回道具字段相对 ROM 起点的字节偏移，编号超出 0–757 或字段未知时拒绝访问。 */
-export function itemOffset(id: number, field: ItemField): number {
-  const definition = itemFields.find(item => item.key === field)
+export function itemOffset(id: number, field: ItemChange["field"]): number {
+  const definition = allItemFields.find(item => item.key === field)
   if (!definition || !Number.isInteger(id) || id < 0 || id >= profile.itemCount) {
     throw new RangeError("工程包含无效的道具编号或字段。")
   }
+  if (field === "artwork") return profile.itemIconStart + id * profile.itemIconStride
+  if (isBerryField(field)) return berryOffset(id, field)
   return profile.itemStart + id * profile.itemStride + definition.offset
-}
-
-function decodeItemName(bytes: Uint8Array): string {
-  if (!bytes.includes(0xff)) throw new Error("道具名称缺少终止符。")
-  const characters: string[] = []
-  for (let index = 0; index < bytes.length; index += 1) {
-    const value = bytes[index]!
-    if (value === 0xff) break
-    if (value === 0xfc && bytes[index + 1] === 0x0c && bytes[index + 2] === 0xfb) {
-      characters.push("TALL_PLUS")
-      index += 2
-    } else if (value === 0x55 && bytes[index + 1] === 0x56 && bytes[index + 2] === 0x57 && bytes[index + 3] === 0x58 && bytes[index + 4] === 0x59) {
-      characters.push("POKEBLOCK")
-      index += 4
-    } else if (value === 0x53 && bytes[index + 1] === 0x54) {
-      characters.push("PKMN")
-      index += 1
-    } else if (value === 0x2c) characters.push("SUPER_ER")
-    else if (value === 0x34) characters.push("LV")
-    else if (value === 0x53) characters.push("PK")
-    else if (value === 0x77) characters.push("UNK_SPACER")
-    else if (value === 0x84) characters.push("SUPER_E")
-    else if (value === 0xa0) characters.push("SUPER_RE")
-    else if (textMap[value] !== undefined) characters.push(textMap[value])
-    else throw new Error("道具名称包含未知字符。")
-  }
-  return characters.join("")
 }

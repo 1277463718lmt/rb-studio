@@ -1,5 +1,5 @@
 import { dialog, type BrowserWindow, type MessageBoxSyncOptions } from "electron"
-import { projectCommands } from "#shared/ipc/desktop.js"
+import { artworkCommands, projectCommands } from "#shared/ipc/desktop.js"
 import { createProjectFiles, type ProjectDialogs, type loadBase } from "../services/project-files.js"
 
 interface WindowDialogs extends ProjectDialogs {
@@ -16,10 +16,10 @@ export function registerProject(window: BrowserWindow, dialogs: WindowDialogs = 
   showMessageBoxSync: options => dialog.showMessageBoxSync(window, options),
 }, getBase?: typeof loadBase) {
   const run = createProjectFiles(dialogs, getBase)
-  for (const command of projectCommands) {
-    const needsDocument = command !== "create" && command !== "open"
+  for (const command of [...projectCommands, ...artworkCommands]) {
+    const needsInput = command !== "create" && command !== "open" && command !== "import-artwork"
     window.webContents.ipc.handle(`project:${command}:v1`, (event, ...args: unknown[]) => {
-      if (event.senderFrame !== window.webContents.mainFrame || args.length !== Number(needsDocument)) {
+      if (event.senderFrame !== window.webContents.mainFrame || args.length !== Number(needsInput)) {
         return { code: "INVALID_REQUEST", message: "无效的工程操作。" }
       }
       return run(command, args[0])

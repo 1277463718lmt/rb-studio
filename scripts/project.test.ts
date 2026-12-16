@@ -3,19 +3,32 @@ import fs from "node:fs/promises"
 import os from "node:os"
 import path from "node:path"
 import { test } from "node:test"
+import { decode, encode } from "fast-png"
+import { strToU8, unzipSync, zipSync } from "fflate"
 import { ProjectSession } from "#core/project/session.js"
 import { createDocument, buildRom, validateDocument, type PokemonStatChange } from "#core/project/document.js"
 import { profile } from "#core/profiles/run-bun.js"
-import { readItems, type Item } from "#core/item/items.js"
+import { encodeMoveName, moveFields, readMoves, type Move } from "#core/move/moves.js"
+import { encodeItemText, itemFields, itemOffset, readItems, type Item, type ItemValues } from "#core/item/items.js"
+import { exportArtworkArchive, importArtworkArchive } from "#core/item/artwork-archive.js"
+import { normalizeGameText } from "#core/text/game-text.js"
 import { createProjectFiles } from "#electron/services/project-files.js"
-import { setTestItemIcon } from "./item-fixture.js"
+import { setTestDescriptions, setTestItemIcon } from "./item-fixture.js"
 
 const change: PokemonStatChange = { id: 1, field: "hp", value: 100 }
+const testItemValues: ItemValues = {
+  price: 0, holdEffect: 140, holdEffectParam: 0, importance: 0, exitsBagOnUse: 0,
+  pocket: 8, type: 4, fieldUseFunc: 0x0811daa5, flingPower: 80,
+}
+
+function previousDocument({ format, baseSha256, changes, itemChanges }: ReturnType<typeof createDocument>, version: number) {
+  return { format, version, baseSha256, changes, itemChanges }
+}
 
 test("session keeps only net differences and tracks the saved revision", () => {
   const original = { hp: 50, attack: 50, defense: 50, speed: 50, spAttack: 50, spDefense: 50 }
   const species = [{ id: 1, name: "Test", code: "Species1", original }]
-  const session = new ProjectSession({ name: "test", document: createDocument(), species, items: [] })
+  const session = new ProjectSession({ name: "test", document: createDocument(), species, items: [], moves: [] })
   session.edit(change)
   session.markSaved("test")
   session.edit({ ...change, value: 255 })
@@ -31,8 +44,8 @@ test("session keeps only net differences and tracks the saved revision", () => {
 
 test("item changes validate, undo, migrate, and export without changing adjacent bytes", () => {
   const base = new Uint8Array(profile.size).fill(45)
-  const item: Item = { id: 1, name: "Test Item", icon: null, original: { price: 11565, flingPower: 45 } }
-  const session = new ProjectSession({ name: "items", species: [], items: [{ ...item, id: 0 }, item], document: createDocument() })
+  const item: Item = { id: 1, name: "Test Item", description: "Test", icon: null, artwork: "", original: { ...testItemValues, price: 11565, flingPower: 45 } }
+  const session = new ProjectSession({ name: "items", species: [], moves: [], items: [{ ...item, id: 0 }, item], document: createDocument() })
   session.edit({ id: 1, field: "price", value: 30000 })
   session.edit({ id: 1, field: "flingPower", value: 80 })
   assert.equal(session.itemValue(1, "price"), 30000)
@@ -63,6 +76,7 @@ test("item changes validate, undo, migrate, and export without changing adjacent
 
 test("item names come from the ROM slot and boundary values round trip", () => {
   const base = new Uint8Array(profile.size).fill(0xff)
+  setTestDescriptions(base)
   base.set([0xac, 0xac, 0xff, 0xbb], profile.itemStart)
   base.set([0xca, 0xe3, 0xdf, 0x1b, 0, 0xbc, 0xd5, 0xe0, 0xe0, 0xff], profile.itemStart + profile.itemStride)
   const document = createDocument([], [
@@ -74,8 +88,10 @@ test("item names come from the ROM slot and boundary values round trip", () => {
   assert.equal(items[0]?.name, "??")
   assert.equal(items[1]?.name, "Poké Ball")
   assert.equal(items[2]?.name, "")
-  assert.deepEqual(items[0]?.original, { price: 0, flingPower: 0 })
-  assert.deepEqual(items[757]?.original, { price: 65535, flingPower: 255 })
+  assert.equal(items[0]?.original.price, 0)
+  assert.equal(items[0]?.original.flingPower, 0)
+  assert.equal(items[757]?.original.price, 65535)
+  assert.equal(items[757]?.original.flingPower, 255)
   base.set([0x53, 0x54, 0, 0xff], profile.itemStart)
   assert.equal(readItems(base)[0]?.name, "PKMN ")
   assert.throws(() => readItems(base.subarray(1)))
@@ -85,6 +101,7 @@ test("item names come from the ROM slot and boundary values round trip", () => {
 
 test("item icons use tiled 4bpp pixels, transparent index zero and compressed BGR555 palettes", () => {
   const base = new Uint8Array(profile.size).fill(0xff)
+  setTestDescriptions(base)
   setTestItemIcon(base, 1)
   const items = readItems(base)
   assert.equal(items[0]?.icon, null)
@@ -102,6 +119,236 @@ test("item icons use tiled 4bpp pixels, transparent index zero and compressed BG
   assert.equal(readItems(base)[1]?.icon, null)
 })
 
+test("text edits survive reopen, undo and export without modifying shared descriptions", () => {
+  const base = new Uint8Array(profile.size).fill(0xff)
+  setTestDescriptions(base)
+  base.set([0xbb, 0xbc, 0xff], profile.itemStart)
+  const items = readItems(base)
+  assert.equal(items[0]?.description, "A\nB")
+  const session = new ProjectSession({ name: "text", species: [], items, moves: [], document: createDocument() })
+  session.edit({ id: 0, field: "name", value: "Poké Ball" })
+  session.edit({ id: 0, field: "description", value: "New!\nPKMN" })
+  session.markSaved("text")
+  session.undo()
+  assert.equal(session.itemText(0, "description"), "A\nB")
+  session.redo()
+  assert.equal(session.dirty, false)
+  session.edit({ id: 1, field: "description", value: "POKEBLOCK" })
+  const document = validateDocument(JSON.parse(JSON.stringify(session.serialize())), base)
+  const output = buildRom(document, base)
+  const updated = readItems(output)
+  assert.equal(updated[0]?.name, "Poké Ball")
+  assert.equal(updated[0]?.description, "New!\nPKMN")
+  assert.equal(updated[1]?.description, "POKEBLOCK")
+  assert.equal(updated[2]?.description, "A\nB")
+  assert.equal(output[profile.itemStart + 14], 0xff)
+  assert.deepEqual(output.slice(0x400, 0x404), base.slice(0x400, 0x404))
+  assert.equal(base[profile.freeStart], 0xff)
+  assert.equal(base[profile.itemStart], 0xbb)
+  assert.deepEqual([...encodeItemText("name", "PKMN")], [0x53, 0x54, 0xff])
+  assert.deepEqual([...encodeItemText("description", "A\nB")], [0xbb, 0xfe, 0xbc, 0xff])
+  session.edit({ id: 0, field: "name", value: "AB" })
+  assert.equal(session.serialize().itemChanges.length, 2)
+  assert.throws(() => validateDocument(previousDocument(document, 2), base))
+  const legacy = createDocument([], [{ id: 3, field: "price", value: 100 }])
+  assert.deepEqual(validateDocument(previousDocument(legacy, 2), base), legacy)
+  base[profile.freeStart] = 0
+  assert.throws(() => buildRom(document, base), /预留空间/)
+  base.fill(0, itemOffset(0, "description"), itemOffset(0, "description") + 4)
+  assert.throws(() => readItems(base), /指针/)
+})
+
+test("item attributes undo individually and preserve nearby bytes", () => {
+  const base = new Uint8Array(profile.size).fill(0xff)
+  setTestDescriptions(base)
+  new DataView(base.buffer).setUint32(itemOffset(2, "fieldUseFunc"), testItemValues.fieldUseFunc, true)
+  const items = readItems(base)
+  const session = new ProjectSession({ name: "stone", species: [], items, moves: [], document: createDocument() })
+  for (const { key } of itemFields) session.edit({ id: 1, field: key, value: testItemValues[key] })
+  session.undo()
+  assert.equal(session.itemValue(1, "flingPower"), 255)
+  assert.equal(session.itemValue(1, "pocket"), 8)
+  session.redo()
+  const document = session.serialize()
+  assert.throws(() => validateDocument(previousDocument(document, 3), base))
+  assert.deepEqual(validateDocument(previousDocument(document, 4), base), document)
+  const output = buildRom(document, base)
+  const start = profile.itemStart + profile.itemStride
+  assert.deepEqual(readItems(output)[1]?.original, testItemValues)
+  assert.deepEqual([...output.slice(start + 0x10, start + 0x14)], [0, 0, 140, 0])
+  assert.deepEqual([...output.slice(start + 0x18, start + 0x20)], [0, 0, 8, 4, 0xa5, 0xda, 0x11, 8])
+  assert.deepEqual([...output.slice(start + 0x28, start + 0x2b)], [255, 80, 255])
+  assert.throws(() => session.edit({ id: 1, field: "pocket", value: 0 }))
+  assert.equal(session.itemValue(1, "pocket"), 8)
+  assert.throws(() => buildRom(createDocument([], [{ id: 1, field: "fieldUseFunc", value: 123 }]), base))
+  const legacy = createDocument([], [{ id: 1, field: "name", value: "Stone" }])
+  assert.deepEqual(validateDocument(previousDocument(legacy, 3), base), legacy)
+})
+
+test("berry yields follow ROM slots across pocket edits, undo, reopen and export", () => {
+  const base = new Uint8Array(profile.size).fill(0xff)
+  setTestDescriptions(base)
+  const first = 0x006843d4 + 0x0a
+  const last = first + 67 * 0x1c
+  base.set([90, 30], first)
+  base.set([3, 1], last)
+  base[itemOffset(514, "pocket")] = 5
+  const items = readItems(base)
+  assert.equal(items.filter(item => item.berry).length, 68)
+  assert.equal(items[513]?.berry, undefined)
+  assert.deepEqual(items[514]?.berry, { minYield: 30, maxYield: 90 })
+  assert.deepEqual(items[581]?.berry, { minYield: 1, maxYield: 3 })
+  assert.equal(items[582]?.berry, undefined)
+  const data = { name: "berries", species: [], items, moves: [] }
+  const session = new ProjectSession({ ...data, document: createDocument() })
+  session.edit({ id: 1, field: "pocket", value: 5 })
+  session.edit({ id: 514, field: "pocket", value: 1 })
+  assert.throws(() => session.edit({ id: 1, field: "minYield", value: 1 }), /没有对应/)
+  assert.throws(() => session.edit({ id: 514, field: "minYield", value: 91 }), /不能超过/)
+  assert.throws(() => session.edit({ id: 514, field: "maxYield", value: 29 }), /不能超过/)
+  session.edit({ id: 514, field: "maxYield", value: 120 })
+  session.edit({ id: 514, field: "minYield", value: 100 })
+  assert.throws(() => session.edit({ id: 514, field: "maxYield", value: 90 }), /不能超过/)
+  session.undo()
+  assert.equal(session.itemValue(514, "minYield"), 30)
+  session.redo()
+  session.edit({ id: 581, field: "minYield", value: 0 })
+  session.edit({ id: 581, field: "maxYield", value: 255 })
+  const snapshot = session.serialize()
+  snapshot.itemChanges.reverse()
+  assert.throws(() => validateDocument(previousDocument(snapshot, 4), base), /版本/)
+  assert.deepEqual(validateDocument(previousDocument(snapshot, 5), base), snapshot)
+  const document = validateDocument(JSON.parse(JSON.stringify(snapshot)), base)
+  const reopened = new ProjectSession({ ...data, document })
+  assert.equal(reopened.itemValue(514, "minYield"), 100)
+  assert.equal(reopened.itemValue(514, "maxYield"), 120)
+  assert.equal(reopened.itemValue(514, "pocket"), 1)
+  const output = buildRom(reopened.serialize(), base)
+  assert.deepEqual([...output.slice(first, first + 2)], [120, 100])
+  assert.deepEqual([...output.slice(last, last + 2)], [255, 0])
+  for (const offset of [first, first + 1, last, last + 1, itemOffset(1, "pocket"), itemOffset(514, "pocket")]) {
+    output[offset] = base[offset]!
+  }
+  assert.ok(Buffer.from(output.buffer).equals(base))
+  reopened.edit({ id: 514, field: "minYield", value: 30 })
+  reopened.edit({ id: 514, field: "maxYield", value: 90 })
+  assert.deepEqual(reopened.serialize().itemChanges.filter(entry => entry.id === 514), [{ id: 514, field: "pocket", value: 1 }])
+  for (const value of [-1, 1.5, 91, 256]) {
+    assert.throws(() => buildRom(createDocument([], [{ id: 514, field: "minYield", value }]), base))
+  }
+  assert.throws(() => buildRom(createDocument([], [{ id: 582, field: "maxYield", value: 10 }]), base), /没有对应/)
+})
+
+test("indexed PNG and PAL edits persist without replacing shared icon data", () => {
+  const base = new Uint8Array(profile.size).fill(0xff)
+  setTestDescriptions(base)
+  setTestItemIcon(base, 1)
+  setTestItemIcon(base, 2)
+  const items = readItems(base)
+  const data = new Uint8Array(24 * 24)
+  data[1] = 1
+  data[24 * 8 + 16] = 1
+  const png = encode({ width: 24, height: 24, depth: 8, channels: 1, data, palette: [[0, 0, 0], [255, 0, 0]] })
+  const pal = ["JASC-PAL", "0100", "16", "0 0 0", "0 255 0", ...Array(14).fill("0 0 0")].join("\n")
+  const value = importArtworkArchive(zipSync({ "icon.png": png, "icon.pal": strToU8(pal) }))
+  const archive = exportArtworkArchive(value)
+  const files = unzipSync(archive)
+  assert.deepEqual(Object.keys(files).sort(), ["icon.pal", "icon.png"])
+  const image = decode(files["icon.png"]!, { checkCrc: true })
+  assert.deepEqual(image.data, data)
+  assert.equal(image.palette?.length, 16)
+  assert.deepEqual(image.palette?.[0], [0, 0, 0, 0])
+  assert.deepEqual(image.palette?.[1], [0, 255, 0, 255])
+  assert.equal(importArtworkArchive(archive), value)
+  const session = new ProjectSession({ name: "art", species: [], items, moves: [], document: createDocument() })
+  session.edit({ id: 1, field: "artwork", value })
+  assert.deepEqual([...session.itemIcon(1)!.slice(4, 8)], [0, 255, 0, 255])
+  session.undo()
+  assert.equal(session.itemArtwork(1), items[1]?.artwork)
+  session.redo()
+  const output = buildRom(JSON.parse(JSON.stringify(session.serialize())), base)
+  const updated = readItems(output)
+  assert.equal(updated[1]?.artwork, value)
+  assert.deepEqual([...updated[1]!.icon!.slice(832, 836)], [0, 255, 0, 255])
+  assert.equal(updated[2]?.artwork, items[2]?.artwork)
+  assert.throws(() => importArtworkArchive(zipSync({ "icon.png": png })), /icon.pal/)
+  assert.throws(() => importArtworkArchive(zipSync({ "icon.pal": strToU8(pal) })), /icon.png/)
+  assert.throws(() => importArtworkArchive(zipSync({ "icon.png": png, "icon.pal": strToU8("invalid") })), /JASC/)
+  assert.throws(() => importArtworkArchive(zipSync({ "icon.png": new Uint8Array(65537), "icon.pal": strToU8(pal) })), /64 KiB/)
+  assert.throws(() => importArtworkArchive(png))
+  assert.throws(() => buildRom(createDocument([], [{ id: 1, field: "artwork", value: "00" }]), base))
+  base[profile.freeStart] = 0
+  assert.throws(() => buildRom(session.serialize(), base), /预留空间/)
+})
+
+test("item text limits apply to encoded bytes and line breaks", () => {
+  assert.equal(normalizeGameText("It's a \"Ball\"."), "It’s a “Ball”.")
+  assert.equal(encodeItemText("name", "A".repeat(13)).length, 14)
+  assert.equal(encodeItemText("description", "B".repeat(63)).length, 64)
+  assert.throws(() => encodeItemText("name", "A".repeat(14)), /13/)
+  assert.throws(() => encodeItemText("name", "A\nB"), /行/)
+  assert.throws(() => encodeItemText("name", "   "))
+  assert.throws(() => encodeItemText("description", "B".repeat(64)), /63/)
+  assert.throws(() => encodeItemText("description", "1\n2\n3\n4"), /行/)
+  assert.throws(() => encodeItemText("description", "无法编码"), /编码/)
+})
+
+test("move names and battle fields persist in separate tables and preserve padding", () => {
+  const base = new Uint8Array(profile.size).fill(0xff)
+  const firstName = 0x003a4486 + 13
+  const last = 0x003b0c5c + 778 * 20
+  base.set([0xca, 0xe3, 0xe9, 0xe2, 0xd8, 0xff], firstName)
+  base.fill(0, last, last + 20)
+  base[last + 11] = 0x55
+  const moves = readMoves(base)
+  assert.equal(moves.length, 778)
+  assert.equal(moves[0]?.name, "Pound")
+  const data = { name: "moves", species: [], items: [], moves }
+  const session = new ProjectSession({ ...data, document: createDocument() })
+  session.edit({ id: 1, field: "moveName", value: "Test" })
+  const values: Move["original"] = {
+    effect: 391, power: 65535, moveType: 18, accuracy: 100, pp: 20, secondaryEffectChance: 30, target: 272,
+    priority: -128, flags: 0xfedcba98, split: 2, argument: 254, zMovePower: 190, zMoveEffect: 22,
+  }
+  for (const { key } of moveFields) session.edit({ id: 778, field: key, value: values[key] })
+  session.markSaved("moves")
+  session.undo()
+  assert.equal(session.moveValue(778, "zMoveEffect"), 0)
+  session.redo()
+  assert.equal(session.dirty, false)
+  const document = validateDocument(JSON.parse(JSON.stringify(session.serialize())), base)
+  const reopened = new ProjectSession({ ...data, document })
+  assert.equal(reopened.moveName(1), "Test")
+  assert.equal(reopened.moveValue(778, "priority"), -128)
+  const output = buildRom(document, base)
+  const expected = Buffer.from(base)
+  expected.set([0xce, 0xd9, 0xe7, 0xe8, 0xff], firstName)
+  expected.set([135, 1, 255, 255, 18, 100, 20, 30, 16, 1, 128, 85, 152, 186, 220, 254, 2, 254, 190, 22], last)
+  assert.ok(expected.equals(output))
+  assert.deepEqual(readMoves(output).at(-1)?.original, values)
+  reopened.edit({ id: 1, field: "moveName", value: "Pound" })
+  assert.equal(reopened.serialize().moveChanges.length, moveFields.length)
+  assert.throws(() => readMoves(base.subarray(1)))
+  base.fill(0xbb, firstName, firstName + 13)
+  assert.throws(() => readMoves(base), /终止符/)
+})
+
+test("invalid move changes are rejected before export", () => {
+  const base = new Uint8Array(profile.size)
+  const power = { id: 1, field: "power", value: 1 }
+  const document = createDocument()
+  for (const invalid of [{ id: 0 }, { id: 779 }, { field: "price" }, { value: 65536 }, { value: 1.5 },
+    { field: "priority", value: -129 }, { field: "priority", value: 128 }, { field: "moveType", value: 9 },
+    { field: "target", value: 3 }, { field: "flags", value: 0x100000000 }, { field: "moveName", value: "拍击" },
+    { field: "moveName", value: "A\nB" }, { field: "effect", value: 392 }, { field: "moveName", value: 42 }]) {
+    assert.throws(() => buildRom({ ...document, moveChanges: [{ ...power, ...invalid }] }, base))
+  }
+  assert.throws(() => buildRom({ ...document, moveChanges: [power, power] }, base), /重复/)
+  assert.throws(() => buildRom({ ...document, version: 5, moveChanges: [power] }, base))
+  assert.equal(encodeMoveName("A".repeat(12)).length, 13)
+  assert.throws(() => encodeMoveName("A".repeat(13)), /12/)
+})
+
 test("invalid changes and incompatible projects are rejected before export", () => {
   const base = new Uint8Array(profile.size)
   const input = createDocument([change])
@@ -117,7 +364,7 @@ test("invalid changes and incompatible projects are rejected before export", () 
   assert.throws(() => buildRom({ ...input, itemChanges: [price, price] }, base))
   assert.throws(() => buildRom({ ...input, version: 1 }, base))
   assert.throws(() => buildRom({ ...input, baseSha256: "other" }, base))
-  assert.throws(() => buildRom({ ...input, version: 3 }, base))
+  assert.throws(() => buildRom({ ...input, version: 7 }, base))
   assert.throws(() => buildRom(input, base.subarray(1)))
   assert.equal(base[profile.speciesStart], 0)
 })
@@ -134,7 +381,7 @@ test("save, cancel, failed open, external change, save as and export are isolate
   const run = createProjectFiles({
     showSaveDialog: async () => ({ canceled: false, filePath: queue.shift() }),
     showOpenDialog: async () => ({ canceled: cancelOpen, filePaths: [filename] }),
-  }, async () => ({ base, species: [], items: [] }))
+  }, async () => ({ base, species: [], items: [], moves: [] }))
   const input = createDocument([change, { id: 1233, field: "speed", value: 1 }])
   assert.equal((await run("create")).code, "OK")
   assert.equal((await run("open")).code, "CANCELED")

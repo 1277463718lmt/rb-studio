@@ -2,28 +2,56 @@
   <section class="item-editor" aria-label="道具数据">
     <div :key="selectedId" class="item-detail">
       <h2>
-        <canvas
-          v-if="item.icon"
-          ref="preview"
+        <PixelImage
+          v-if="icon"
           class="item-preview"
-          :width="itemIconSize"
-          :height="itemIconSize"
-          role="img"
-          :aria-label="`${item.name} 图标`"
-        ></canvas>
-        {{ item.name }} <small>#{{ String(item.id).padStart(3, "0") }}</small>
-        <small v-if="!item.icon">图标不可用</small>
+          :pixels="icon"
+          :size="itemIconSize"
+          :aria-label="`${name} 图标`"
+        />
+        {{ name }} <small>#{{ String(item.id).padStart(3, "0") }}</small>
+        <small v-if="!icon">图标不可用</small>
       </h2>
+      <ItemArtwork
+        :id="selectedId"
+        :artwork="artwork"
+        :busy="busy"
+        @update="emit('edit', { id: selectedId, field: 'artwork', value: $event })"
+      />
       <table class="item-fields">
         <thead>
           <tr><th>字段</th><th>原值</th><th>工程值</th><th></th></tr>
         </thead>
         <tbody>
-          <tr v-for="field in itemFields" :key="field.key" :class="{ changed: value(field.key) !== item.original[field.key] }">
+          <GameTextRow
+            v-for="field in itemTextFields"
+            :key="field.key"
+            :field="field"
+            :original="item[field.key]"
+            :value="session.itemText(selectedId, field.key)"
+            :busy="busy"
+            @update="emit('edit', { id: selectedId, field: field.key, value: $event })"
+          />
+        </tbody>
+        <tbody v-for="group in groups" :key="group.title">
+          <tr v-if="group.title" class="item-field-group">
+            <th colspan="4" scope="rowgroup">{{ group.title }}</th>
+          </tr>
+          <tr v-for="field in group.fields" :key="field.key" :class="{ changed: value(field.key) !== original(field.key) }">
             <th scope="row">{{ field.label }}</th>
-            <td>{{ item.original[field.key] }}</td>
+            <td>{{ formatted(field.key, original(field.key)) }}</td>
             <td>
+              <select
+                v-if="choices[field.key]"
+                :value="value(field.key)"
+                :aria-label="field.label"
+                :disabled="busy"
+                @change="choose(field.key, $event)"
+              >
+                <option v-for="[code, label] in choices[field.key]" :key="code" :value="code">{{ label }}</option>
+              </select>
               <input
+                v-else
                 type="number"
                 min="0"
                 :max="field.maximum"
@@ -38,10 +66,10 @@
             </td>
             <td>
               <button
-                v-if="value(field.key) !== item.original[field.key]"
+                v-if="value(field.key) !== original(field.key)"
                 type="button"
                 :disabled="busy"
-                @click="update(field.key, item.original[field.key])"
+                @click="update(field.key, original(field.key))"
               >
                 还原
               </button>
@@ -54,21 +82,58 @@
 </template>
 
 <script setup lang="ts">
-import { computed, useTemplateRef, watchPostEffect } from "vue"
+import { computed } from "vue"
+import PixelImage from "@/components/pixel-image/index.vue"
+import { berryFields } from "@/core/item/berry"
 import { itemIconSize } from "@/core/item/icon"
-import { itemFields, type ItemChange, type ItemField } from "@/core/item/items"
+import { itemFields, itemTextFields, originalItemValue, type ItemChange, type ItemField } from "@/core/item/items"
+import { pockets } from "@/core/item/pocket"
 import type { ProjectSession } from "@/core/project/session"
+import ItemArtwork from "./item-artwork.vue"
+import GameTextRow from "./game-text-row.vue"
 
 const props = defineProps<{ session: ProjectSession; selectedId: number; busy: boolean }>()
 const emit = defineEmits<{ edit: [change: ItemChange] }>()
 const item = computed(() => props.session.getItem(props.selectedId))
-const preview = useTemplateRef<HTMLCanvasElement>("preview")
-
-watchPostEffect(() => {
-  const pixels = item.value.icon
-  const context = preview.value?.getContext("2d")
-  if (pixels && context) context.putImageData(new ImageData(pixels, itemIconSize, itemIconSize), 0, 0)
+const baseGroup = { title: "", fields: itemFields }
+const groups = computed(() => item.value.berry ? [baseGroup, { title: "树果属性", fields: berryFields }] : [baseGroup])
+const name = computed(() => props.session.itemText(props.selectedId, "name"))
+const artwork = computed(() => props.session.itemArtwork(props.selectedId))
+const icon = computed(() => props.session.itemIcon(props.selectedId))
+const choices = computed<Partial<Record<ItemField, Map<number, string>>>>(() => {
+  const functions = new Map([[0, "无"]])
+  const types = new Map<number, string>()
+  for (const { original, name } of props.session.items) {
+    const { fieldUseFunc, type } = original
+    if (!functions.has(fieldUseFunc)) functions.set(fieldUseFunc, `${address(fieldUseFunc)} · ${name}`)
+    if (!types.has(type)) types.set(type, `${type} · ${name}`)
+  }
+  return {
+    fieldUseFunc: functions,
+    type: new Map([...types].sort(([left], [right]) => left - right)),
+    pocket: new Map(pockets.map(({ id, name }) => [id, `${id} · ${name}`])),
+    importance: new Map([[0, "0"], [1, "1"], [2, "2"]]),
+    exitsBagOnUse: new Map([[0, "否"], [1, "是"]]),
+  }
 })
+
+function address(pointer: number): string {
+  return `0x${pointer.toString(16).toUpperCase().padStart(8, "0")}`
+}
+
+function formatted(field: ItemField, original: number): string {
+  if (field === "fieldUseFunc") return address(original)
+  if (field === "type") return String(original)
+  return choices.value[field]?.get(original) ?? String(original)
+}
+
+function choose(field: ItemField, event: Event): void {
+  if (event.target instanceof HTMLSelectElement) update(field, Number(event.target.value))
+}
+
+function original(field: ItemField): number {
+  return originalItemValue(item.value, field)
+}
 
 function value(field: ItemField): number {
   return props.session.itemValue(props.selectedId, field)

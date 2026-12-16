@@ -25,11 +25,13 @@
         v-for="change in changes"
         :key="`${change.id}:${change.field}`"
         class="tree-item studio-change"
+        :title="change.field === 'artwork' ? '图标与调色板已修改' : `${session.original(change).value} → ${change.value}`"
         type="button"
         @click="$emit('select', change.id)"
       >
         <span>{{ resourceName(change.id) }} · {{ labels[change.field] }}</span>
-        <span>{{ originalValue(change) }} → {{ change.value }}</span>
+        <span v-if="typeof change.value === 'string'">已修改</span>
+        <span v-else>{{ session.original(change).value }} → {{ change.value }}</span>
       </button>
     </template>
     <p v-else class="inspector-empty">未选择对象</p>
@@ -39,9 +41,10 @@
 <script setup lang="ts">
 import { profile } from "@/core/profiles/run-bun.js"
 import { stats } from "@/core/pokemon/stats.js"
-import { itemFields } from "@/core/item/items.js"
+import { allItemFields } from "@/core/item/items.js"
+import { moveFields, moveNameField } from "@/core/move/moves.js"
 import type { ProjectSession } from "@/core/project/session"
-import { isItemChange, type ProjectChange } from "@/core/project/document"
+import type { ProjectChange } from "@/core/project/document"
 import type { EditorModule } from "@/types"
 
 defineOptions({
@@ -51,15 +54,10 @@ defineOptions({
 const props = defineProps<{ session: ProjectSession | null; changes: ProjectChange[]; module: EditorModule }>()
 
 defineEmits<{ close: []; select: [id: number] }>()
-const labels = Object.fromEntries([...stats, ...itemFields].map(field => [field.key, field.label]))
+const labels = Object.fromEntries([...stats, ...allItemFields, ...moveFields, moveNameField].map(field => [field.key, field.label]))
 
 function resourceName(id: number): string {
-  return props.module.id === "item" ? props.session!.getItem(id).name : props.session!.getSpecies(id).name
-}
-
-function originalValue(change: ProjectChange): number {
-  return isItemChange(change)
-    ? props.session!.getItem(change.id).original[change.field]
-    : props.session!.getSpecies(change.id).original[change.field]
+  if (props.module.id === "move") return props.session!.moveName(id)
+  return props.module.id === "item" ? props.session!.itemText(id, "name") : props.session!.getSpecies(id).name
 }
 </script>

@@ -1,6 +1,6 @@
 import { computed, markRaw, onBeforeUnmount, onMounted, ref } from "vue"
 import { ProjectSession } from "@/core/project/session"
-import { isItemChange, type ProjectChange } from "@/core/project/document"
+import { changeModule, type ProjectChange } from "@/core/project/document"
 import type { ProjectAction } from "@/types"
 import { getElectronVersion, runProjectCommand } from "@/services/desktop"
 
@@ -50,7 +50,7 @@ export function useProject(onSelect: (moduleId: string) => void) {
       const stack = command === "undo" ? session.value.undoStack : session.value.redoStack
       const operation = stack.at(-1)
       if (!operation) return
-      onSelect(isItemChange(operation.after) ? "item" : "pokemon")
+      onSelect(changeModule(operation.after))
       select(operation.after.id)
       session.value[command]()
       notice.value = ""
@@ -69,13 +69,13 @@ export function useProject(onSelect: (moduleId: string) => void) {
       }
       const { data } = result
       if ("document" in data) {
-        // 两个目录在会话期间只读，避免 Vue 为完整字典创建深层响应式代理。
         markRaw(data.species)
         markRaw(data.items)
+        markRaw(data.moves)
         session.value = new ProjectSession(data)
-        const firstItemChange = data.document.itemChanges[0]
-        onSelect(firstItemChange ? "item" : "pokemon")
-        select(firstItemChange?.id ?? data.document.changes[0]?.id ?? 1)
+        const first = data.document.itemChanges[0] ?? data.document.moveChanges[0] ?? data.document.changes[0]
+        onSelect(first ? changeModule(first) : "pokemon")
+        select(first?.id ?? 1)
       } else if (command === "export") {
         notice.value = `已导出 ${data.name}`
       } else if (session.value) {
@@ -91,6 +91,7 @@ export function useProject(onSelect: (moduleId: string) => void) {
   }
 
   function guardClose(event: BeforeUnloadEvent): void {
+    if (document.activeElement instanceof HTMLElement) document.activeElement.blur()
     if (session.value?.dirty || busy.value) {
       event.preventDefault()
       event.returnValue = false

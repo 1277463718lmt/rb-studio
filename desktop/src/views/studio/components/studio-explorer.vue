@@ -14,7 +14,7 @@
     </div>
 
     <p v-if="!session" class="explorer-empty">未打开工程</p>
-    <p v-else-if="module.id !== 'pokemon' && module.id !== 'item'" class="explorer-empty">当前模块待接入</p>
+    <p v-else-if="!['pokemon', 'item', 'move'].includes(module.id)" class="explorer-empty">当前模块待接入</p>
     <template v-else>
       <label class="search-box">
         <AppIcon name="search" />
@@ -29,8 +29,14 @@
         />
         <kbd>Ctrl+K</kbd>
       </label>
+      <select v-if="module.id === 'item'" v-model="pocketFilter" class="explorer-pocket" aria-label="筛选背包分类">
+        <option :value="0">全部道具 ({{ entries.length }})</option>
+        <option v-for="pocket in pockets" :key="pocket.id" :value="pocket.id">
+          {{ pocket.name }} ({{ pocketCounts.get(pocket.id) ?? 0 }})
+        </option>
+      </select>
       <div class="tree-heading">
-        <span>{{ query ? '搜索结果' : module.id === 'pokemon' ? '全部物种' : '全部道具' }}</span>
+        <span>{{ query ? '搜索结果' : module.id === 'pokemon' ? '全部物种' : `${module.short}列表` }}</span>
         <small>{{ results.length }}</small>
       </div>
       <div v-if="results.length" ref="list" class="explorer-tree" :aria-label="`${module.short}列表`">
@@ -48,6 +54,13 @@
           @keydown.up.prevent="focusResource(index - 1)"
         >
           <span class="resource-id">{{ String(item.id).padStart(4, '0') }}</span>
+          <PixelImage
+            v-if="item.icon !== undefined"
+            class="resource-icon"
+            :pixels="item.icon"
+            :size="itemIconSize"
+            aria-hidden="true"
+          />
           <span class="resource-name">{{ item.label }}</span>
           <span v-if="changedIds.has(item.id)" class="resource-modified" role="img" aria-label="与原始 ROM 不同" title="与原始 ROM 不同"></span>
         </button>
@@ -60,6 +73,10 @@
 <script setup lang="ts">
 import { computed, nextTick, ref, watch } from "vue"
 import itemTranslations from "@/assets/translations/zh-CN/items.json"
+import { translatedMoveName } from "@/utils/move-name"
+import PixelImage from "@/components/pixel-image/index.vue"
+import { itemIconSize } from "@/core/item/icon"
+import { pockets } from "@/core/item/pocket"
 import type { EditorModule } from "@/types"
 import type { ProjectSession } from "@/core/project/session"
 import type { ProjectChange } from "@/core/project/document"
@@ -81,28 +98,47 @@ const emit = defineEmits<{ select: [id: number]; close: [] }>()
 const searchInput = ref<HTMLInputElement | null>(null)
 const list = ref<HTMLDivElement | null>(null)
 const searchQuery = ref("")
+const pocketFilter = ref(0)
 const itemNames = new Map<string, string>(Object.entries(itemTranslations))
 const normalize = (text: string) => text.toLowerCase().replaceAll("é", "e").replaceAll("’", "'")
 const query = computed(() => normalize(searchQuery.value.trim()))
 const changedIds = computed(() => new Set(props.changes.map(change => change.id)))
 const entries = computed(() => {
-  const resources = props.module.id === "item" ? props.session?.items ?? [] : props.session?.species ?? []
+  const session = props.session
+  if (!session) return []
+  const resources = props.module.id === "item" ? session.items : props.module.id === "move" ? session.moves : session.species
   return resources.map(item => {
     const originalName = "code" in item ? item.code : item.name
-    const label = "code" in item ? item.name : itemNames.get(originalName) || originalName
-    const searchText = label === originalName ? originalName : `${label} · ${originalName}`
+    const translated = "code" in item ? item.name : "icon" in item ? itemNames.get(originalName) || originalName : translatedMoveName(originalName, item.id)
+    const current = "code" in item ? originalName : "icon" in item ? session.itemText(item.id, "name") : session.moveName(item.id)
+    const label = current === originalName ? translated : current
+    const searchText = [...new Set([label, originalName, translated])].join(" · ")
     const keywords = normalize(`${String(item.id).padStart(4, "0")} ${searchText}`)
-    return { id: item.id, label, searchText, keywords }
+    const icon = "icon" in item ? session.itemIcon(item.id) : undefined
+    const pocket = "icon" in item ? session.itemValue(item.id, "pocket") : undefined
+    return { id: item.id, label, searchText, keywords, icon, pocket }
   })
 })
-const results = computed(() => query.value ? entries.value.filter(item => item.keywords.includes(query.value)) : entries.value)
+const pocketCounts = computed(() => {
+  const counts = new Map<number, number>()
+  for (const { pocket } of entries.value) {
+    if (pocket !== undefined) counts.set(pocket, (counts.get(pocket) ?? 0) + 1)
+  }
+  return counts
+})
+const results = computed(() => entries.value.filter(item =>
+  (!pocketFilter.value || item.pocket === pocketFilter.value) && item.keywords.includes(query.value),
+))
 const selectedIndex = computed(() => results.value.findIndex(item => item.id === props.selectedId))
 const focusIndex = computed(() => Math.max(0, selectedIndex.value))
 
-watch([() => props.session, () => props.module.id], () => { searchQuery.value = "" })
+watch([() => props.session, () => props.module.id], () => {
+  searchQuery.value = ""
+  pocketFilter.value = 0
+})
 watch([() => props.selectedId, () => props.session], revealSelection, { flush: "post" })
-watch([() => props.visible, () => props.module.id, query], () => {
-  if (list.value && query.value) list.value.scrollTop = 0
+watch([() => props.visible, () => props.module.id, query, pocketFilter], () => {
+  if (list.value && (query.value || pocketFilter.value)) list.value.scrollTop = 0
   else scrollToSelection()
 }, { flush: "post" })
 
@@ -111,6 +147,7 @@ function scrollToSelection() {
 }
 
 async function revealSelection() {
+  if (pocketFilter.value && props.session?.itemValue(props.selectedId, "pocket") !== pocketFilter.value) pocketFilter.value = 0
   if (selectedIndex.value < 0) searchQuery.value = ""
   await nextTick()
   scrollToSelection()

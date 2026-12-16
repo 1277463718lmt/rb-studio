@@ -5,12 +5,15 @@ import { app, BrowserWindow } from "electron"
 import { profile } from "#core/profiles/run-bun.js"
 import { readSpecies } from "#core/pokemon/stats.js"
 import { itemOffset, readItems } from "#core/item/items.js"
+import { encodeMoveName, moveOffset, readMoves } from "#core/move/moves.js"
+import { exportArtworkArchive, importArtworkArchive } from "#core/item/artwork-archive.js"
+import { packArtwork } from "#core/item/icon.js"
 import { registerWindowTheme } from "#electron/ipc/window-theme.js"
 import { registerProject } from "#electron/ipc/project.js"
 import { appPaths } from "#electron/paths.js"
 import { createWindowOptions, windowThemes } from "#electron/window-options.js"
 import type { Theme } from "#shared/ipc/desktop.js"
-import { setTestItemIcon } from "./item-fixture.js"
+import { setTestDescriptions, setTestItemIcon } from "./item-fixture.js"
 
 app.disableHardwareAcceleration()
 
@@ -18,22 +21,40 @@ async function checkProject(window: BrowserWindow) {
   const directory = fs.mkdtempSync(path.join(os.tmpdir(), "rb-studio-smoke-"))
   const filename = path.join(directory, "smoke.rbproj")
   const output = path.join(directory, "smoke.gba")
+  const sourceIcon = path.join(directory, "replacement.zip")
+  const exportedIcon = path.join(directory, "item-0001.zip")
+  const palette = new Uint8Array(32)
+  palette.set([0xe0, 3], 2)
+  const replacement = packArtwork(new Uint8Array(24 * 24).fill(1), palette)
+  fs.writeFileSync(sourceIcon, exportArtworkArchive(replacement))
   const base = new Uint8Array(profile.size).fill(45)
+  for (let id = 1; id <= profile.moveCount; id += 1) {
+    const name = id === 1 ? "Pound" : id === 614 || id === 615 ? "1000 Arrows" : `Move ${id}`
+    base.set(encodeMoveName(name), moveOffset(id, "moveName"))
+    const offset = profile.moveStart + id * profile.moveStride
+    base.fill(0, offset, offset + profile.moveStride)
+    base[offset + 2] = 40
+  }
   const names = Array.from({ length: profile.speciesCount }, (_, index) => ({ id: index + 1, name: `物种 ${index + 1}`, code: `Species${index + 1}` }))
   for (let id = 0; id < profile.itemCount; id += 1) {
     const offset = profile.itemStart + id * profile.itemStride
     base.set(id === 1 ? [0xca, 0xe3, 0xdf, 0x1b, 0, 0xbc, 0xd5, 0xe0, 0xe0, 0xff] : [0xbb, 0xff], offset)
+    base.set([0, 0, 6, id === 2 ? 4 : 1], offset + 0x18)
+    new DataView(base.buffer).setUint32(offset + 0x1c, id === 2 ? 0x0811daa5 : 0, true)
   }
+  for (let id = 514; id <= 581; id += 1) base[itemOffset(id, "pocket")] = 5
+  base.set([90, 30], profile.berryStart + 0x0a)
   setTestItemIcon(base, 1)
+  setTestDescriptions(base)
   let closeGuardShown = false
   registerProject(window, {
-    showSaveDialog: async options => ({ filePath: options.defaultPath?.endsWith(".gba") ? output : filename }),
-    showOpenDialog: async () => ({ filePaths: [filename] }),
+    showSaveDialog: async options => ({ filePath: options.defaultPath === "item-0001.zip" ? exportedIcon : options.defaultPath?.endsWith(".gba") ? output : filename }),
+    showOpenDialog: async options => ({ filePaths: [options.filters?.[0]?.extensions.includes("zip") ? sourceIcon : filename] }),
     showMessageBoxSync: () => {
       closeGuardShown = true
       return 0
     },
-  }, async () => ({ base, species: readSpecies(base, names), items: readItems(base) }))
+  }, async () => ({ base, species: readSpecies(base, names), items: readItems(base), moves: readMoves(base) }))
   try {
     await window.webContents.executeJavaScript(`(async () => {
       const waitFor = async condition => {
@@ -84,17 +105,72 @@ async function checkProject(window: BrowserWindow) {
       await waitFor(() => tab() === "物种 1233")
       document.querySelector(".studio-change").click()
       await waitFor(() => selected() === "物种 1" && !search.value && hp()?.value === "88")
+      const rowHeight = document.querySelector(".explorer-resource").offsetHeight
+      document.querySelector('.activity-item[title="技能编辑器"]').click()
+      const power = () => document.querySelector('.move-fields input[aria-label="威力"]')
+      const moveName = () => document.querySelector('.move-fields input[aria-label="名称"]')
+      await waitFor(() => selected() === "拍击" && tab() === "Pound" && power()?.value === "40")
+      if (document.querySelector(".explorer-pocket, .studio-change")) throw new Error("Unexpected move controls")
+      filter("1000 arrows")
+      await waitFor(() => document.querySelectorAll(".explorer-resource").length === 2)
+      filter("千波激荡")
+      await waitFor(() => document.querySelector(".resource-id")?.textContent === "0615")
+      document.querySelector(".explorer-resource").click()
+      await waitFor(() => moveName()?.value === "1000 Arrows" && selected() === "千波激荡")
+      filter("拍击")
+      await waitFor(() => document.querySelector(".resource-id")?.textContent === "0001")
+      document.querySelector(".explorer-resource").click()
+      await waitFor(() => moveName()?.value === "Pound")
+      enterText(moveName(), "Hit")
+      await waitFor(() => selected() === "Hit" && tab() === "Hit")
+      shortcut("z")
+      await waitFor(() => selected() === "拍击" && status("1 处修改"))
+      enterText(power(), "120")
+      await waitFor(() => status("2 处修改") && document.querySelector(".studio-change")?.textContent.includes("威力"))
       document.querySelector('.activity-item[title="道具编辑器"]').click()
       await waitFor(() => document.querySelector(".explorer .panel-heading span").textContent === "道具")
+      shortcut("z")
+      await waitFor(() => selected() === "拍击" && power()?.value === "40" && status("1 处修改"))
+      document.querySelector('.activity-item[title="道具编辑器"]').click()
+      await waitFor(() => document.querySelector(".explorer-pocket"))
       if (document.querySelector(".resource-modified, .studio-change")) throw new Error("Species changes leaked into items")
       shortcut("k")
       await waitFor(() => document.activeElement === search)
+      const category = document.querySelector(".explorer-pocket")
+      const berryCount = () => category.querySelector('option[value="5"]').textContent.trim()
+      const minimum = () => document.querySelector('.item-fields input[aria-label="最小产量"]')
+      const maximum = () => document.querySelector('.item-fields input[aria-label="最大产量"]')
+      function choose(select, value) {
+        select.value = value
+        select.dispatchEvent(new Event("change"))
+      }
+      choose(category, "5")
+      await waitFor(() => document.querySelectorAll(".explorer-resource").length === 68 && berryCount() === "树果 (68)")
+      filter("0001")
+      await waitFor(() => document.querySelector(".explorer-empty"))
+      filter("0514")
+      await waitFor(() => document.querySelectorAll(".explorer-resource").length === 1)
+      document.querySelector(".explorer-resource").click()
+      await waitFor(() => minimum()?.value === "30" && maximum()?.value === "90")
+      minimum().value = "35"
+      minimum().dispatchEvent(new Event("change"))
+      await waitFor(() => status("2 处修改") && minimum().value === "35")
+      shortcut("z")
+      await waitFor(() => minimum().value === "30" && status("1 处修改"))
+      choose(document.querySelector('select[aria-label="背包分类"]'), "1")
+      await waitFor(() => berryCount() === "树果 (67)" && document.querySelector(".explorer-empty") && minimum()?.value === "30")
+      shortcut("z")
+      await waitFor(() => berryCount() === "树果 (68)" && selected() === "A" && status("1 处修改"))
+      choose(category, "0")
       filter("0000")
       await waitFor(() => document.querySelectorAll(".explorer-resource").length === 1 && document.querySelector(".resource-name")?.textContent === "A")
+      const firstPixel = selector => document.querySelector(selector)?.getContext("2d").getImageData(0, 0, 1, 1).data.join(",")
+      if (firstPixel(".resource-icon") !== "0,0,0,0") throw new Error("Missing icon should leave a blank space")
       for (const keyword of ["POKE", "精灵球"]) {
         filter(keyword)
         await waitFor(() => document.querySelectorAll(".explorer-resource").length === 1 && document.querySelector(".resource-name")?.textContent === "精灵球")
         if (document.querySelector(".explorer-resource").title !== "精灵球 · Poké Ball") throw new Error("Missing original item name")
+        if (firstPixel(".resource-icon") !== "255,0,0,255") throw new Error("Unexpected filtered item icon")
         filter("missing")
         await waitFor(() => document.querySelector(".explorer-empty"))
       }
@@ -104,8 +180,23 @@ async function checkProject(window: BrowserWindow) {
       const price = () => document.querySelector('.item-fields input[aria-label="价格"]')
       const fling = () => document.querySelector('.item-fields input[aria-label="投掷伤害"]')
       await waitFor(() => selected() === "精灵球" && tab() === "Poké Ball" && price()?.value === "11565" && fling()?.value === "45")
-      const preview = () => document.querySelector(".item-preview")?.getContext("2d").getImageData(0, 0, 1, 1).data.join(",")
-      await waitFor(() => preview() === "255,0,0,255")
+      const iconsMatch = () => firstPixel(".item-preview") === "255,0,0,255" && firstPixel(".explorer-resource.active .resource-icon") === "255,0,0,255"
+      await waitFor(iconsMatch)
+      if (document.querySelector(".explorer-resource").offsetHeight !== rowHeight) throw new Error("Icon changed resource row height")
+      const pocket = document.querySelector('select[aria-label="背包分类"]')
+      choose(pocket, "5")
+      await waitFor(() => status("2 处修改") && pocket.value === "5" && price().value === "11565" && fling().value === "45")
+      if (berryCount() !== "树果 (69)" || minimum() || maximum()) throw new Error("Pocket changed the berry slot mapping")
+      shortcut("z")
+      await waitFor(() => pocket.value === "6" && status("1 处修改"))
+      const artworkButtons = document.querySelectorAll(".item-artwork button")
+      if (artworkButtons.length !== 2) throw new Error("Unexpected icon controls")
+      artworkButtons[0].click()
+      await waitFor(() => firstPixel(".item-preview") === "0,255,0,255" && firstPixel(".resource-icon") === "0,255,0,255")
+      artworkButtons[1].click()
+      await waitFor(() => document.querySelector('.item-artwork [role="status"]')?.textContent.includes("item-0001.zip"))
+      shortcut("z")
+      await waitFor(iconsMatch)
       price().value = "65536"
       price().dispatchEvent(new Event("change"))
       await waitFor(() => status("65535") && price().value === "11565" && status("1 处修改"))
@@ -116,33 +207,67 @@ async function checkProject(window: BrowserWindow) {
       await waitFor(() => status("未保存") && status("3 处修改"))
       document.querySelector('.activity-item[title="宝可梦编辑器"]').click()
       await waitFor(() => hp()?.value === "88")
+      if (document.querySelector(".resource-icon")) throw new Error("Item icons leaked into species")
       shortcut("z")
       await waitFor(() => fling()?.value === "45" && status("2 处修改"))
       shortcut("y")
       await waitFor(() => fling()?.value === "80" && status("3 处修改"))
+      const nameInput = () => document.querySelector('.item-fields input[aria-label="名称"]')
+      const description = () => document.querySelector('.item-fields textarea[aria-label="描述"]')
+      function enterText(input, value) {
+        input.value = value
+        input.dispatchEvent(new Event("input"))
+        input.dispatchEvent(new Event("change"))
+      }
+      await waitFor(() => nameInput()?.value === "Poké Ball" && description()?.value === "A\\nB")
+      enterText(nameInput(), "New Ball")
+      await waitFor(() => tab() === "New Ball" && selected() === "New Ball")
+      enterText(description(), "New text!\\nSecond line.")
+      await waitFor(() => status("5 处修改"))
+      shortcut("z")
+      await waitFor(() => description()?.value === "A\\nB")
+      shortcut("y")
+      await waitFor(() => description()?.value === "New text!\\nSecond line.")
+      document.querySelector('.activity-item[title="技能编辑器"]').click()
+      await waitFor(() => power()?.value === "40")
+      enterText(power(), "120")
+      await waitFor(() => status("6 处修改"))
       document.querySelector(".menu-trigger").click()
       await waitFor(() => document.querySelector(".menu-action"))
       Array.from(document.querySelectorAll(".menu-action")).find(button => button.textContent.includes("保存工程")).click()
       await waitFor(() => status("工程已保存"))
       shortcut("o")
       await waitFor(() => !status("工程已保存") && !status("正在处理") && price()?.value === "30000" && fling()?.value === "80")
-      await waitFor(() => selected() === "精灵球" && tab() === "Poké Ball" && preview() === "255,0,0,255")
+      await waitFor(() => selected() === "New Ball" && tab() === "New Ball" && iconsMatch() && description()?.value === "New text!\\nSecond line.")
       shortcut("e")
       await waitFor(() => status("已导出"))
+      document.querySelector('.activity-item[title="技能编辑器"]').click()
+      await waitFor(() => selected() === "拍击" && power()?.value === "120")
       await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve())))
     })()`)
     await checkTheme(window, "dark")
+    if (importArtworkArchive(fs.readFileSync(exportedIcon)) !== replacement) throw new Error("Unexpected icon ZIP export")
     const bytes = fs.readFileSync(output)
+    const movePower = moveOffset(1, "power")
+    if (bytes.readUInt16LE(movePower) !== 120) throw new Error("Unexpected move export")
+    bytes[movePower] = base[movePower]!
     if (bytes[profile.speciesStart] !== 88 ||
       (bytes[itemOffset(1, "price")]! | (bytes[itemOffset(1, "price") + 1]! << 8)) !== 30000 ||
-      bytes[itemOffset(1, "flingPower")] !== 80 || fs.statSync(filename).size > 512) throw new Error("Unexpected project export")
+      bytes[itemOffset(1, "flingPower")] !== 80 || fs.statSync(filename).size > 1024) throw new Error("Unexpected project export")
+    const items = readItems(bytes)
+    if (items[1]?.name !== "New Ball" || items[1]?.description !== "New text!\nSecond line." || items[0]?.description !== "A\nB") {
+      throw new Error("Unexpected item text export")
+    }
+    for (const [offset, size] of [[itemOffset(1, "name"), 14], [itemOffset(1, "description"), 4], [profile.freeStart, 23]] as const) {
+      bytes.set(base.subarray(offset, offset + size), offset)
+    }
     bytes[profile.speciesStart] = 45
     bytes[itemOffset(1, "price")] = 45
     bytes[itemOffset(1, "price") + 1] = 45
     bytes[itemOffset(1, "flingPower")] = 45
     if (!bytes.equals(base)) throw new Error("Unexpected extra changes")
     fs.writeFileSync(path.join(os.tmpdir(), "rb-studio-project.png"), (await window.capturePage()).toPNG())
-    await window.webContents.executeJavaScript('document.querySelector(".item-fields button").click()')
+    await window.webContents.executeJavaScript('document.querySelector(".move-fields button").click()')
     window.close()
     await new Promise(resolve => setTimeout(resolve, 350))
     if (!closeGuardShown || window.isDestroyed()) throw new Error("Unsaved project closed without confirmation")

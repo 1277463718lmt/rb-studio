@@ -137,27 +137,38 @@ Node 脚本和 Electron 主进程通过根目录 `package.json` 的 `imports` �
 | `project:save:v1` | `saveProject(document)` | 更新活动工程，返回文件名 |
 | `project:save-as:v1` | `saveProjectAs(document)` | 新建副本并切换活动路径，返回文件名 |
 | `project:export:v1` | `exportRom(document)` | 导出到新文件，返回文件名，保留工程状态 |
+| `project:import-artwork:v1` | `importItemArtwork()` | 选择单个 ZIP，校验并返回文件名和 `artwork`，由当前会话记录一次图标编辑 |
+| `project:export-artwork:v1` | `exportItemArtwork(id, artwork)` | 校验道具编号和当前图标，独占创建 ZIP 并返回文件名，保留工程状态 |
 
-响应采用 `{ code, data?, message? }`。`OK` 返回数据，`CANCELED` 不改变当前工程。失败码包括 `INVALID_REQUEST`、`BUSY`、`BASE_UNAVAILABLE`、`NO_PROJECT`、`INVALID_EXTENSION`、`INVALID_PROJECT`、`EXISTS`、`PROJECT_CHANGED` 和 `IO_ERROR`。失败时保留当前工程。若磁盘文件被其他程序改动，可另存为新工程后核对两个版本。
+响应采用 `{ code, data?, message? }`。`OK` 返回数据，`CANCELED` 不改变当前工程。失败码包括 `INVALID_REQUEST`、`BUSY`、`BASE_UNAVAILABLE`、`NO_PROJECT`、`INVALID_EXTENSION`、`INVALID_PROJECT`、`INVALID_ARTWORK`、`EXISTS`、`PROJECT_CHANGED` 和 `IO_ERROR`。失败时保留当前工程。若磁盘文件被其他程序改动，可另存为新工程后核对两个版本。
 
-### 工程格式 v2
+图标交换使用单个 ZIP，主进程通过 `fflate` 在内存中读写根目录的 `icon.png` 和 `icon.pal`，通过 `fast-png` 编解码 24×24 索引图。导入保留像素索引并使用 PAL 中的 16 色，索引 0 透明。压缩包上限 256 KiB，两个条目各限 64 KiB，缺少或重复任一条目时拒绝替换。
 
-`.rbproj` 为 UTF-8 JSON，读取上限 1 MiB。顶层包含 `format`（`rb-studio`）、`version`（`2`）、`baseSha256`（原版 SHA-256 小写十六进制）、`changes` 和 `itemChanges`。两个数组都使用 `{ "id": 1, "field": "price", "value": 300 }` 这样的记录，每个编号的同一字段只能出现一次。还原原值会删除差异。工程不包含 ROM 字节、绝对路径和撤销历史。
+### 工程格式 v6
+
+`.rbproj` 为 UTF-8 JSON，读取上限 4 MiB。顶层包含 `format`（`rb-studio`）、`version`（`6`）、`baseSha256`（原版 SHA-256 小写十六进制）、`changes`、`itemChanges` 和 `moveChanges`。三个数组都使用 `{ "id": 1, "field": "price", "value": 300 }` 这样的记录，模块内每个编号的同一字段只能出现一次。还原原值会删除差异。工程不包含整份 ROM、绝对路径和撤销历史。
 
 - `changes` 沿用 v1 的种族值结构，编号为 1–1233，`hp`、`attack`、`defense`、`speed`、`spAttack`、`spDefense` 接受 1–255 的整数。
 - `itemChanges` 的道具编号为 0–757。`price` 接受 0–65535 的整数，按 16 位小端写入。`flingPower` 接受 0–255 的整数，写入一个字节。
+- v3 的 `itemChanges` 还接受字符串字段 `name` 和 `description`。名称最多 13 字节，描述最多 63 字节、3 行，换行编码为 `0xFE`，两种文本均另加 `0xFF` 终止符。工程只保存修改后的文本。
 
-主进程首次加载底版时验证指纹、物种目录结构、道具表范围及名称终止符。打开时拒绝不兼容数据结构，并将 v1 文件读入后归一化为 v2，保留旧版种族值差异，首次保存时升级格式。后续扩展格式时保留旧版读取器并明确迁移步骤。现有工程保存时先在同目录写临时文件并回读，再校验磁盘快照并替换。新建、另存和导出采用独占创建，避免覆盖其他文件。
+- v4 增加 `holdEffect` 和 `holdEffectParam`（`0x12`、`0x13` 各一字节）、`importance`（0–2）、`exitsBagOnUse`（0–1）、`pocket`（1–8）、`type`（0–26）和 `fieldUseFunc`（32 位小端，限 0 和底版道具已有函数）。`flingPower` 沿用 C# 编辑器的 `0x29`，保留 `0x28`。
+- v4 的 `artwork` 使用 640 位小写十六进制字符串，依次存储 288 字节 4bpp 图块和 32 字节 BGR555 调色板。导出时为变化的块分别写入 GBA LZ77 字面量流，并更新对应图标表指针。未变的块继续使用原指针。
+- v5 增加 `minYield` 和 `maxYield`，仅限道具槽位 514–581，取值为 0–255 的整数。打开和导出时按槽位合并底版值及两项差异，校验最小产量不超过最大产量。1.07 树果表起点为 `0x006843D4`，步长为 `0x1C`，最大产量位于 `+0x0A`，最小产量位于 `+0x0B`。背包分类筛选使用工程中的 `pocket` 值，修改分类不改变树果表映射。
 
-道具摘要按 ROM 表槽位关联名称、图像和调色板。`name` 保留记录开头 14 字节内、首个 `0xFF` 之前的游戏文本，搜索归一化仅用于匹配。`icon` 为解压和解码后的 24×24 RGBA 像素，指针或压缩数据无效时返回 `null`，页面提示图标不可用。两个字段均由底版提供，不写入 `.rbproj`。
+- v6 增加 `moveChanges`，技能编号为 1–778，保留 0 号空槽。`moveName` 在 `0x003A4486 + id × 13` 处存储，最多 12 个编码字节，另加 `0xFF`。战斗表起点为 `0x003B0C5C`，步长为 `0x14`。`effect`、`power`、`target` 为 16 位小端，`priority` 为有符号字节，`flags` 为 32 位无符号小端。`moveType`、`accuracy`、`pp`、`secondaryEffectChance`、`split`、`argument`、`zMovePower` 和 `zMoveEffect` 各占一字节。只写入修改字段，保留 `+0x0B` 填充字节。
 
-资源列表的译名按类别放在 `desktop/src/assets/translations/zh-CN/`，随前端构建打包。`items.json` 以完整英文原名为键、中文显示名为值。列表按原名精确匹配，缺少译名时回退到原名。译名只用于展示和搜索，记录仍通过槽位编号定位。
+主进程首次加载底版时验证指纹、物种目录结构、技能表与道具表范围、描述指针及文本终止符。打开时拒绝不兼容数据结构，将 v1–v5 工程归一化为 v6，首次保存时升级格式。后续扩展格式时保留旧版读取器并明确迁移步骤。现有工程保存时先在同目录写临时文件并回读，再校验磁盘快照并替换。新建、另存和导出采用独占创建，避免覆盖其他文件。
+
+道具摘要按 ROM 表槽位关联名称、描述、图像和调色板。`name` 位于记录开头的 14 字节内。`description` 由记录偏移 `0x14` 处的小端 GBA 指针定位。原文可能由多条记录共享，导出时通过 `core/rom/free-space.ts` 为每条描述差异独立分配空间并更新对应指针。Run&Bun 1.07 的描述、图块和调色板共用 `[0x018A0000, 0x018F0000)`，按 4 字节对齐，写入前检查边界和 `0xFF` 填充。`icon` 为解压和解码后的 24×24 RGBA 像素，指针或压缩数据无效时返回 `null`，页面提示图标不可用。
+
+资源列表的译名按类别放在 `desktop/src/assets/translations/zh-CN/`，随前端构建打包。`items.json` 和 `moves.json` 以完整英文原名为键、中文显示名为值。技能 `1000 Arrows` 使用编号到译名的嵌套对象区分 614 和 615。列表按原名精确匹配，缺少译名时回退到原名。译名只用于展示和搜索，记录仍通过槽位编号定位。`move-effects.json` 按效果编号提供中文说明。
 
 错误在发生处保留原因，在服务边界转换为稳定错误码，在界面给出可执行的恢复建议。日志记录操作、阶段和错误码，排除 ROM 内容、个人路径和凭据。不要跨进程传递底层异常堆栈或任意命令执行入口。
 
 ## 5. ROM 功能接入条件
 
-资源由 Studio 独立维护。物种字典 `resources/data/pokemon.json` 随源码管理，`resources/rom/base.gba` 由本地提供。开发、构建和运行均不读取同级项目。`npm run verify:resources` 与桌面端共用 `loadBase()`，检查底版指纹、物种字典结构与道具表。`npm run pack` 和 `npm run dist` 在打包前自动执行检查，缺少文件或校验失败时停止。新增资源时同步更新打包清单，避免把其他本地文件打入应用。
+资源由 Studio 独立维护。物种字典 `resources/data/pokemon.json` 随源码管理，`resources/rom/base.gba` 由本地提供。开发、构建和运行均不读取同级项目。`npm run verify:resources` 与桌面端共用 `loadBase()`，检查底版指纹、物种字典结构、技能表与道具表。`npm run pack` 和 `npm run dist` 在打包前自动执行检查，缺少文件或校验失败时停止。新增资源时同步更新打包清单，避免把其他本地文件打入应用。
 
 1. 导入先构建候选项目，校验版本、长度、指针范围、对齐和终止符。全部通过后替换当前项目。失败或取消时保留旧项目及未保存修改。
 2. 写入前统一计算变更范围，通过项目级分配器检查容量、保留区和重叠。新增数据与指针更新属于同一次操作，失败时回滚全部变更。

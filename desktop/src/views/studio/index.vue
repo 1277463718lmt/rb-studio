@@ -62,7 +62,7 @@
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, onMounted, ref } from "vue"
 import { useTheme } from "@/composables/use-theme"
-import { isItemChange } from "@/core/project/document"
+import { changeModule } from "@/core/project/document"
 import { getElectronVersion } from "@/services/desktop"
 import type { EditorMenu, EditorModule, MenuActionItem } from "@/types"
 import WorkspaceView from "@/views/workspace/index.vue"
@@ -143,12 +143,12 @@ const activeModule = computed(() => {
 })
 
 const moduleChanges = computed(() => changes.value.filter(change =>
-  activeModuleId.value === (isItemChange(change) ? "item" : "pokemon"),
+  activeModuleId.value === changeModule(change),
 ))
 
 const searchUnavailable = computed(() => {
   if (!session.value) return "请先新建或打开工程"
-  return activeModuleId.value === "pokemon" || activeModuleId.value === "item" ? "" : "当前模块暂无可搜索的资源"
+  return ["pokemon", "item", "move"].includes(activeModuleId.value) ? "" : "当前模块暂无可搜索的资源"
 })
 
 const electronVersion = getElectronVersion()

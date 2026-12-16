@@ -288,6 +288,21 @@
   color: var(--text-muted);
 }
 
+.explorer-pocket {
+  min-height: var(--row-height);
+  margin: 0 var(--space-3) var(--space-2);
+  padding: 0 var(--space-2);
+  border: 1px solid var(--border-control);
+  border-radius: var(--radius-control);
+  background: var(--surface-canvas);
+  color: var(--text-primary);
+  font: inherit;
+
+  &:focus-visible {
+    border-color: var(--accent);
+  }
+}
+
 .explorer-tree {
   flex: 1;
   min-height: 0;
@@ -325,6 +340,11 @@
 .resource-id {
   color: var(--text-muted);
   font: var(--weight-normal) var(--font-caption) var(--font-mono);
+}
+
+.resource-icon {
+  flex: none;
+  image-rendering: pixelated;
 }
 
 .resource-name {

@@ -5,6 +5,16 @@ export function getElectronVersion(): string | undefined {
   return window.RBStudioDesktop?.versions?.electron
 }
 
+export async function importItemArtwork() {
+  if (!window.RBStudioDesktop) throw new Error("请在桌面端替换图标。")
+  return window.RBStudioDesktop.importItemArtwork()
+}
+
+export async function exportItemArtwork(id: number, artwork: string) {
+  if (!window.RBStudioDesktop) throw new Error("请在桌面端导出图标。")
+  return window.RBStudioDesktop.exportItemArtwork(id, artwork)
+}
+
 /** 通知主进程同步原生窗口主题；浏览器预览时只切换页面主题。 */
 export function setWindowTheme(theme: Theme): void {
   window.RBStudioDesktop?.setWindowTheme(theme)

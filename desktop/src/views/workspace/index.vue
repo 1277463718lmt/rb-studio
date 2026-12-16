@@ -28,6 +28,13 @@
         :busy="busy"
         @edit="$emit('edit', $event)"
       />
+      <MoveEditor
+        v-else-if="module.id === 'move' && activeResource"
+        :session="session"
+        :selected-id="selectedId"
+        :busy="busy"
+        @edit="$emit('edit', $event)"
+      />
     </div>
   </main>
 </template>
@@ -40,6 +47,7 @@ import type { EditorModule, ProjectAction } from "@/types"
 import type { ProjectSession } from "@/core/project/session"
 import type { ProjectChange } from "@/core/project/document"
 import ItemEditor from "./components/item-editor.vue"
+import MoveEditor from "./components/move-editor.vue"
 import "./style/index.scss"
 
 defineOptions({
@@ -64,7 +72,11 @@ const activeResource = computed(() => {
   }
   if (props.module.id === "item") {
     const item = props.session.items[props.selectedId]
-    return item ? { id: `item:${item.id}`, label: item.name, icon: props.module.icon } : null
+    return item ? { id: `item:${item.id}`, label: props.session.itemText(item.id, "name"), icon: props.module.icon } : null
+  }
+  if (props.module.id === "move") {
+    const id = props.selectedId
+    return { id: `move:${id}`, label: props.session.moveName(id), icon: props.module.icon }
   }
   return null
 })

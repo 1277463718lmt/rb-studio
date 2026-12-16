@@ -6,7 +6,9 @@ export type Theme = "dark" | "light"
 /** 主进程允许处理的固定工程命令白名单，命令名同时用于 IPC 通道版本化。 */
 export const projectCommands = ["create", "open", "save", "save-as", "export"] as const
 export type ProjectCommand = typeof projectCommands[number]
-export type ProjectErrorCode = "BUSY" | "INVALID_REQUEST" | "BASE_UNAVAILABLE" | "NO_PROJECT" | "INVALID_EXTENSION" | "INVALID_PROJECT" | "EXISTS" | "PROJECT_CHANGED" | "IO_ERROR"
+export const artworkCommands = ["import-artwork", "export-artwork"] as const
+export type ArtworkCommand = typeof artworkCommands[number]
+export type ProjectErrorCode = "BUSY" | "INVALID_REQUEST" | "BASE_UNAVAILABLE" | "NO_PROJECT" | "INVALID_EXTENSION" | "INVALID_PROJECT" | "INVALID_ARTWORK" | "EXISTS" | "PROJECT_CHANGED" | "IO_ERROR"
 
 /** 桌面工程命令的可判别响应；取消不会携带数据，失败不会携带成功结果。 */
 export type ProjectResult<Data = SessionData | { name: string }> =
@@ -24,4 +26,6 @@ export interface RBStudioDesktop {
   saveProject(document: ProjectDocument): Promise<ProjectResult<{ name: string }>>
   saveProjectAs(document: ProjectDocument): Promise<ProjectResult<{ name: string }>>
   exportRom(document: ProjectDocument): Promise<ProjectResult<{ name: string }>>
+  importItemArtwork(): Promise<ProjectResult<{ name: string; artwork: string }>>
+  exportItemArtwork(id: number, artwork: string): Promise<ProjectResult<{ name: string }>>
 }

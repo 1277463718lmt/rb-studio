@@ -2,7 +2,9 @@
 
 Run&Bun 综合 ROM 编辑器的桌面端基础工程，基于 Electron、Vue 3、TypeScript 和 Vite。
 
-桌面端使用内置 Run&Bun 1.07 原版创建和打开 `.rbproj` 差异工程。当前可编辑宝可梦六项种族值，以及道具价格和投掷伤害，保存工程或导出新的 `.gba`。地图和其他业务字段待接入。
+技能编辑器支持按编号、中文译名和英文原名搜索 778 条技能，可编辑名称及 13 项战斗字段。译名只用于显示和搜索。
+
+桌面端使用内置 Run&Bun 1.07 原版创建和打开 `.rbproj` 差异工程。当前可编辑宝可梦六项种族值、道具原文、价格、携带效果、背包与使用属性、投掷伤害和树果产量，支持保存工程或导出新的 `.gba`。道具列表支持按工程中的背包分类筛选，并可同时搜索名称或编号。道具图标与调色板通过一个 ZIP 压缩包整体替换和导出，包内包含 `icon.png` 和 `icon.pal`。地图和其他业务字段待接入。
 
 ## 文档导航
 
@@ -35,7 +37,7 @@ npm run dev
 
 开发、测试和打包均可在独立的 `rb-studio/` 目录完成。复制项目时保留整个 `resources/`。物种字典 `resources/data/pokemon.json` 随源码维护。道具名称和图标直接从底版读取。`*.gba` 和 `*.rbproj` 由 Git 忽略，从 Git 新检出源码时，请将自备的 Run&Bun 1.07 原版放到 `resources/rom/base.gba`。基础汉化和半汉化的指纹不同。
 
-`npm run verify:resources` 只读校验底版 SHA-256、物种字典和道具表，并统计成功解码的道具图标。缺少资源时，按提示恢复对应文件后重新校验。仅运行 `npm run check` 时使用合成数据，无需准备底版。
+`npm run verify:resources` 只读校验底版 SHA-256、物种字典、技能表和道具表，并统计成功解码的道具图标。缺少资源时，按提示恢复对应文件后重新校验。仅运行 `npm run check` 时使用合成数据，无需准备底版。
 
 `npm run dev` 同时启动 Vite 和 Electron。浏览器预览仅支持外壳，运行 `npm run vite` 即可。
 
@@ -94,10 +96,13 @@ rb-studio/
 │       ├── assets/
 │       │   ├── icons/               界面图标
 │       │   └── translations/zh-CN/  资源列表的简体中文名称，按类别分文件
-│       │       └── items.json       道具英文原名到中文名的映射
+│       │       ├── items.json       道具英文原名到中文名的映射
+│       │       ├── moves.json       技能英文原名到中文名的映射
+│       │       └── move-effects.json 技能效果编号对应的中文说明
 │       ├── components/              跨模块通用组件
 │       │   ├── index.ts
-│       │   └── app-icon/
+│       │   ├── app-icon/
+│       │   └── pixel-image/         列表与详情共用的像素图组件
 │       ├── composables/             公共 Vue 组合式函数
 │       │   └── use-theme.ts         主题切换与偏好恢复
 │       ├── constants/               公共常量和枚举（预留）
@@ -110,7 +115,8 @@ rb-studio/
 │       │   ├── tileset/             图块和调色板
 │       │   ├── wild/                野生遭遇
 │       │   ├── pokemon/             宝可梦数据
-│       │   ├── item/                道具名称和图标解码、价格和投掷伤害映射
+│       │   ├── move/                技能名称和战斗字段的读取、校验及写入
+│       │   ├── item/                道具名称、描述、图标解析和字段映射
 │       │   ├── script/              游戏脚本解析
 │       │   └── text/                GBA 文本编解码
 │       ├── services/                渲染进程应用服务
@@ -124,7 +130,7 @@ rb-studio/
 │       ├── types/                   渲染层类型和全局声明
 │       │   ├── index.ts             编辑器模块、资源和菜单类型
 │       │   └── global.d.ts          桌面桥接和全局组件声明
-│       ├── utils/                   通用纯函数（预留）
+│       ├── utils/                   纯函数，如同名技能的译名匹配
 │       └── views/
 │           ├── studio/              桌面编辑器外壳
 │           │   ├── index.vue
@@ -192,8 +198,8 @@ rb-studio/
 - `check-structure.cjs` 检查模块类型、文件后缀、组件和图标目录约定。
 - 除 `check-structure.cjs` 外，开发脚本使用 TypeScript 并编译到 `output/node/scripts/`。
 - `launch-electron.ts` 统一启动 Electron，并处理可能影响启动的环境变量。
-- `verify-resources.ts` 复用桌面端加载逻辑，校验项目内的只读底版、物种字典和道具表。
-- `item-fixture.ts` 为道具解析测试和桌面测试构造合成图标与调色板。
+- `verify-resources.ts` 复用桌面端加载逻辑，校验项目内的只读底版、物种字典、技能表和道具表。
+- `item-fixture.ts` 为道具解析测试和桌面测试构造共享描述、图标与调色板。
 - `project.test.ts` 使用 Node 内置测试运行器验证工程会话和文件操作。
 - `smoke.ts` 加载构建后的页面，检查桌面壳是否正常渲染，并输出截图。
 

@@ -1,6 +1,10 @@
 import { profile } from "../profiles/run-bun.js"
+import { moveFields, moveNameField, readMoveValue, validateMoveChange, writeMoveChange, type MoveChange } from "../move/moves.js"
 import { statOffset, stats, type PokemonStatKey } from "../pokemon/stats.js"
-import { itemFields, itemOffset, type ItemChange } from "../item/items.js"
+import { allItemFields, encodeItemText, isItemTextField, numericItemFields, itemOffset, readItemNumber, readItemText, type ItemChange } from "../item/items.js"
+import { isBerryField, readBerry, validateYield, type BerryValues } from "../item/berry.js"
+import { artworkBytes, readItemArtwork, writeItemArtwork } from "../item/icon.js"
+import { FreeSpace } from "../rom/free-space.js"
 
 export interface PokemonStatChange {
   id: number
@@ -8,10 +12,18 @@ export interface PokemonStatChange {
   value: number
 }
 
-export type ProjectChange = PokemonStatChange | ItemChange
+export type ProjectChange = PokemonStatChange | ItemChange | MoveChange
+
+export function isMoveChange(change: ProjectChange): change is MoveChange {
+  return change.field === moveNameField.key || moveFields.some(field => field.key === change.field)
+}
+
+export function changeModule(change: ProjectChange): "move" | "item" | "pokemon" {
+  return isMoveChange(change) ? "move" : isItemChange(change) ? "item" : "pokemon"
+}
 
 export function isItemChange(change: ProjectChange): change is ItemChange {
-  return itemFields.some(field => field.key === change.field)
+  return allItemFields.some(field => field.key === change.field)
 }
 
 /** .rbproj 的稳定持久化结构；新增字段必须同时升级版本并提供兼容处理。 */
@@ -23,15 +35,16 @@ export interface ProjectDocument {
   baseSha256: string
   /** 相对于指定底版的种族值净差异；等于原值的字段不应保留。 */
   changes: PokemonStatChange[]
-  /** v2 道具价格和投掷伤害净差异。 */
+  /** v2 支持数值差异，v3 增加名称和描述原文。 */
   itemChanges: ItemChange[]
+  moveChanges: MoveChange[]
 }
 
-export const formatVersion = 2
+export const formatVersion = 6
 
 /** 创建绑定当前 ROM 指纹的差异工程文档。 */
-export function createDocument(changes: PokemonStatChange[] = [], itemChanges: ItemChange[] = []): ProjectDocument {
-  return { format: "rb-studio", version: formatVersion, baseSha256: profile.sha256, changes, itemChanges }
+export function createDocument(changes: PokemonStatChange[] = [], itemChanges: ItemChange[] = [], moveChanges: MoveChange[] = []): ProjectDocument {
+  return { format: "rb-studio", version: formatVersion, baseSha256: profile.sha256, changes, itemChanges, moveChanges }
 }
 
 /** 校验一条种族值修改（有效值为 1–255），返回其在 ROM 文件中的绝对字节偏移。 */
@@ -43,12 +56,22 @@ export function validateChange({ id, field, value }: PokemonStatChange): number 
   return offset
 }
 
-/** 校验道具编号和整数范围，返回相对底版起点的字节偏移。 */
+/** 校验道具编号和字段值，描述字段返回指针所在位置。 */
 export function validateItemChange({ id, field, value }: ItemChange): number {
   const offset = itemOffset(id, field)
-  const definition = itemFields.find(item => item.key === field)!
-  if (!Number.isInteger(value) || value < 0 || value > definition.maximum) {
-    throw new RangeError(`${definition.label}必须是 0 到 ${definition.maximum} 之间的整数。`)
+  if (field === "artwork") {
+    artworkBytes(value)
+    return offset
+  }
+  if (isItemTextField(field)) {
+    if (typeof value !== "string") throw new Error("道具文本格式错误。")
+    encodeItemText(field, value)
+    return offset
+  }
+  const definition = numericItemFields.find(item => item.key === field)!
+  const minimum = field === "pocket" ? 1 : 0
+  if (typeof value !== "number" || !Number.isInteger(value) || value < minimum || value > definition.maximum) {
+    throw new RangeError(`${definition.label}必须是 ${minimum} 到 ${definition.maximum} 之间的整数。`)
   }
   return offset
 }
@@ -66,16 +89,20 @@ export function validateDocument(value: unknown, base: Uint8Array): ProjectDocum
     throw new Error("工程内容异常，请检查文件。")
   }
   const input = value as Partial<ProjectDocument>
-  if (input?.format !== "rb-studio" || (input.version !== 1 && input.version !== formatVersion)) {
+  if (input.format !== "rb-studio" || typeof input.version !== "number" || !Number.isInteger(input.version) ||
+    input.version < 1 || input.version > formatVersion) {
     throw new Error("工程格式或版本不受支持。")
   }
   if (input.baseSha256 !== profile.sha256 || base.length !== profile.size) {
     throw new Error("工程所需的原始 ROM 与当前底版不匹配。")
   }
   const itemChanges = input.version === 1 ? [] : input.itemChanges
-  if (Object.keys(value).length !== (input.version === 1 ? 4 : 5) || !Array.isArray(input.changes) ||
+  const moveChanges = input.version < 6 ? [] : input.moveChanges
+  const fieldCount = input.version === 1 ? 4 : input.version < 6 ? 5 : 6
+  if (Object.keys(value).length !== fieldCount || !Array.isArray(input.changes) ||
+    !Array.isArray(moveChanges) || moveChanges.length > profile.moveCount * (moveFields.length + 1) ||
     input.changes.length > profile.speciesCount * stats.length || !Array.isArray(itemChanges) ||
-    itemChanges.length > profile.itemCount * itemFields.length) {
+    itemChanges.length > profile.itemCount * allItemFields.length) {
     throw new Error("工程内容异常，请检查文件。")
   }
   const offsets = new Set<number>()
@@ -91,19 +118,41 @@ export function validateDocument(value: unknown, base: Uint8Array): ProjectDocum
     if (entry.value !== base[offset]) changes.push(entry)
   }
   const normalizedItemChanges: ItemChange[] = []
+  const yields = new Map<number, BerryValues>()
   const view = new DataView(base.buffer, base.byteOffset, base.byteLength)
+  const functions = new Set<number>([0])
+  for (let id = 0; id < profile.itemCount; id++) functions.add(view.getUint32(itemOffset(id, "fieldUseFunc"), true))
   for (const entry of itemChanges) {
     if (!entry || typeof entry !== "object" || Object.keys(entry).length !== 3) throw new Error("道具修改记录格式错误。")
-    if (typeof entry.id !== "number" || typeof entry.field !== "string" || typeof entry.value !== "number") {
+    if (typeof entry.id !== "number" || typeof entry.field !== "string" || (input.version < 4 &&
+      entry.field !== "price" && entry.field !== "flingPower" && !(input.version === 3 && isItemTextField(entry.field)))) {
       throw new Error("道具修改记录格式错误。")
     }
     const offset = validateItemChange(entry)
+    if (isBerryField(entry.field)) {
+      if (input.version < 5 || typeof entry.value !== "number") throw new Error("当前工程版本不支持树果产量。")
+      const range = yields.get(entry.id) ?? readBerry(view, entry.id)
+      range[entry.field] = entry.value
+      yields.set(entry.id, range)
+    }
+    if (entry.field === "fieldUseFunc" && !functions.has(entry.value)) throw new Error("场外使用函数必须来自底版。")
     if (offsets.has(offset)) throw new Error("同一个字段存在重复修改记录。")
     offsets.add(offset)
-    const original = entry.field === "price" ? view.getUint16(offset, true) : view.getUint8(offset)
+    const original = entry.field === "artwork" ? readItemArtwork(view, offset) : isItemTextField(entry.field)
+      ? readItemText(base, entry.field, offset)
+      : readItemNumber(view, entry.field, offset)
     if (entry.value !== original) normalizedItemChanges.push(entry)
   }
-  return createDocument(changes, normalizedItemChanges)
+  for (const range of yields.values()) validateYield(range)
+  const normalizedMoveChanges: MoveChange[] = []
+  for (const entry of moveChanges) {
+    if (!entry || typeof entry !== "object" || Object.keys(entry).length !== 3) throw new Error("技能修改记录格式错误。")
+    const offset = validateMoveChange(entry)
+    if (offsets.has(offset)) throw new Error("同一个字段存在重复修改记录。")
+    offsets.add(offset)
+    if (entry.value !== readMoveValue(view, entry.field, offset)) normalizedMoveChanges.push(entry)
+  }
+  return createDocument(changes, normalizedItemChanges, normalizedMoveChanges)
 }
 
 /**
@@ -111,13 +160,22 @@ export function validateDocument(value: unknown, base: Uint8Array): ProjectDocum
  * 原始底版保持不变，调用者负责将结果写入用户选择的新文件。
  */
 export function buildRom(input: unknown, base: Uint8Array): Uint8Array {
-  const { changes, itemChanges } = validateDocument(input, base)
+  const { changes, itemChanges, moveChanges } = validateDocument(input, base)
   const output = new Uint8Array(base)
   const view = new DataView(output.buffer)
+  const space = new FreeSpace(output)
+  for (const change of moveChanges) writeMoveChange(view, change)
   for (const { id, field, value } of changes) output[statOffset(id, field)] = value
   for (const { id, field, value } of itemChanges) {
     const offset = itemOffset(id, field)
-    if (field === "price") view.setUint16(offset, value, true)
+    if (field === "artwork") {
+      writeItemArtwork(view, offset, value, space)
+    } else if (field === "description") {
+      view.setUint32(offset, space.write(encodeItemText(field, value)), true)
+    } else if (field === "name") {
+      output.set(encodeItemText(field, value), offset)
+    } else if (field === "price") view.setUint16(offset, value, true)
+    else if (field === "fieldUseFunc") view.setUint32(offset, value, true)
     else view.setUint8(offset, value)
   }
   return output
