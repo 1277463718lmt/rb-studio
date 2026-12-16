@@ -12,6 +12,7 @@
 
 ### 开发与构建
 
+- 构建产物统一放入 `output/`，其中 `node/` 存放主进程和脚本，`renderer/` 存放页面资源，`release/` 存放 Windows 应用和安装包。
 - Vue 页面、ROM 领域模型、Electron 和开发脚本迁移到严格 TypeScript。新增 `npm run typecheck`，构建时同步检查组件模板和跨进程接口。
 
 ### 工程与导出

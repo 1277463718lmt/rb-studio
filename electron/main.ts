@@ -1,7 +1,7 @@
-import path from "node:path"
 import { app, BrowserWindow, Menu, shell } from "electron"
 import { registerWindowTheme } from "./ipc/window-theme.js"
 import { registerProject } from "./ipc/project.js"
+import { appPaths } from "./paths.js"
 import { createWindowOptions } from "./window-options.js"
 
 app.setAppUserModelId("com.rbstudio.desktop")
@@ -28,7 +28,7 @@ function createWindow() {
   })
 
   if (app.isPackaged) {
-    window.loadFile(path.join(app.getAppPath(), "dist", "index.html"))
+    window.loadFile(appPaths.renderer)
   } else {
     const devUrl = process.env.VITE_DEV_SERVER_URL || "http://127.0.0.1:5173"
     window.loadURL(devUrl)

@@ -47,9 +47,7 @@ const noViews = {
 export default [
   {
     ignores: [
-      "dist/**",
-      "dist-node/**",
-      "release/**",
+      "output/**",
       "coverage/**",
       "node_modules/**",
     ],

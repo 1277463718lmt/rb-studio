@@ -8,6 +8,7 @@ import { readSpecies, type Species } from "#core/pokemon/stats.js"
 import { readItems, type Item } from "#core/item/items.js"
 import type { SessionData } from "#core/project/session.js"
 import type { ProjectCommand, ProjectErrorCode, ProjectResult } from "#shared/ipc/desktop.js"
+import { appPaths } from "../paths.js"
 
 const maxProjectSize = 1024 * 1024
 
@@ -43,7 +44,7 @@ function hash(bytes: Uint8Array | string): string {
  * @throws {ProjectError} 缺少资源、指纹不匹配、物种字典无效或道具表解析失败时抛出。
  */
 export async function loadBase(): Promise<ProjectBase> {
-  const directory = path.resolve(import.meta.dirname, "../../../resources")
+  const directory = appPaths.resources
   let base
   try {
     base = await fs.readFile(path.join(directory, "rom", "base.gba"))

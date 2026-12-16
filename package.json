@@ -6,19 +6,19 @@
   "private": true,
   "type": "module",
   "imports": {
-    "#core/*": "./dist-node/desktop/src/core/*",
-    "#electron/*": "./dist-node/electron/*",
-    "#shared/*": "./dist-node/shared/*"
+    "#core/*": "./output/node/desktop/src/core/*",
+    "#electron/*": "./output/node/electron/*",
+    "#shared/*": "./output/node/shared/*"
   },
-  "main": "dist-node/electron/main.js",
+  "main": "output/node/electron/main.js",
   "scripts": {
-    "verify:resources": "npm run build:node && node dist-node/scripts/verify-resources.js",
+    "verify:resources": "npm run build:node && node output/node/scripts/verify-resources.js",
     "dev": "concurrently -k \"npm:dev:web\" \"npm:dev:desktop\"",
     "dev:web": "vite",
     "dev:desktop": "wait-on http://127.0.0.1:5173 && npm run electron",
     "vite": "vite",
-    "electron": "npm run build:node && node dist-node/scripts/launch-electron.js .",
-    "smoke": "npm run build:node && node dist-node/scripts/launch-electron.js dist-node/scripts/smoke.js",
+    "electron": "npm run build:node && node output/node/scripts/launch-electron.js .",
+    "smoke": "npm run build:node && node output/node/scripts/launch-electron.js output/node/scripts/smoke.js",
     "typecheck": "vue-tsc -p desktop --noEmit && tsc -p tsconfig.node.json --noEmit",
     "build:node": "tsc -p tsconfig.node.json",
     "build": "npm run build:node && vue-tsc -p desktop --noEmit && vite build",
@@ -29,8 +29,8 @@
     "lint": "eslint . --max-warnings=0",
     "lint:fix": "npm run lint -- --fix",
     "check:structure": "node scripts/check-structure.cjs",
-    "test": "npm run build:node && node --test dist-node/scripts/project.test.js",
-    "check": "npm run check:structure && npm run lint && npm run build && node --test dist-node/scripts/project.test.js && node dist-node/scripts/launch-electron.js dist-node/scripts/smoke.js --dist"
+    "test": "npm run build:node && node --test output/node/scripts/project.test.js",
+    "check": "npm run check:structure && npm run lint && npm run build && node --test output/node/scripts/project.test.js && node output/node/scripts/launch-electron.js output/node/scripts/smoke.js --dist"
   },
   "engines": {
     "node": ">=20.19.0"
@@ -41,15 +41,15 @@
     "compression": "maximum",
     "npmRebuild": false,
     "directories": {
-      "output": "release",
+      "output": "output/release",
       "buildResources": "electron"
     },
     "files": [
-      "dist/**/*",
-      "dist-node/desktop/src/core/**/*.js",
-      "dist-node/electron/**/*.js",
-      "dist-node/electron/preload.cjs",
-      "dist-node/shared/**/*.js",
+      "output/renderer/**/*",
+      "output/node/desktop/src/core/**/*.js",
+      "output/node/electron/**/*.js",
+      "output/node/electron/preload.cjs",
+      "output/node/shared/**/*.js",
       "resources/rom/base.gba",
       "resources/data/pokemon.json",
       "electron/icon.ico",

@@ -89,9 +89,9 @@ export function statOffset(id: number, field: PokemonStatKey): number
 
 `typescript`（Apache-2.0）负责 Node 侧编译，`vue-tsc`（MIT）检查组件和模板，`typescript-eslint`（MIT）检查源码，`@types/node`（MIT）提供 Node.js 20 声明。以上均为开发依赖，不随应用分发。
 
-Node 脚本和 Electron 主进程通过根目录 `package.json` 的 `imports` 解析编译后的跨目录引用。`#core/`、`#electron/`、`#shared/` 分别指向 `dist-node/` 下对应模块；`tsconfig.node.json` 将这些路径映射回源码以供检查。Node 层使用完整 `.js` 扩展名导入 TypeScript 源文件，编译后可由 Node.js 20.19 直接运行。
+Node 脚本和 Electron 主进程通过根目录 `package.json` 的 `imports` 解析编译后的跨目录引用。`#core/`、`#electron/`、`#shared/` 分别指向 `output/node/` 下对应模块。`tsconfig.node.json` 将这些路径映射回源码以供检查。Node 层使用完整 `.js` 扩展名导入 TypeScript 源文件，编译后可由 Node.js 20.19 直接运行。
 
-`desktop/src/core/` 同时由 Vite、Node.js 和 Electron 加载。Node 层内部导入使用带 `.js` 扩展名的相对路径，例如 `import { profile } from "../profiles/run-bun.js"`，对应编译后的运行文件。Electron 打包清单包含 `dist-node/desktop/src/core/**/*.js`，调整共享目录时同步验证打包后的加载路径。
+`desktop/src/core/` 同时由 Vite、Node.js 和 Electron 加载。Node 层内部导入使用带 `.js` 扩展名的相对路径，例如 `import { profile } from "../profiles/run-bun.js"`，对应编译后的运行文件。Electron 打包清单包含 `output/node/desktop/src/core/**/*.js`。`electron/paths.ts` 统一定位 `output/renderer/index.html`、应用图标和内置资源，调整目录时同步验证打包后的加载路径。
 
 ### 排版与主题变量
 
@@ -184,5 +184,5 @@ Node 脚本和 Electron 主进程通过根目录 `package.json` 的 `imports` �
 - 使用 Git 协作时，分支聚焦一个可独立验收的变更。提交说明建议采用 `fix(studio): 恢复搜索框焦点` 这样的格式。避免混入无关格式化和生成物。
 - 评审说明应包含改动原因、影响模块、测试结果和未覆盖场景。若涉及 IPC、数据格式、文件写入或打包，补充兼容性和回滚步骤。规则例外需说明影响、补偿验证和撤销条件。
 - 新增依赖时说明用途、运行位置、许可和打包影响，随清单更新 `package-lock.json`。环境变量说明用途和默认值，示例文件只放占位值。
-- 主进程、窗口或打包配置发生变化时执行 `npm run pack`，验证 `release/win-unpacked` 可启动。发布安装包时执行 `npm run dist`，分别验证安装版、便携版和卸载流程。
+- 主进程、窗口或打包配置发生变化时执行 `npm run pack`，验证 `output/release/win-unpacked` 可启动。发布安装包时执行 `npm run dist`，分别验证安装版、便携版和卸载流程。
 - 发布前核对清单版本、关于窗口与产物版本，记录发行说明、构建环境和产物校验值。保留上一可用版本。涉及项目数据迁移时，单独验证备份恢复，不能仅依赖降级应用。

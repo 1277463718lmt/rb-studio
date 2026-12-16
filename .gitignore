@@ -1,7 +1,5 @@
 node_modules/
-dist/
-dist-node/
-release/
+/output/
 .vite/
 *.log
 *.local

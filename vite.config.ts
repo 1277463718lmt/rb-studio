@@ -25,7 +25,7 @@ export default defineConfig({
     },
   },
   build: {
-    outDir: path.join(rootDir, "dist"),
+    outDir: path.join(rootDir, "output/renderer"),
     emptyOutDir: true,
   },
 })

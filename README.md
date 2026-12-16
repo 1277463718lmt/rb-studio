@@ -56,12 +56,12 @@ npm run check
 | `npm run check:structure` | 模块类型和文件后缀、视图和通用组件的目录、入口、样式及图标命名 |
 | `npm run lint` | TypeScript、Vue、Electron、开发脚本和配置，警告也会导致失败 |
 | `npm run typecheck` | 检查 Vue 模板、渲染层、主进程、预加载脚本、领域模型及开发脚本，不生成文件 |
-| `npm run build:node` | 编译 Electron、共享领域、IPC 契约和开发脚本到 `dist-node/` |
-| `npm run build` | 执行 `build:node`，检查 Vue 类型并将渲染层构建到 `dist/` |
+| `npm run build:node` | 编译 Electron、共享领域、IPC 契约和开发脚本到 `output/node/` |
+| `npm run build` | 执行 `build:node`，检查 Vue 类型并将渲染层构建到 `output/renderer/` |
 | `npm test` | 合成数据验证工程会话、差异校验、文件保护和导出回读 |
 | `npm run smoke -- --dist` | 用 Electron 验证工作区、主题、工程新建、编辑、保存、重开、导出和退出保护 |
 
-单独运行 `npm run smoke` 时，默认读取 `dist/`，可用 `RB_STUDIO_URL` 指向本地预览服务。完整检查始终使用本次构建。冒烟截图写入系统临时目录。
+单独运行 `npm run smoke` 时，默认读取 `output/renderer/`，可用 `RB_STUDIO_URL` 指向本地预览服务。完整检查始终使用本次构建。冒烟截图写入系统临时目录。
 
 ## 打包
 
@@ -77,7 +77,7 @@ npm run pack
 npm run dist
 ```
 
-`prepack`、`predist` 在打包前检查资源。产物位于 `release/`，内置底版和物种字典，运行时不需要旧工具。含完整 ROM 的构建供本机使用，向外分发前请确认资源授权。
+`prepack`、`predist` 在打包前检查资源。产物位于 `output/release/`，内置底版和物种字典，运行时不需要旧工具。含完整 ROM 的构建供本机使用，向外分发前请确认资源授权。
 
 ## 目录结构
 
@@ -85,7 +85,7 @@ npm run dist
 
 ```text
 rb-studio/
-├── desktop/
+├── desktop/                         Vue 渲染层源码
 │   ├── index.html
 │   ├── tsconfig.json                渲染层和 Vue 模板检查
 │   └── src/
@@ -151,8 +151,13 @@ rb-studio/
 │   │   └── project-files.ts         底版校验、工程读写和导出
 │   ├── icon.ico
 │   ├── main.ts
+│   ├── paths.ts                     主进程和测试共用的运行时路径
 │   ├── preload.cts                 编译为 CommonJS preload
 │   └── window-options.ts
+├── output/                          自动生成的构建产物，Git 忽略
+│   ├── node/                        Electron、共享模块和开发脚本
+│   ├── renderer/                    Vite 构建的页面和静态资源
+│   └── release/                     解包应用、安装包和便携版
 ├── resources/                       项目独立维护的内置资源
 │   ├── rom/
 │   │   └── base.gba                 本地只读底版，随应用打包
@@ -185,7 +190,7 @@ rb-studio/
 `scripts/` 用于开发和验证，不包含在最终安装包中。
 
 - `check-structure.cjs` 检查模块类型、文件后缀、组件和图标目录约定。
-- 除 `check-structure.cjs` 外，开发脚本使用 TypeScript 并编译到 `dist-node/`。
+- 除 `check-structure.cjs` 外，开发脚本使用 TypeScript 并编译到 `output/node/scripts/`。
 - `launch-electron.ts` 统一启动 Electron，并处理可能影响启动的环境变量。
 - `verify-resources.ts` 复用桌面端加载逻辑，校验项目内的只读底版、物种字典和道具表。
 - `item-fixture.ts` 为道具解析测试和桌面测试构造合成图标与调色板。

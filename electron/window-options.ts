@@ -1,6 +1,7 @@
 import path from "node:path"
 import type { BrowserWindowConstructorOptions } from "electron"
 import type { Theme } from "#shared/ipc/desktop.js"
+import { appPaths } from "./paths.js"
 
 export const windowThemes = {
   dark: { background: "#181b20", color: "#1e2025", symbolColor: "#e3e7ed" },
@@ -27,7 +28,7 @@ export function createWindowOptions(overrides: Pick<BrowserWindowConstructorOpti
     show: false,
     backgroundColor: windowThemes.dark.background,
     autoHideMenuBar: true,
-    icon: path.resolve(import.meta.dirname, "../../electron/icon.ico"),
+    icon: appPaths.icon,
     webPreferences: {
       preload: path.join(import.meta.dirname, "preload.cjs"),
       contextIsolation: true,

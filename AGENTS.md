@@ -56,12 +56,12 @@ npm run dist
 ```
 
 - `npm run dev` 同时启动 Vite 和 Electron。更改主进程或预加载脚本后重启开发进程。
-- `npm run typecheck` 只检查类型。`npm run build:node` 将 Node 和 Electron 代码编译至 `dist-node/`。
+- `npm run typecheck` 只检查类型。`npm run build:node` 将 Node 和 Electron 代码编译至 `output/node/`。`npm run build` 还会构建渲染层到 `output/renderer/`。
 - `npm run verify:resources` 只读校验项目内的底版和物种字典，打包前自动执行。
 - `npm run vite`：只启动浏览器预览。
 - `npm run smoke`：加载构建产物并检查桌面壳是否正常渲染。
-- `npm run pack`：生成 `release/win-unpacked`。
-- `npm run dist`：生成 NSIS 安装包和便携版。
+- `npm run pack` 生成 `output/release/win-unpacked`。
+- `npm run dist` 在 `output/release/` 生成 NSIS 安装包和便携版。
 
 ## 目录职责
 
@@ -102,6 +102,7 @@ desktop/src/
 ```text
 electron/
 ├── main.ts         主进程入口和窗口生命周期
+├── paths.ts        主进程和测试共用的运行时路径
 ├── preload.cts     受限的渲染进程桥接
 ├── window-options.ts 主进程和测试共用的窗口配置
 ├── ipc/             IPC 通道、参数校验和处理器
@@ -193,7 +194,7 @@ desktop/src/core/
 - Vue 组件使用 `<script setup lang="ts">` 和类型化的 props、emits。领域类型随实现维护，外部输入按 `unknown` 校验后使用。
 - 组件名使用多单词 PascalCase。
 - 通用组件目录使用 kebab-case，入口文件为 `index.vue`；模块内部子组件使用 kebab-case 的 `.vue` 文件。
-- Vue 渲染层使用 `@/` 指向 `desktop/src/`、`@shared/` 指向共享契约。Node 脚本和 Electron 主进程跨目录加载业务模块时使用 `#core/`，引用 Electron 模块时使用 `#electron/`。类型检查别名由 TypeScript 配置定义，运行时别名由根包 `imports` 映射至 `dist-node/`。
+- Vue 渲染层使用 `@/` 指向 `desktop/src/`、`@shared/` 指向共享契约。Node 脚本和 Electron 主进程跨目录加载业务模块时使用 `#core/`，引用 Electron 模块时使用 `#electron/`。类型检查别名由 TypeScript 配置定义，运行时别名由根包 `imports` 映射至 `output/node/`。
 - Element Plus 继续按需引入，不要恢复 `app.use(ElementPlus)` 和整包 CSS。
 - 保持最小差异，不因局部修改重新格式化无关文件。
 - 注释按 [工程规范的注释与 API 文档](docs/engineering-standards.md#注释与-api-文档) 执行：记录必要背景、依据、边界和副作用，不复述代码；临时事项必须关联工单。注释随实现变更维护。
@@ -242,7 +243,7 @@ npm run dist
 - 功能可启动、可构建、无 lint 错误。
 - 未实现的功能明确标记为“待接入”。
 - 新增目录或命令时同步更新 `README.md`。
-- 不提交 `node_modules/`、`dist/`、`dist-node/`、`release/` 或临时截图。
+- 不提交 `node_modules/`、`output/` 或临时截图。
 - 不修改 `../rb-map-editor`、`../rb-editor-tool` 等参考项目，除非用户明确要求。
 - 使用 Git 时，提交前检查变更和未跟踪文件，排除敏感信息、本地 ROM、存档和备份。
 - 改动 IPC、数据格式或写入行为时，说明兼容性、验证结果和恢复方案。

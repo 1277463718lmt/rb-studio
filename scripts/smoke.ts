@@ -7,6 +7,7 @@ import { readSpecies } from "#core/pokemon/stats.js"
 import { itemOffset, readItems } from "#core/item/items.js"
 import { registerWindowTheme } from "#electron/ipc/window-theme.js"
 import { registerProject } from "#electron/ipc/project.js"
+import { appPaths } from "#electron/paths.js"
 import { createWindowOptions, windowThemes } from "#electron/window-options.js"
 import type { Theme } from "#shared/ipc/desktop.js"
 import { setTestItemIcon } from "./item-fixture.js"
@@ -193,7 +194,7 @@ app.whenReady().then(async () => {
 
   function loadStudio() {
     if (process.env.RB_STUDIO_URL) return window.loadURL(process.env.RB_STUDIO_URL)
-    return window.loadFile(path.resolve(import.meta.dirname, "../../dist/index.html"))
+    return window.loadFile(appPaths.renderer)
   }
   await loadStudio()
   await new Promise(resolve => setTimeout(resolve, 700))
