@@ -42,6 +42,18 @@ export function useProject(onSelect: (moduleId: string) => void) {
     }
   }
 
+  function randomize(module: "fixed" | "trade"): void {
+    if (!session.value || busy.value) return
+    const target = module === "fixed" ? "全部定点宝可梦" : "全部 NPC 交换双方的宝可梦"
+    if (!window.confirm(`随机替换${target}？当前修改也会被替换，可按 Ctrl+Z 整批撤销。`)) return
+    try {
+      session.value.randomize(module)
+      notice.value = ""
+    } catch (error) {
+      notice.value = error instanceof Error ? error.message : "随机替换失败。"
+    }
+  }
+
   async function execute(action: ProjectAction): Promise<void> {
     if (action.reason || busy.value) return
     const command = action.id
@@ -50,8 +62,9 @@ export function useProject(onSelect: (moduleId: string) => void) {
       const stack = command === "undo" ? session.value.undoStack : session.value.redoStack
       const operation = stack.at(-1)
       if (!operation) return
-      onSelect(changeModule(operation.after))
-      select(operation.after.id)
+      const first = operation.after[0]!
+      onSelect(changeModule(first))
+      select(first.id)
       session.value[command]()
       notice.value = ""
       return
@@ -72,8 +85,9 @@ export function useProject(onSelect: (moduleId: string) => void) {
         markRaw(data.species)
         markRaw(data.items)
         markRaw(data.moves)
+        markRaw(data.world)
         session.value = new ProjectSession(data)
-        const first = data.document.itemChanges[0] ?? data.document.moveChanges[0] ?? data.document.changes[0]
+        const first = data.document.itemChanges[0] ?? data.document.moveChanges[0] ?? data.document.worldChanges[0] ?? data.document.changes[0]
         onSelect(first ? changeModule(first) : "pokemon")
         select(first?.id ?? 1)
       } else if (command === "export") {
@@ -100,5 +114,5 @@ export function useProject(onSelect: (moduleId: string) => void) {
 
   onMounted(() => window.addEventListener("beforeunload", guardClose))
   onBeforeUnmount(() => window.removeEventListener("beforeunload", guardClose))
-  return { session, busy, notice, selectedId, changes, actions, history, select, edit, execute }
+  return { session, busy, notice, selectedId, changes, actions, history, select, edit, randomize, execute }
 }

@@ -42,6 +42,8 @@
       :actions="actions"
       @command="execute"
       @edit="edit"
+      @randomize="randomize"
+      @select="select"
     />
 
     <StudioInspector
@@ -63,6 +65,7 @@
 import { computed, nextTick, onBeforeUnmount, onMounted, ref } from "vue"
 import { useTheme } from "@/composables/use-theme"
 import { changeModule } from "@/core/project/document"
+import { isWorldModule } from "@/core/world/records"
 import { getElectronVersion } from "@/services/desktop"
 import type { EditorMenu, EditorModule, MenuActionItem } from "@/types"
 import WorkspaceView from "@/views/workspace/index.vue"
@@ -84,12 +87,16 @@ const modules: [EditorModule, ...EditorModule[]] = [
   { id: "pokemon", label: "宝可梦编辑器", short: "宝可梦", icon: "pokemon" },
   { id: "move", label: "技能编辑器", short: "技能", icon: "move" },
   { id: "item", label: "道具编辑器", short: "道具", icon: "item" },
+  { id: "shop", label: "商店编辑器", short: "商店", icon: "shop" },
+  { id: "fixed", label: "定点宝可梦编辑器", short: "定点", icon: "fixed" },
+  { id: "roaming", label: "游走宝可梦编辑器", short: "游走", icon: "roaming" },
+  { id: "trade", label: "NPC 交换编辑器", short: "交换", icon: "trade" },
   { id: "trainer", label: "训练家编辑器", short: "训练家", icon: "trainer" },
   { id: "wild", label: "遭遇编辑器", short: "遭遇", icon: "wild" },
 ]
 
 const { theme, toggleTheme } = useTheme()
-const { session, busy, notice, selectedId, changes, actions, history, select, edit, execute } = useProject(selectModule)
+const { session, busy, notice, selectedId, changes, actions, history, select, edit, randomize, execute } = useProject(selectModule)
 
 const menus = computed<EditorMenu[]>(() => [
   {
@@ -148,7 +155,7 @@ const moduleChanges = computed(() => changes.value.filter(change =>
 
 const searchUnavailable = computed(() => {
   if (!session.value) return "请先新建或打开工程"
-  return ["pokemon", "item", "move"].includes(activeModuleId.value) ? "" : "当前模块暂无可搜索的资源"
+  return isWorldModule(activeModuleId.value) || ["pokemon", "item", "move"].includes(activeModuleId.value) ? "" : "当前模块暂无可搜索的资源"
 })
 
 const electronVersion = getElectronVersion()

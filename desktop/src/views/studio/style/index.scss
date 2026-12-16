@@ -180,6 +180,7 @@
 .activity-main {
   flex: 1;
   min-height: 0;
+  overflow-y: auto;
   padding-top: var(--space-1);
 }
 
@@ -388,6 +389,12 @@
 .studio-project-info span {
   color: var(--text-muted);
   font-size: var(--font-caption);
+}
+
+.studio-change span:first-child {
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
 }
 
 .studio-change span:last-child {

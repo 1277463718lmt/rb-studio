@@ -7,6 +7,7 @@ import { profile } from "#core/profiles/run-bun.js"
 import { readSpecies, type Species } from "#core/pokemon/stats.js"
 import { readItems, type Item } from "#core/item/items.js"
 import { readMoves, type Move } from "#core/move/moves.js"
+import { readWorld, type WorldData } from "#core/world/records.js"
 import { exportArtworkArchive, importArtworkArchive, maxArchiveSize } from "#core/item/artwork-archive.js"
 import type { SessionData } from "#core/project/session.js"
 import type { ArtworkCommand, ProjectCommand, ProjectErrorCode, ProjectResult } from "#shared/ipc/desktop.js"
@@ -25,6 +26,7 @@ interface ProjectBase {
   species: Species[]
   items: Item[]
   moves: Move[]
+  world: WorldData
 }
 
 interface ActiveProject {
@@ -63,9 +65,9 @@ export async function loadBase(): Promise<ProjectBase> {
     throw failure("BASE_UNAVAILABLE", "物种字典缺失或格式错误，请检查 resources/data/pokemon.json。", cause)
   }
   try {
-    return { base, species, items: readItems(base), moves: readMoves(base) }
+    return { base, species, items: readItems(base), moves: readMoves(base), world: readWorld(base) }
   } catch (cause) {
-    throw failure("BASE_UNAVAILABLE", "无法解析底版中的道具表或技能表。", cause)
+    throw failure("BASE_UNAVAILABLE", "无法解析底版中的道具、技能、商店或遭遇数据。", cause)
   }
 }
 
@@ -177,7 +179,7 @@ export function createProjectFiles(dialog: ProjectDialogs, getBase: typeof loadB
 
   async function run(command: ProjectCommand | ArtworkCommand, input?: unknown): Promise<SessionData | { name: string } | null> {
     resources ??= await getBase()
-    const { base, species, items, moves } = resources
+    const { base, species, items, moves, world } = resources
     function validate(document: unknown): ProjectDocument {
       try {
         return validateDocument(document, base)
@@ -202,7 +204,7 @@ export function createProjectFiles(dialog: ProjectDialogs, getBase: typeof loadB
       }
       const document = validate(parsed)
       active = { filename, text }
-      return { name: path.basename(filename), species, items, moves, document }
+      return { name: path.basename(filename), species, items, moves, world, document }
     }
 
     if (command === "create") {
@@ -212,7 +214,7 @@ export function createProjectFiles(dialog: ProjectDialogs, getBase: typeof loadB
       const text = JSON.stringify(document, null, 2) + "\n"
       await writeNew(filename, text)
       active = { filename, text }
-      return { name: path.basename(filename), species, items, moves, document }
+      return { name: path.basename(filename), species, items, moves, world, document }
     }
     if (!active) throw failure("NO_PROJECT", "请先新建或打开工程。")
     if (command === "import-artwork") return importArtwork()

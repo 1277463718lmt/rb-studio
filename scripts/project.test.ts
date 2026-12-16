@@ -14,6 +14,10 @@ import { exportArtworkArchive, importArtworkArchive } from "#core/item/artwork-a
 import { normalizeGameText } from "#core/text/game-text.js"
 import { createProjectFiles } from "#electron/services/project-files.js"
 import { setTestDescriptions, setTestItemIcon } from "./item-fixture.js"
+import { readWorld } from "#core/world/records.js"
+import { setTestWorld } from "./world-fixture.js"
+
+const world = { stocks: [], encounters: {}, randomPool: [] }
 
 const change: PokemonStatChange = { id: 1, field: "hp", value: 100 }
 const testItemValues: ItemValues = {
@@ -28,7 +32,7 @@ function previousDocument({ format, baseSha256, changes, itemChanges }: ReturnTy
 test("session keeps only net differences and tracks the saved revision", () => {
   const original = { hp: 50, attack: 50, defense: 50, speed: 50, spAttack: 50, spDefense: 50 }
   const species = [{ id: 1, name: "Test", code: "Species1", original }]
-  const session = new ProjectSession({ name: "test", document: createDocument(), species, items: [], moves: [] })
+  const session = new ProjectSession({ name: "test", document: createDocument(), species, items: [], moves: [], world })
   session.edit(change)
   session.markSaved("test")
   session.edit({ ...change, value: 255 })
@@ -45,7 +49,7 @@ test("session keeps only net differences and tracks the saved revision", () => {
 test("item changes validate, undo, migrate, and export without changing adjacent bytes", () => {
   const base = new Uint8Array(profile.size).fill(45)
   const item: Item = { id: 1, name: "Test Item", description: "Test", icon: null, artwork: "", original: { ...testItemValues, price: 11565, flingPower: 45 } }
-  const session = new ProjectSession({ name: "items", species: [], moves: [], items: [{ ...item, id: 0 }, item], document: createDocument() })
+  const session = new ProjectSession({ name: "items", species: [], moves: [], world, items: [{ ...item, id: 0 }, item], document: createDocument() })
   session.edit({ id: 1, field: "price", value: 30000 })
   session.edit({ id: 1, field: "flingPower", value: 80 })
   assert.equal(session.itemValue(1, "price"), 30000)
@@ -125,7 +129,7 @@ test("text edits survive reopen, undo and export without modifying shared descri
   base.set([0xbb, 0xbc, 0xff], profile.itemStart)
   const items = readItems(base)
   assert.equal(items[0]?.description, "A\nB")
-  const session = new ProjectSession({ name: "text", species: [], items, moves: [], document: createDocument() })
+  const session = new ProjectSession({ name: "text", species: [], items, moves: [], world, document: createDocument() })
   session.edit({ id: 0, field: "name", value: "Poké Ball" })
   session.edit({ id: 0, field: "description", value: "New!\nPKMN" })
   session.markSaved("text")
@@ -163,7 +167,7 @@ test("item attributes undo individually and preserve nearby bytes", () => {
   setTestDescriptions(base)
   new DataView(base.buffer).setUint32(itemOffset(2, "fieldUseFunc"), testItemValues.fieldUseFunc, true)
   const items = readItems(base)
-  const session = new ProjectSession({ name: "stone", species: [], items, moves: [], document: createDocument() })
+  const session = new ProjectSession({ name: "stone", species: [], items, moves: [], world, document: createDocument() })
   for (const { key } of itemFields) session.edit({ id: 1, field: key, value: testItemValues[key] })
   session.undo()
   assert.equal(session.itemValue(1, "flingPower"), 255)
@@ -199,7 +203,7 @@ test("berry yields follow ROM slots across pocket edits, undo, reopen and export
   assert.deepEqual(items[514]?.berry, { minYield: 30, maxYield: 90 })
   assert.deepEqual(items[581]?.berry, { minYield: 1, maxYield: 3 })
   assert.equal(items[582]?.berry, undefined)
-  const data = { name: "berries", species: [], items, moves: [] }
+  const data = { name: "berries", species: [], items, moves: [], world }
   const session = new ProjectSession({ ...data, document: createDocument() })
   session.edit({ id: 1, field: "pocket", value: 5 })
   session.edit({ id: 514, field: "pocket", value: 1 })
@@ -260,7 +264,7 @@ test("indexed PNG and PAL edits persist without replacing shared icon data", () 
   assert.deepEqual(image.palette?.[0], [0, 0, 0, 0])
   assert.deepEqual(image.palette?.[1], [0, 255, 0, 255])
   assert.equal(importArtworkArchive(archive), value)
-  const session = new ProjectSession({ name: "art", species: [], items, moves: [], document: createDocument() })
+  const session = new ProjectSession({ name: "art", species: [], items, moves: [], world, document: createDocument() })
   session.edit({ id: 1, field: "artwork", value })
   assert.deepEqual([...session.itemIcon(1)!.slice(4, 8)], [0, 255, 0, 255])
   session.undo()
@@ -303,7 +307,7 @@ test("move names and battle fields persist in separate tables and preserve paddi
   const moves = readMoves(base)
   assert.equal(moves.length, 778)
   assert.equal(moves[0]?.name, "Pound")
-  const data = { name: "moves", species: [], items: [], moves }
+  const data = { name: "moves", species: [], items: [], moves, world }
   const session = new ProjectSession({ ...data, document: createDocument() })
   session.edit({ id: 1, field: "moveName", value: "Test" })
   const values: Move["original"] = {
@@ -349,6 +353,96 @@ test("invalid move changes are rejected before export", () => {
   assert.throws(() => encodeMoveName("A".repeat(13)), /12/)
 })
 
+test("shops, fixed encounters, roamers and trades round trip without touching shared data", () => {
+  const base = new Uint8Array(profile.size).fill(0xff)
+  setTestWorld(base)
+  const data = { name: "world", world: readWorld(base), species: [], items: [], moves: [] }
+  assert.equal(data.world.stocks.length, 26)
+  assert.equal(Object.keys(data.world.encounters).length, 59)
+  const session = new ProjectSession({ ...data, document: createDocument() })
+  const stock = [757, 1, 2]
+  session.edit({ id: 1, field: "stock", value: stock })
+  stock[0] = 0
+  session.markSaved("shops")
+  session.edit({ id: 1, field: "stock", value: [1, 2] })
+  assert.equal(session.changes.size, 0)
+  session.undo()
+  assert.equal(session.dirty, false)
+  assert.deepEqual(session.stock(1), [757, 1, 2])
+  session.edit({ id: 26, field: "stock", value: [] })
+  session.edit({ id: 41, field: "fixedSpecies", value: 1233 })
+  session.edit({ id: 1, field: "roamingSpecies", value: 510 })
+  session.edit({ id: 3, field: "roamingSpecies", value: 4 })
+  session.edit({ id: 7, field: "roamingSpecies", value: 905 })
+  session.edit({ id: 8, field: "roamingRate", value: 0 })
+  session.edit({ id: 1, field: "wanted", value: 58 })
+  session.edit({ id: 1, field: "offered", value: 993 })
+  const document = validateDocument(JSON.parse(JSON.stringify(session.serialize())), base)
+  const reopened = new ProjectSession({ ...data, document })
+  assert.deepEqual(reopened.serialize(), document)
+  const output = buildRom(document, base)
+  const updated = readWorld(output)
+  assert.deepEqual(updated.stocks[0], [757, 1, 2])
+  assert.deepEqual(updated.stocks[1], [1, 2])
+  assert.deepEqual(updated.stocks[25], [])
+  const expected = Buffer.from(base)
+  expected.writeUInt32LE(0x08000000 + profile.freeStart, 0x211610)
+  expected.writeUInt32LE(0x08000000 + profile.freeStart + 8, 0x29f0f7)
+  expected.set([245, 2, 1, 0, 2, 0, 0, 0, 0, 0], profile.freeStart)
+  expected.writeUInt16LE(1233, 0x2a58f2)
+  expected[0x1923ee] = 255
+  expected[0x19240c] = 2
+  expected.writeUInt16LE(905, 0x192540)
+  expected[0x1925ea] = 0
+  expected.writeUInt16LE(58, 0x404198)
+  expected.writeUInt16LE(993, 0x40416c)
+  assert.ok(expected.equals(output))
+  const legacy = { ...previousDocument(document, 6), moveChanges: [] }
+  assert.deepEqual(validateDocument(legacy, base), createDocument())
+  assert.throws(() => validateDocument({ ...document, version: 6 }, base))
+  base[profile.freeStart] = 0
+  assert.throws(() => buildRom(document, base), /预留空间/)
+})
+
+test("invalid world records and broken shop pointers are rejected", () => {
+  const base = new Uint8Array(profile.size).fill(0xff)
+  setTestWorld(base)
+  const input = createDocument()
+  for (const [field, id, value] of [
+    ["stock", 0, []], ["stock", 27, [1]], ["stock", 1, [0]], ["stock", 1, [758]], ["stock", 1, Array(26).fill(1)],
+    ["fixedSpecies", 42, 1], ["fixedSpecies", 1, 1234], ["roamingSpecies", 1, 25], ["roamingSpecies", 3, 512],
+    ["roamingRate", 8, 1], ["roamingRate", 1, 0], ["wanted", 6, 1], ["offered", 1, 0], ["hp", 1, 25],
+  ]) assert.throws(() => validateDocument({ ...input, worldChanges: [{ id, field, value }] }, base))
+  const stock = { id: 1, field: "stock", value: [1, 2] }
+  assert.throws(() => validateDocument({ ...input, worldChanges: [stock, stock] }, base), /重复/)
+  assert.deepEqual(validateDocument({ ...input, worldChanges: [stock] }, base), input)
+  base.fill(1, 0x800, 0x840)
+  assert.throws(() => readWorld(base), /终止符/)
+  base.fill(0, 0x211610, 0x211614)
+  assert.throws(() => readWorld(base), /指针/)
+})
+
+test("randomizing encounters is one undoable operation per module", () => {
+  const base = new Uint8Array(profile.size).fill(0xff)
+  setTestWorld(base)
+  const data = readWorld(base)
+  assert.deepEqual(data.randomPool, [25])
+  const session = new ProjectSession({ name: "random", world: data, species: [], items: [], moves: [], document: createDocument() })
+  session.edit({ id: 1, field: "fixedSpecies", value: 123 })
+  session.randomize("fixed")
+  assert.equal(session.changes.size, 41)
+  session.randomize("trade")
+  assert.equal(session.changes.size, 51)
+  session.undo()
+  assert.equal(session.encounter(5, "offered"), 2)
+  session.undo()
+  assert.equal(session.encounter(1, "fixedSpecies"), 123)
+  assert.equal(session.changes.size, 1)
+  session.redo()
+  session.redo()
+  assert.ok(session.serialize().worldChanges.every(change => change.value === 25))
+})
+
 test("invalid changes and incompatible projects are rejected before export", () => {
   const base = new Uint8Array(profile.size)
   const input = createDocument([change])
@@ -364,7 +458,7 @@ test("invalid changes and incompatible projects are rejected before export", () 
   assert.throws(() => buildRom({ ...input, itemChanges: [price, price] }, base))
   assert.throws(() => buildRom({ ...input, version: 1 }, base))
   assert.throws(() => buildRom({ ...input, baseSha256: "other" }, base))
-  assert.throws(() => buildRom({ ...input, version: 7 }, base))
+  assert.throws(() => buildRom({ ...input, version: 8 }, base))
   assert.throws(() => buildRom(input, base.subarray(1)))
   assert.equal(base[profile.speciesStart], 0)
 })
@@ -381,7 +475,7 @@ test("save, cancel, failed open, external change, save as and export are isolate
   const run = createProjectFiles({
     showSaveDialog: async () => ({ canceled: false, filePath: queue.shift() }),
     showOpenDialog: async () => ({ canceled: cancelOpen, filePaths: [filename] }),
-  }, async () => ({ base, species: [], items: [], moves: [] }))
+  }, async () => ({ base, species: [], items: [], moves: [], world }))
   const input = createDocument([change, { id: 1233, field: "speed", value: 1 }])
   assert.equal((await run("create")).code, "OK")
   assert.equal((await run("open")).code, "CANCELED")

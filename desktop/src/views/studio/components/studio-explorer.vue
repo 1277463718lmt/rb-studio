@@ -14,7 +14,7 @@
     </div>
 
     <p v-if="!session" class="explorer-empty">未打开工程</p>
-    <p v-else-if="!['pokemon', 'item', 'move'].includes(module.id)" class="explorer-empty">当前模块待接入</p>
+    <p v-else-if="!isWorldModule(module.id) && !['pokemon', 'item', 'move'].includes(module.id)" class="explorer-empty">当前模块待接入</p>
     <template v-else>
       <label class="search-box">
         <AppIcon name="search" />
@@ -72,7 +72,8 @@
 
 <script setup lang="ts">
 import { computed, nextTick, ref, watch } from "vue"
-import itemTranslations from "@/assets/translations/zh-CN/items.json"
+import { translatedItemName } from "@/utils/item-name"
+import { isWorldModule, worldResources } from "@/core/world/records"
 import { translatedMoveName } from "@/utils/move-name"
 import PixelImage from "@/components/pixel-image/index.vue"
 import { itemIconSize } from "@/core/item/icon"
@@ -99,17 +100,26 @@ const searchInput = ref<HTMLInputElement | null>(null)
 const list = ref<HTMLDivElement | null>(null)
 const searchQuery = ref("")
 const pocketFilter = ref(0)
-const itemNames = new Map<string, string>(Object.entries(itemTranslations))
 const normalize = (text: string) => text.toLowerCase().replaceAll("é", "e").replaceAll("’", "'")
 const query = computed(() => normalize(searchQuery.value.trim()))
 const changedIds = computed(() => new Set(props.changes.map(change => change.id)))
 const entries = computed(() => {
   const session = props.session
   if (!session) return []
+  const module = props.module.id
+  if (isWorldModule(module)) {
+    return worldResources[module].map(({ id, name, fields }) => {
+      const species = fields.filter(field => field !== "roamingRate").map(field => session.getSpecies(session.encounter(id, field)))
+      const label = species.length ? `${name} · ${species.map(entry => entry.name).join(" → ")}` : name
+      const searchText = [label, ...species.map(entry => entry.code)].join(" · ")
+      const keywords = normalize(`${String(id).padStart(4, "0")} ${searchText}`)
+      return { id, label, searchText, keywords, icon: undefined, pocket: undefined }
+    })
+  }
   const resources = props.module.id === "item" ? session.items : props.module.id === "move" ? session.moves : session.species
   return resources.map(item => {
     const originalName = "code" in item ? item.code : item.name
-    const translated = "code" in item ? item.name : "icon" in item ? itemNames.get(originalName) || originalName : translatedMoveName(originalName, item.id)
+    const translated = "code" in item ? item.name : "icon" in item ? translatedItemName(originalName) : translatedMoveName(originalName, item.id)
     const current = "code" in item ? originalName : "icon" in item ? session.itemText(item.id, "name") : session.moveName(item.id)
     const label = current === originalName ? translated : current
     const searchText = [...new Set([label, originalName, translated])].join(" · ")

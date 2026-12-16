@@ -4,6 +4,8 @@ Run&Bun 综合 ROM 编辑器的桌面端基础工程，基于 Electron、Vue 3�
 
 技能编辑器支持按编号、中文译名和英文原名搜索 778 条技能，可编辑名称及 13 项战斗字段。译名只用于显示和搜索。
 
+左侧「商店」「定点」「游走」「交换」分别提供 26 家商店的商品管理、41 个定点槽位、7 个游走槽位及全局概率、5 组 NPC 交换。定点与交换支持确认后整批随机替换。
+
 桌面端使用内置 Run&Bun 1.07 原版创建和打开 `.rbproj` 差异工程。当前可编辑宝可梦六项种族值、道具原文、价格、携带效果、背包与使用属性、投掷伤害和树果产量，支持保存工程或导出新的 `.gba`。道具列表支持按工程中的背包分类筛选，并可同时搜索名称或编号。道具图标与调色板通过一个 ZIP 压缩包整体替换和导出，包内包含 `icon.png` 和 `icon.pal`。地图和其他业务字段待接入。
 
 ## 文档导航
@@ -37,7 +39,7 @@ npm run dev
 
 开发、测试和打包均可在独立的 `rb-studio/` 目录完成。复制项目时保留整个 `resources/`。物种字典 `resources/data/pokemon.json` 随源码维护。道具名称和图标直接从底版读取。`*.gba` 和 `*.rbproj` 由 Git 忽略，从 Git 新检出源码时，请将自备的 Run&Bun 1.07 原版放到 `resources/rom/base.gba`。基础汉化和半汉化的指纹不同。
 
-`npm run verify:resources` 只读校验底版 SHA-256、物种字典、技能表和道具表，并统计成功解码的道具图标。缺少资源时，按提示恢复对应文件后重新校验。仅运行 `npm run check` 时使用合成数据，无需准备底版。
+`npm run verify:resources` 只读校验底版 SHA-256、物种字典、技能表、道具表、商店和定点、游走及交换数据，并统计成功解码的道具图标。缺少资源时，按提示恢复对应文件后重新校验。仅运行 `npm run check` 时使用合成数据，无需准备底版。
 
 `npm run dev` 同时启动 Vite 和 Electron。浏览器预览仅支持外壳，运行 `npm run vite` 即可。
 
@@ -114,6 +116,7 @@ rb-studio/
 │       │   ├── event/               NPC、传送和地图事件
 │       │   ├── tileset/             图块和调色板
 │       │   ├── wild/                野生遭遇
+│       │   ├── world/               商店商品、定点、游走和 NPC 交换的读写与校验
 │       │   ├── pokemon/             宝可梦数据
 │       │   ├── move/                技能名称和战斗字段的读取、校验及写入
 │       │   ├── item/                道具名称、描述、图标解析和字段映射
@@ -174,6 +177,7 @@ rb-studio/
 ├── scripts/                         启动、资源校验和自动化测试
 │   ├── check-structure.cjs
 │   ├── item-fixture.ts
+│   ├── world-fixture.ts
 │   ├── launch-electron.ts
 │   ├── project.test.ts
 │   ├── smoke.ts
@@ -198,7 +202,8 @@ rb-studio/
 - `check-structure.cjs` 检查模块类型、文件后缀、组件和图标目录约定。
 - 除 `check-structure.cjs` 外，开发脚本使用 TypeScript 并编译到 `output/node/scripts/`。
 - `launch-electron.ts` 统一启动 Electron，并处理可能影响启动的环境变量。
-- `verify-resources.ts` 复用桌面端加载逻辑，校验项目内的只读底版、物种字典、技能表和道具表。
+- `verify-resources.ts` 复用桌面端加载逻辑，校验项目内的只读底版和业务数据表。
+- `world-fixture.ts` 为商店、定点、游走和交换测试构造合成数据。
 - `item-fixture.ts` 为道具解析测试和桌面测试构造共享描述、图标与调色板。
 - `project.test.ts` 使用 Node 内置测试运行器验证工程会话和文件操作。
 - `smoke.ts` 加载构建后的页面，检查桌面壳是否正常渲染，并输出截图。

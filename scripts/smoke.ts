@@ -14,6 +14,8 @@ import { appPaths } from "#electron/paths.js"
 import { createWindowOptions, windowThemes } from "#electron/window-options.js"
 import type { Theme } from "#shared/ipc/desktop.js"
 import { setTestDescriptions, setTestItemIcon } from "./item-fixture.js"
+import { readWorld } from "#core/world/records.js"
+import { setTestWorld } from "./world-fixture.js"
 
 app.disableHardwareAcceleration()
 
@@ -46,6 +48,7 @@ async function checkProject(window: BrowserWindow) {
   base.set([90, 30], profile.berryStart + 0x0a)
   setTestItemIcon(base, 1)
   setTestDescriptions(base)
+  setTestWorld(base)
   let closeGuardShown = false
   registerProject(window, {
     showSaveDialog: async options => ({ filePath: options.defaultPath === "item-0001.zip" ? exportedIcon : options.defaultPath?.endsWith(".gba") ? output : filename }),
@@ -54,7 +57,7 @@ async function checkProject(window: BrowserWindow) {
       closeGuardShown = true
       return 0
     },
-  }, async () => ({ base, species: readSpecies(base, names), items: readItems(base), moves: readMoves(base) }))
+  }, async () => ({ base, species: readSpecies(base, names), items: readItems(base), moves: readMoves(base), world: readWorld(base) }))
   try {
     await window.webContents.executeJavaScript(`(async () => {
       const waitFor = async condition => {
@@ -106,6 +109,47 @@ async function checkProject(window: BrowserWindow) {
       document.querySelector(".studio-change").click()
       await waitFor(() => selected() === "物种 1" && !search.value && hp()?.value === "88")
       const rowHeight = document.querySelector(".explorer-resource").offsetHeight
+      const openModule = async title => {
+        document.querySelector('.activity-item[title="' + title + '"]').click()
+        await waitFor(() => document.querySelector('.editor-area[aria-label="' + title + '"] .world-editor'))
+      }
+      const pick = async (button, text) => {
+        button.click()
+        await waitFor(() => document.querySelector('.world-picker input'))
+        enterText(document.querySelector('.world-picker input'), text)
+        await waitFor(() => document.querySelectorAll('.world-options button').length === 1)
+        document.querySelector('.world-options button').click()
+        await waitFor(() => !document.querySelector('.world-picker input'))
+      }
+      await openModule("商店编辑器")
+      await waitFor(() => document.querySelectorAll('.shop-stock tbody tr').length === 2)
+      await pick(document.querySelector('.world-primary'), "精灵球")
+      await waitFor(() => status("2 处修改") && document.querySelectorAll('.shop-stock tbody tr').length === 3)
+      document.querySelector('.shop-stock tr:last-child .world-actions button').click()
+      await waitFor(() => document.querySelector('.shop-stock tr:nth-child(2) .world-choice').textContent.includes("精灵球"))
+      shortcut("z")
+      shortcut("z")
+      await waitFor(() => status("1 处修改") && document.querySelectorAll('.shop-stock tbody tr').length === 2)
+      await openModule("定点宝可梦编辑器")
+      filter("0041")
+      await waitFor(() => document.querySelectorAll('.explorer-resource').length === 1)
+      document.querySelector('.explorer-resource').click()
+      await waitFor(() => tab().includes("天气研究所"))
+      await pick(document.querySelector('.encounter-table .world-choice'), "Species1233")
+      await waitFor(() => document.querySelector('.world-selected .world-choice').textContent.includes("1233"))
+      shortcut("z")
+      await waitFor(() => status("1 处修改"))
+      await openModule("游走宝可梦编辑器")
+      const rate = document.querySelector('.encounter-table select')
+      choose(rate, "0")
+      await waitFor(() => rate.value === "0" && selected() === "全局出现概率" && status("2 处修改"))
+      shortcut("z")
+      await waitFor(() => rate.value === "240" && status("1 处修改"))
+      await openModule("NPC 交换编辑器")
+      await pick(document.querySelectorAll('.encounter-table .world-choice')[1], "0025")
+      await waitFor(() => document.querySelector('.studio-change')?.textContent.includes("玩家获得"))
+      shortcut("z")
+      await waitFor(() => status("1 处修改"))
       document.querySelector('.activity-item[title="技能编辑器"]').click()
       const power = () => document.querySelector('.move-fields input[aria-label="威力"]')
       const moveName = () => document.querySelector('.move-fields input[aria-label="名称"]')
@@ -232,6 +276,9 @@ async function checkProject(window: BrowserWindow) {
       await waitFor(() => power()?.value === "40")
       enterText(power(), "120")
       await waitFor(() => status("6 处修改"))
+      await openModule("商店编辑器")
+      await pick(document.querySelector('.world-primary'), "New Ball")
+      await waitFor(() => status("7 处修改"))
       document.querySelector(".menu-trigger").click()
       await waitFor(() => document.querySelector(".menu-action"))
       Array.from(document.querySelectorAll(".menu-action")).find(button => button.textContent.includes("保存工程")).click()
@@ -241,13 +288,25 @@ async function checkProject(window: BrowserWindow) {
       await waitFor(() => selected() === "New Ball" && tab() === "New Ball" && iconsMatch() && description()?.value === "New text!\\nSecond line.")
       shortcut("e")
       await waitFor(() => status("已导出"))
-      document.querySelector('.activity-item[title="技能编辑器"]').click()
-      await waitFor(() => selected() === "拍击" && power()?.value === "120")
+      await openModule("商店编辑器")
+      await waitFor(() => document.querySelector('.shop-stock tr:nth-child(3) .world-choice')?.textContent.includes("New Ball"))
       await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve())))
+    })()`)
+    fs.writeFileSync(path.join(os.tmpdir(), "rb-studio-shop.png"), (await window.capturePage()).toPNG())
+    await window.webContents.executeJavaScript(`(async () => {
+      document.querySelector('.activity-item[title="技能编辑器"]').click()
+      await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve())))
+      if (document.querySelector('.move-fields input[aria-label="威力"]')?.value !== "120") throw new Error("Missing move power")
     })()`)
     await checkTheme(window, "dark")
     if (importArtworkArchive(fs.readFileSync(exportedIcon)) !== replacement) throw new Error("Unexpected icon ZIP export")
     const bytes = fs.readFileSync(output)
+    const shops = readWorld(bytes).stocks
+    if (shops[0]?.join() !== "1,2,1" || shops[1]?.join() !== "1,2") throw new Error("Unexpected shop export")
+    const stockOffset = bytes.readUInt32LE(0x211610) - 0x08000000
+    if (stockOffset !== profile.freeStart + 24) throw new Error("Shop overlaps the description")
+    bytes.set(base.subarray(0x211610, 0x211614), 0x211610)
+    bytes.set(base.subarray(stockOffset, stockOffset + 8), stockOffset)
     const movePower = moveOffset(1, "power")
     if (bytes.readUInt16LE(movePower) !== 120) throw new Error("Unexpected move export")
     bytes[movePower] = base[movePower]!
@@ -333,7 +392,7 @@ app.whenReady().then(async () => {
     hasRuntime: Boolean(window.RBStudioDesktop?.versions?.electron)
   })`)
 
-  if (result.title !== "RB Studio" || result.menus !== 4 || result.modules < 6 ||
+  if (result.title !== "RB Studio" || result.menus !== 4 || result.modules < 10 ||
     result.workspace !== "未打开工程" || !result.hasWorkspace || !result.hasRuntime) {
     throw new Error(`Unexpected shell state: ${JSON.stringify(result)}`)
   }

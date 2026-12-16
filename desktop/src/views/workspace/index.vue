@@ -35,6 +35,17 @@
         :busy="busy"
         @edit="$emit('edit', $event)"
       />
+      <WorldEditor
+        v-else-if="isWorldModule(module.id) && activeResource"
+        :key="module.id"
+        :module="module.id"
+        :session="session"
+        :selected-id="selectedId"
+        :busy="busy"
+        @edit="$emit('edit', $event)"
+        @randomize="$emit('randomize', $event)"
+        @select="$emit('select', $event)"
+      />
     </div>
   </main>
 </template>
@@ -48,6 +59,8 @@ import type { ProjectSession } from "@/core/project/session"
 import type { ProjectChange } from "@/core/project/document"
 import ItemEditor from "./components/item-editor.vue"
 import MoveEditor from "./components/move-editor.vue"
+import WorldEditor from "./components/world-editor.vue"
+import { isWorldModule, worldResources } from "@/core/world/records"
 import "./style/index.scss"
 
 defineOptions({
@@ -62,10 +75,14 @@ const props = defineProps<{
   module: EditorModule
 }>()
 
-defineEmits<{ command: [action: ProjectAction]; edit: [change: ProjectChange] }>()
+defineEmits<{ command: [action: ProjectAction]; edit: [change: ProjectChange]; randomize: [module: "fixed" | "trade"]; select: [id: number] }>()
 
 const activeResource = computed(() => {
   if (!props.session) return null
+  if (isWorldModule(props.module.id)) {
+    const resource = worldResources[props.module.id][props.selectedId - 1]!
+    return { id: `${props.module.id}:${resource.id}`, label: resource.name, icon: props.module.icon }
+  }
   if (props.module.id === "pokemon") {
     const species = props.session.getSpecies(props.selectedId)
     return { id: `${props.module.id}:${species.id}`, label: species.name, icon: props.module.icon }

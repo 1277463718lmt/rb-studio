@@ -5,6 +5,7 @@ import { allItemFields, encodeItemText, isItemTextField, numericItemFields, item
 import { isBerryField, readBerry, validateYield, type BerryValues } from "../item/berry.js"
 import { artworkBytes, readItemArtwork, writeItemArtwork } from "../item/icon.js"
 import { FreeSpace } from "../rom/free-space.js"
+import { isWorldChange, normalizeWorldChanges, worldModules, writeWorldChange, type WorldChange, type WorldModule } from "../world/records.js"
 
 export interface PokemonStatChange {
   id: number
@@ -12,13 +13,14 @@ export interface PokemonStatChange {
   value: number
 }
 
-export type ProjectChange = PokemonStatChange | ItemChange | MoveChange
+export type ProjectChange = PokemonStatChange | ItemChange | MoveChange | WorldChange
 
 export function isMoveChange(change: ProjectChange): change is MoveChange {
   return change.field === moveNameField.key || moveFields.some(field => field.key === change.field)
 }
 
-export function changeModule(change: ProjectChange): "move" | "item" | "pokemon" {
+export function changeModule(change: ProjectChange): "move" | "item" | "pokemon" | WorldModule {
+  if (isWorldChange(change)) return worldModules[change.field]
   return isMoveChange(change) ? "move" : isItemChange(change) ? "item" : "pokemon"
 }
 
@@ -38,13 +40,14 @@ export interface ProjectDocument {
   /** v2 支持数值差异，v3 增加名称和描述原文。 */
   itemChanges: ItemChange[]
   moveChanges: MoveChange[]
+  worldChanges: WorldChange[]
 }
 
-export const formatVersion = 6
+export const formatVersion = 7
 
 /** 创建绑定当前 ROM 指纹的差异工程文档。 */
 export function createDocument(changes: PokemonStatChange[] = [], itemChanges: ItemChange[] = [], moveChanges: MoveChange[] = []): ProjectDocument {
-  return { format: "rb-studio", version: formatVersion, baseSha256: profile.sha256, changes, itemChanges, moveChanges }
+  return { format: "rb-studio", version: formatVersion, baseSha256: profile.sha256, changes, itemChanges, moveChanges, worldChanges: [] }
 }
 
 /** 校验一条种族值修改（有效值为 1–255），返回其在 ROM 文件中的绝对字节偏移。 */
@@ -98,7 +101,7 @@ export function validateDocument(value: unknown, base: Uint8Array): ProjectDocum
   }
   const itemChanges = input.version === 1 ? [] : input.itemChanges
   const moveChanges = input.version < 6 ? [] : input.moveChanges
-  const fieldCount = input.version === 1 ? 4 : input.version < 6 ? 5 : 6
+  const fieldCount = 4 + Number(input.version >= 2) + Number(input.version >= 6) + Number(input.version >= 7)
   if (Object.keys(value).length !== fieldCount || !Array.isArray(input.changes) ||
     !Array.isArray(moveChanges) || moveChanges.length > profile.moveCount * (moveFields.length + 1) ||
     input.changes.length > profile.speciesCount * stats.length || !Array.isArray(itemChanges) ||
@@ -152,7 +155,9 @@ export function validateDocument(value: unknown, base: Uint8Array): ProjectDocum
     offsets.add(offset)
     if (entry.value !== readMoveValue(view, entry.field, offset)) normalizedMoveChanges.push(entry)
   }
-  return createDocument(changes, normalizedItemChanges, normalizedMoveChanges)
+  const document = createDocument(changes, normalizedItemChanges, normalizedMoveChanges)
+  if (input.version >= 7) document.worldChanges = normalizeWorldChanges(input.worldChanges, view, offsets)
+  return document
 }
 
 /**
@@ -160,7 +165,7 @@ export function validateDocument(value: unknown, base: Uint8Array): ProjectDocum
  * 原始底版保持不变，调用者负责将结果写入用户选择的新文件。
  */
 export function buildRom(input: unknown, base: Uint8Array): Uint8Array {
-  const { changes, itemChanges, moveChanges } = validateDocument(input, base)
+  const { changes, itemChanges, moveChanges, worldChanges } = validateDocument(input, base)
   const output = new Uint8Array(base)
   const view = new DataView(output.buffer)
   const space = new FreeSpace(output)
@@ -178,5 +183,6 @@ export function buildRom(input: unknown, base: Uint8Array): Uint8Array {
     else if (field === "fieldUseFunc") view.setUint32(offset, value, true)
     else view.setUint8(offset, value)
   }
+  for (const change of worldChanges) writeWorldChange(view, space, change)
   return output
 }
