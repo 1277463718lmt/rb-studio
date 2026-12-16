@@ -1,0 +1,43 @@
+:root {
+  --el-font-family: var(--font-ui);
+  --el-font-size-base: var(--font-body);
+  --el-font-size-small: var(--font-caption);
+  --el-color-primary: var(--accent);
+  --el-color-info: var(--text-muted);
+  --el-text-color-primary: var(--text-primary);
+  --el-text-color-regular: var(--text-secondary);
+  --el-text-color-secondary: var(--text-muted);
+  --el-text-color-placeholder: var(--text-muted);
+  --el-bg-color: var(--surface-panel);
+  --el-bg-color-page: var(--surface-canvas);
+  --el-bg-color-overlay: var(--surface-raised);
+  --el-border-color: var(--border-control);
+  --el-border-color-light: var(--border-divider);
+  --el-border-radius-base: var(--radius-control);
+  --el-overlay-color-lighter: var(--overlay);
+}
+
+.el-dialog {
+  --el-dialog-bg-color: var(--surface-panel);
+  --el-dialog-border-radius: var(--radius-panel);
+  --el-dialog-padding-primary: var(--space-4);
+  --el-dialog-box-shadow: var(--dialog-shadow);
+  --el-dialog-title-font-size: var(--font-heading);
+  --el-dialog-content-font-size: var(--font-body);
+  --el-dialog-font-line-height: var(--line-height);
+  border: 1px solid var(--border-control);
+}
+
+.el-dialog__header {
+  margin-bottom: var(--space-4);
+  border-bottom: var(--divider);
+}
+
+.el-dialog__title {
+  font-weight: var(--weight-semibold);
+}
+
+.el-dialog__headerbtn:focus-visible {
+  outline: var(--focus-ring);
+  outline-offset: -2px;
+}

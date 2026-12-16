@@ -1,0 +1,58 @@
+@use "tokens";
+@use "themes";
+@use "element-plus";
+
+:root {
+  font: var(--weight-normal) var(--font-body) / var(--line-height) var(--font-ui);
+  color: var(--text-primary);
+  background: var(--surface-canvas);
+  font-variant-numeric: tabular-nums;
+  scrollbar-color: var(--scroll-thumb) transparent;
+  accent-color: var(--accent);
+}
+
+* {
+  box-sizing: border-box;
+  scrollbar-width: thin;
+}
+
+html,
+body,
+#app {
+  width: 100%;
+  height: 100%;
+  margin: 0;
+  overflow: hidden;
+}
+
+button,
+input,
+select,
+textarea {
+  font: inherit;
+  color: inherit;
+}
+
+button {
+  border: 0;
+  background: transparent;
+  cursor: pointer;
+}
+
+:focus-visible {
+  outline: var(--focus-ring);
+  outline-offset: -1px;
+}
+
+button:disabled {
+  cursor: default;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    scroll-behavior: auto !important;
+    transition-duration: 0.01ms !important;
+  }
+}

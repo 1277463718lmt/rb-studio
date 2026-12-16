@@ -1,0 +1,103 @@
+import { computed, markRaw, onBeforeUnmount, onMounted, ref } from "vue"
+import { ProjectSession } from "@/core/project/session"
+import { isItemChange, type ProjectChange } from "@/core/project/document"
+import type { ProjectAction } from "@/types"
+import { getElectronVersion, runProjectCommand } from "@/services/desktop"
+
+/** 管理窗口当前工程、净差异、撤销历史与关闭保护。 */
+export function useProject(onSelect: (moduleId: string) => void) {
+  const session = ref<ProjectSession | null>(null)
+  const busy = ref(false)
+  const notice = ref("")
+  const selectedId = ref(1)
+  const unavailable = computed(() => {
+    if (!getElectronVersion()) return "工程功能仅在桌面端可用"
+    return busy.value ? "正在处理工程" : ""
+  })
+  const needsProject = computed(() => unavailable.value || (session.value ? "" : "请先新建或打开工程"))
+  const actions = computed<ProjectAction[]>(() => [
+    { id: "create", label: "新建工程…", shortcut: "Ctrl+N", reason: unavailable.value },
+    { id: "open", label: "打开工程…", shortcut: "Ctrl+O", reason: unavailable.value },
+    { id: "save", label: "保存工程", shortcut: "Ctrl+S", reason: needsProject.value },
+    { id: "save-as", label: "工程另存为…", shortcut: "Ctrl+Shift+S", reason: needsProject.value },
+    { id: "export", label: "导出 ROM…", shortcut: "Ctrl+E", reason: needsProject.value },
+  ])
+  const history = computed<ProjectAction[]>(() => [
+    { id: "undo", label: "撤销", shortcut: "Ctrl+Z", reason: needsProject.value || (session.value?.undoStack.length ? "" : "没有可撤销的修改") },
+    { id: "redo", label: "重做", shortcut: "Ctrl+Y", reason: needsProject.value || (session.value?.redoStack.length ? "" : "没有可重做的修改") },
+  ])
+  const changes = computed<ProjectChange[]>(() => Array.from(session.value?.changes.values() ?? []))
+
+  function select(id: number): void {
+    selectedId.value = id
+  }
+
+  function edit(change: ProjectChange): void {
+    if (busy.value || !session.value) return
+    try {
+      session.value.edit(change)
+      notice.value = ""
+    } catch (error) {
+      notice.value = error instanceof Error ? error.message : "无法修改工程字段。"
+    }
+  }
+
+  async function execute(action: ProjectAction): Promise<void> {
+    if (action.reason || busy.value) return
+    const command = action.id
+    if (command === "undo" || command === "redo") {
+      if (!session.value) return
+      const stack = command === "undo" ? session.value.undoStack : session.value.redoStack
+      const operation = stack.at(-1)
+      if (!operation) return
+      onSelect(isItemChange(operation.after) ? "item" : "pokemon")
+      select(operation.after.id)
+      session.value[command]()
+      notice.value = ""
+      return
+    }
+    const switching = command === "create" || command === "open"
+    if (switching && session.value?.dirty && !window.confirm("工程有未保存的修改。切换成功后将放弃这些修改，是否继续？")) return
+    busy.value = true
+    notice.value = ""
+    try {
+      const result = await runProjectCommand(command, session.value)
+      if (result.code === "CANCELED") return
+      if (result.code !== "OK") {
+        notice.value = result.message
+        return
+      }
+      const { data } = result
+      if ("document" in data) {
+        // 两个目录在会话期间只读，避免 Vue 为完整字典创建深层响应式代理。
+        markRaw(data.species)
+        markRaw(data.items)
+        session.value = new ProjectSession(data)
+        const firstItemChange = data.document.itemChanges[0]
+        onSelect(firstItemChange ? "item" : "pokemon")
+        select(firstItemChange?.id ?? data.document.changes[0]?.id ?? 1)
+      } else if (command === "export") {
+        notice.value = `已导出 ${data.name}`
+      } else if (session.value) {
+        session.value.markSaved(data.name)
+        notice.value = "工程已保存"
+      }
+    } catch (error) {
+      console.error("Project request failed", error instanceof Error ? error.name : "UnknownError")
+      notice.value = "工程操作失败，请检查桌面服务后重试。"
+    } finally {
+      busy.value = false
+    }
+  }
+
+  function guardClose(event: BeforeUnloadEvent): void {
+    if (session.value?.dirty || busy.value) {
+      event.preventDefault()
+      event.returnValue = false
+    }
+  }
+
+  onMounted(() => window.addEventListener("beforeunload", guardClose))
+  onBeforeUnmount(() => window.removeEventListener("beforeunload", guardClose))
+  return { session, busy, notice, selectedId, changes, actions, history, select, edit, execute }
+}

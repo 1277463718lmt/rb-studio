@@ -1,2 +1,201 @@
-# rb-studio
-Run&amp;Bun 综合 ROM 编辑器
+# RB Studio
+
+Run&Bun 综合 ROM 编辑器的桌面端基础工程，基于 Electron、Vue 3、TypeScript 和 Vite。
+
+桌面端使用内置 Run&Bun 1.07 原版创建和打开 `.rbproj` 差异工程。当前可编辑宝可梦六项种族值，以及道具价格和投掷伤害，保存工程或导出新的 `.gba`。地图和其他业务字段待接入。
+
+## 文档导航
+
+| 文档 | 适合查阅的内容 |
+| --- | --- |
+| [使用指南](docs/user-guide.md) | Windows 启动方式、工作区操作和常见问题 |
+| [更新日志](docs/change-log.md) | RB Studio 各版本的变化与限制 |
+| [旧版功能迁移对照](docs/migration-reference.md) | `rb-editor-tool` 的编辑功能、保存流程和迁移验证建议 |
+| [工程规范](docs/engineering-standards.md) | 代码分层、模块边界、验证和发布 |
+| [项目开发约定](AGENTS.md) | 项目目录职责和开发约束 |
+
+## 环境要求
+
+- Node.js `>= 20.19`
+- npm `>= 10`
+
+项目提供了 `.nvmrc`。使用 nvm 时可先切换版本：
+
+```powershell
+nvm use 20.19.3
+```
+
+## 开发
+
+```powershell
+npm ci
+npm run verify:resources
+npm run dev
+```
+
+开发、测试和打包均可在独立的 `rb-studio/` 目录完成。复制项目时保留整个 `resources/`。物种字典 `resources/data/pokemon.json` 随源码维护。道具名称和图标直接从底版读取。`*.gba` 和 `*.rbproj` 由 Git 忽略，从 Git 新检出源码时，请将自备的 Run&Bun 1.07 原版放到 `resources/rom/base.gba`。基础汉化和半汉化的指纹不同。
+
+`npm run verify:resources` 只读校验底版 SHA-256、物种字典和道具表，并统计成功解码的道具图标。缺少资源时，按提示恢复对应文件后重新校验。仅运行 `npm run check` 时使用合成数据，无需准备底版。
+
+`npm run dev` 同时启动 Vite 和 Electron。浏览器预览仅支持外壳，运行 `npm run vite` 即可。
+
+```powershell
+npm run vite
+```
+
+## 检查与构建
+
+```powershell
+npm run check
+```
+
+`npm run check` 依次执行目录检查、ESLint、构建、单元测试和桌面冒烟测试。构建已包含类型检查，任一步失败都会停止。各环节也可单独运行。
+
+| 单独运行 | 检查范围 |
+| --- | --- |
+| `npm run check:structure` | 模块类型和文件后缀、视图和通用组件的目录、入口、样式及图标命名 |
+| `npm run lint` | TypeScript、Vue、Electron、开发脚本和配置，警告也会导致失败 |
+| `npm run typecheck` | 检查 Vue 模板、渲染层、主进程、预加载脚本、领域模型及开发脚本，不生成文件 |
+| `npm run build:node` | 编译 Electron、共享领域、IPC 契约和开发脚本到 `dist-node/` |
+| `npm run build` | 执行 `build:node`，检查 Vue 类型并将渲染层构建到 `dist/` |
+| `npm test` | 合成数据验证工程会话、差异校验、文件保护和导出回读 |
+| `npm run smoke -- --dist` | 用 Electron 验证工作区、主题、工程新建、编辑、保存、重开、导出和退出保护 |
+
+单独运行 `npm run smoke` 时，默认读取 `dist/`，可用 `RB_STUDIO_URL` 指向本地预览服务。完整检查始终使用本次构建。冒烟截图写入系统临时目录。
+
+## 打包
+
+生成免安装目录：
+
+```powershell
+npm run pack
+```
+
+生成 Windows 安装包和便携版：
+
+```powershell
+npm run dist
+```
+
+`prepack`、`predist` 在打包前检查资源。产物位于 `release/`，内置底版和物种字典，运行时不需要旧工具。含完整 ROM 的构建供本机使用，向外分发前请确认资源授权。
+
+## 目录结构
+
+下图列出源码目录和主要入口。预留目录用 `.gitkeep` 保留，加入首个实际文件后即可移除占位文件。
+
+```text
+rb-studio/
+├── desktop/
+│   ├── index.html
+│   ├── tsconfig.json                渲染层和 Vue 模板检查
+│   └── src/
+│       ├── App.vue                  顶层视图装配
+│       ├── main.ts                  Vue 应用入口
+│       ├── assets/
+│       │   ├── icons/               界面图标
+│       │   └── translations/zh-CN/  资源列表的简体中文名称，按类别分文件
+│       │       └── items.json       道具英文原名到中文名的映射
+│       ├── components/              跨模块通用组件
+│       │   ├── index.ts
+│       │   └── app-icon/
+│       ├── composables/             公共 Vue 组合式函数
+│       │   └── use-theme.ts         主题切换与偏好恢复
+│       ├── constants/               公共常量和枚举（预留）
+│       ├── core/                    ROM 领域逻辑，主进程与页面共享纯 TypeScript 模块
+│       │   ├── rom/                 字节读写、指针和空间分配
+│       │   ├── project/             项目会话、修改记录和撤销
+│       │   ├── profiles/            ROM 版本、地址和结构配置
+│       │   ├── map/                 地图头、布局和连接
+│       │   ├── event/               NPC、传送和地图事件
+│       │   ├── tileset/             图块和调色板
+│       │   ├── wild/                野生遭遇
+│       │   ├── pokemon/             宝可梦数据
+│       │   ├── item/                道具名称和图标解码、价格和投掷伤害映射
+│       │   ├── script/              游戏脚本解析
+│       │   └── text/                GBA 文本编解码
+│       ├── services/                渲染进程应用服务
+│       │   └── desktop.ts
+│       ├── stores/                  跨视图共享状态（预留）
+│       ├── style/                   全局样式和设计变量
+│       │   ├── _tokens.scss         字号、间距、圆角和控件尺寸
+│       │   ├── _themes.scss         深浅主题的语义配色和交互状态
+│       │   ├── _element-plus.scss   Element Plus 主题适配
+│       │   └── index.scss
+│       ├── types/                   渲染层类型和全局声明
+│       │   ├── index.ts             编辑器模块、资源和菜单类型
+│       │   └── global.d.ts          桌面桥接和全局组件声明
+│       ├── utils/                   通用纯函数（预留）
+│       └── views/
+│           ├── studio/              桌面编辑器外壳
+│           │   ├── index.vue
+│           │   ├── components/
+│           │   ├── composables/     工程命令、会话和未保存保护
+│           │   └── style/
+│           │       └── index.scss
+│           └── workspace/           编辑工作区
+│               ├── index.vue
+│               ├── components/
+│               ├── composables/     工作区专用组合式函数（预留）
+│               └── style/
+│                   └── index.scss
+├── docs/
+│   ├── change-log.md
+│   ├── engineering-standards.md
+│   ├── migration-reference.md
+│   └── user-guide.md
+├── electron/
+│   ├── ipc/                         通道注册、校验和处理器
+│   │   ├── project.ts               工程命令和关闭保护
+│   │   └── window-theme.ts          原生窗口配色同步
+│   ├── services/                    文件读写和系统服务
+│   │   └── project-files.ts         底版校验、工程读写和导出
+│   ├── icon.ico
+│   ├── main.ts
+│   ├── preload.cts                 编译为 CommonJS preload
+│   └── window-options.ts
+├── resources/                       项目独立维护的内置资源
+│   ├── rom/
+│   │   └── base.gba                 本地只读底版，随应用打包
+│   └── data/
+│       └── pokemon.json             物种编号和名称
+├── shared/
+│   └── ipc/desktop.ts               跨进程命令、返回值和桥接接口
+├── scripts/                         启动、资源校验和自动化测试
+│   ├── check-structure.cjs
+│   ├── item-fixture.ts
+│   ├── launch-electron.ts
+│   ├── project.test.ts
+│   ├── smoke.ts
+│   └── verify-resources.ts
+├── .editorconfig
+├── .gitignore
+├── .nvmrc
+├── AGENTS.md
+├── README.md
+├── eslint.config.mjs
+├── package.json
+├── package-lock.json
+├── tsconfig.json                    共享严格检查选项
+├── tsconfig.node.json               Node 与 Electron 编译配置
+└── vite.config.ts
+```
+
+### 开发脚本
+
+`scripts/` 用于开发和验证，不包含在最终安装包中。
+
+- `check-structure.cjs` 检查模块类型、文件后缀、组件和图标目录约定。
+- 除 `check-structure.cjs` 外，开发脚本使用 TypeScript 并编译到 `dist-node/`。
+- `launch-electron.ts` 统一启动 Electron，并处理可能影响启动的环境变量。
+- `verify-resources.ts` 复用桌面端加载逻辑，校验项目内的只读底版、物种字典和道具表。
+- `item-fixture.ts` 为道具解析测试和桌面测试构造合成图标与调色板。
+- `project.test.ts` 使用 Node 内置测试运行器验证工程会话和文件操作。
+- `smoke.ts` 加载构建后的页面，检查桌面壳是否正常渲染，并输出截图。
+
+### 代码放置约定
+
+- `package.json` 声明 `"type": "module"`。应用源码统一使用严格 TypeScript，Vue 单文件组件使用 `<script setup lang="ts">`。Electron 主进程编译为 ESM，`.cts` preload 编译为 CommonJS。详见[TypeScript 模块规范](docs/engineering-standards.md#typescript-模块边界)。
+- 界面图标统一放在 `desktop/src/assets/icons/`，支持 SVG、PNG 和 WebP。组件通过 `AppIcon` 按文件名引用。
+- 外壳和业务页面放在 `views/<模块名>/`。`index.vue` 是模块入口，`style/index.scss` 是样式入口。模块私有组件和组合式函数分别放在模块内的 `components/` 和 `composables/`，确认跨模块复用后再提取到 `desktop/src/` 下的对应目录。
+- `desktop/src/services/desktop.ts` 封装桌面运行环境读取、窗口主题同步和工程命令。文件操作由 `electron/ipc/` 校验请求并调用 `electron/services/`。ROM 字节解析、校验和编辑规则归 `desktop/src/core/` 管理。
+- 在「视图」菜单切换深色或浅色主题。新模块复用[排版与主题变量](docs/engineering-standards.md#排版与主题变量)，无需在页面中判断主题名称。

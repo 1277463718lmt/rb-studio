@@ -1,0 +1,31 @@
+import type { ProjectCommand, ProjectResult, Theme } from "@shared/ipc/desktop"
+import type { ProjectSession } from "@/core/project/session"
+
+export function getElectronVersion(): string | undefined {
+  return window.RBStudioDesktop?.versions?.electron
+}
+
+/** 通知主进程同步原生窗口主题；浏览器预览时只切换页面主题。 */
+export function setWindowTheme(theme: Theme): void {
+  window.RBStudioDesktop?.setWindowTheme(theme)
+}
+
+/**
+ * 将工程命令路由至受限的 preload 桥接。
+ * 保存和导出会序列化当前会话；新建、打开不需要已有会话。
+ *
+ * @throws {Error} 桌面桥接不可用时抛出；操作结果及文件错误通过 ProjectResult 返回。
+ */
+export async function runProjectCommand(command: ProjectCommand, session: ProjectSession | null): Promise<ProjectResult> {
+  const desktop = window.RBStudioDesktop
+  if (!desktop) throw new Error("请在桌面端使用工程功能。")
+  if (command === "create") return desktop.createProject()
+  if (command === "open") return desktop.openProject()
+  if (!session) return { code: "NO_PROJECT", message: "请先新建或打开工程。" }
+  switch (command) {
+    case "save": return desktop.saveProject(session.serialize())
+    case "save-as": return desktop.saveProjectAs(session.serialize())
+    case "export": return desktop.exportRom(session.serialize())
+    default: throw new Error("不支持的工程操作。")
+  }
+}

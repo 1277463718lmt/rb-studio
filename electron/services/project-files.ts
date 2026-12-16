@@ -1,0 +1,214 @@
+import fs from "node:fs/promises"
+import path from "node:path"
+import { createHash, randomUUID } from "node:crypto"
+import type { OpenDialogOptions, SaveDialogOptions } from "electron"
+import { createDocument, validateDocument, buildRom, type ProjectDocument } from "#core/project/document.js"
+import { profile } from "#core/profiles/run-bun.js"
+import { readSpecies, type Species } from "#core/pokemon/stats.js"
+import { readItems, type Item } from "#core/item/items.js"
+import type { SessionData } from "#core/project/session.js"
+import type { ProjectCommand, ProjectErrorCode, ProjectResult } from "#shared/ipc/desktop.js"
+
+const maxProjectSize = 1024 * 1024
+
+class ProjectError extends Error {
+  constructor(readonly projectCode: ProjectErrorCode, message: string, cause?: unknown) {
+    super(message, { cause })
+  }
+}
+
+interface ProjectBase {
+  base: Uint8Array
+  species: Species[]
+  items: Item[]
+}
+
+interface ActiveProject {
+  filename: string
+  text: string
+}
+
+function failure(code: ProjectErrorCode, message: string, cause?: unknown): ProjectError {
+  return new ProjectError(code, message, cause)
+}
+
+function hash(bytes: Uint8Array | string): string {
+  return createHash("sha256").update(bytes).digest("hex")
+}
+
+/**
+ * 加载随应用打包的只读底版和物种字典，并先验证底版指纹。
+ * 返回的底版供所有编辑和导出操作读取；调用者不得将编辑结果写回该底版。
+ *
+ * @throws {ProjectError} 缺少资源、指纹不匹配、物种字典无效或道具表解析失败时抛出。
+ */
+export async function loadBase(): Promise<ProjectBase> {
+  const directory = path.resolve(import.meta.dirname, "../../../resources")
+  let base
+  try {
+    base = await fs.readFile(path.join(directory, "rom", "base.gba"))
+    if (hash(base) !== profile.sha256) throw new Error("BASE_HASH_MISMATCH")
+  } catch (cause) {
+    throw failure("BASE_UNAVAILABLE", `底版缺失或校验失败，请检查 resources/rom/base.gba（${profile.name} 原版）。`, cause)
+  }
+  let species: Species[]
+  try {
+    const names = JSON.parse(await fs.readFile(path.join(directory, "data", "pokemon.json"), "utf8"))
+    species = readSpecies(base, names)
+  } catch (cause) {
+    throw failure("BASE_UNAVAILABLE", "物种字典缺失或格式错误，请检查 resources/data/pokemon.json。", cause)
+  }
+  try {
+    return { base, species, items: readItems(base) }
+  } catch (cause) {
+    throw failure("BASE_UNAVAILABLE", "无法解析底版中的道具表。", cause)
+  }
+}
+
+function checkExtension(filename: string, extension: string): void {
+  if (path.extname(filename).toLowerCase() !== extension) {
+    throw failure("INVALID_EXTENSION", `请选择 ${extension} 文件。`)
+  }
+}
+
+async function readProject(filename: string): Promise<string> {
+  checkExtension(filename, ".rbproj")
+  const info = await fs.lstat(filename)
+  if (!info.isFile() || info.size > maxProjectSize) {
+    throw failure("INVALID_PROJECT", "请选择不超过 1 MiB 的工程文件。")
+  }
+  return fs.readFile(filename, "utf8")
+}
+
+// 使用 wx 拒绝覆盖已存在文件，并在报告成功前同步写入、关闭后回读校验。
+async function writeNew(filename: string, data: string | Uint8Array): Promise<void> {
+  const handle = await fs.open(filename, "wx")
+  try {
+    try {
+      await handle.writeFile(data)
+      await handle.sync()
+    } finally {
+      await handle.close()
+    }
+    if (hash(await fs.readFile(filename)) !== hash(data)) throw new Error("VERIFY_FAILED")
+  } catch (cause) {
+    await fs.unlink(filename).catch(() => console.warn("PROJECT_CLEANUP_FAILED"))
+    throw cause
+  }
+}
+
+async function replaceProject(active: ActiveProject, text: string): Promise<void> {
+  const temporary = path.join(path.dirname(active.filename), `.${randomUUID()}.tmp`)
+  await writeNew(temporary, text)
+  try {
+    if (await readProject(active.filename) !== active.text) {
+      throw failure("PROJECT_CHANGED", "工程已被其他程序修改，请另存为新工程。")
+    }
+    // 先写入并验证同目录临时文件，再确认原文件快照未变，避免覆盖用户的外部修改。
+    await fs.rename(temporary, active.filename)
+  } catch (cause) {
+    await fs.unlink(temporary).catch(() => console.warn("PROJECT_CLEANUP_FAILED"))
+    throw cause
+  }
+}
+
+export interface ProjectDialogs {
+  showSaveDialog(options: SaveDialogOptions): Promise<{ canceled?: boolean; filePath?: string }>
+  showOpenDialog(options: OpenDialogOptions): Promise<{ canceled?: boolean; filePaths: string[] }>
+}
+
+/**
+ * 为单个窗口创建隔离的工程文件会话。
+ * 新建、另存和 ROM 导出均独占创建目标文件；保存现有工程前会检查磁盘快照，
+ * 发现外部修改时拒绝覆盖。传入的对话框和底版加载器用于绑定窗口与测试。
+ */
+export function createProjectFiles(dialog: ProjectDialogs, getBase: typeof loadBase = loadBase) {
+  let active: ActiveProject | null = null
+  let resources: ProjectBase | null = null
+  const projectFilters = [{ name: "RB Studio 工程", extensions: ["rbproj"] }]
+
+  async function selectTarget(title: string, defaultPath: string, exportRom = false): Promise<string | null> {
+    const filters = exportRom ? [{ name: "GBA ROM", extensions: ["gba"] }] : projectFilters
+    const result = await dialog.showSaveDialog({ title, defaultPath, filters })
+    if (result.canceled) return null
+    if (!result.filePath) return null
+    checkExtension(result.filePath, exportRom ? ".gba" : ".rbproj")
+    return result.filePath
+  }
+
+  async function run(command: ProjectCommand, input?: unknown): Promise<SessionData | { name: string } | null> {
+    resources ??= await getBase()
+    const { base, species, items } = resources
+    function validate(document: unknown): ProjectDocument {
+      try {
+        return validateDocument(document, base)
+      } catch (cause) {
+        throw failure("INVALID_PROJECT", cause instanceof Error ? cause.message : "工程内容异常。", cause)
+      }
+    }
+
+    if (command === "open") {
+      const result = await dialog.showOpenDialog({
+        title: "打开工程", properties: ["openFile"], filters: projectFilters,
+      })
+      if (result.canceled) return null
+      const [filename] = result.filePaths
+      if (!filename) return null
+      const text = await readProject(filename)
+      let parsed: unknown
+      try {
+        parsed = JSON.parse(text)
+      } catch (cause) {
+        throw failure("INVALID_PROJECT", "工程文件已损坏，请打开有效的 .rbproj 文件。", cause)
+      }
+      const document = validate(parsed)
+      active = { filename, text }
+      return { name: path.basename(filename), species, items, document }
+    }
+
+    if (command === "create") {
+      const filename = await selectTarget("新建工程", "新工程.rbproj")
+      if (!filename) return null
+      const document = createDocument()
+      const text = JSON.stringify(document, null, 2) + "\n"
+      await writeNew(filename, text)
+      active = { filename, text }
+      return { name: path.basename(filename), species, items, document }
+    }
+    if (!active) throw failure("NO_PROJECT", "请先新建或打开工程。")
+    const document = validate(input)
+    if (command === "export") {
+      const target = await selectTarget("导出 ROM 到新文件", `${path.parse(active.filename).name}.gba`, true)
+      if (!target) return null
+      await writeNew(target, buildRom(document, base))
+      return { name: path.basename(target) }
+    }
+
+    const text = JSON.stringify(document, null, 2) + "\n"
+    const filename = command === "save" ? active.filename : await selectTarget("工程另存为", `${path.parse(active.filename).name} - 副本.rbproj`)
+    if (!filename) return null
+    if (command === "save") await replaceProject(active, text)
+    else await writeNew(filename, text)
+    active = { filename, text }
+    return { name: path.basename(filename) }
+  }
+
+  let busy = false
+  return async (command: ProjectCommand, input?: unknown): Promise<ProjectResult> => {
+    if (busy) return { code: "BUSY", message: "工程操作进行中，请稍后再试。" }
+    busy = true
+    try {
+      const data = await run(command, input)
+      return data ? { code: "OK", data } : { code: "CANCELED" }
+    } catch (error) {
+      if (error instanceof ProjectError) return { code: error.projectCode, message: error.message }
+      const code = error instanceof Error && "code" in error ? error.code : "IO_ERROR"
+      if (code === "EEXIST") return { code: "EXISTS", message: "目标已存在，请选择新的文件名。" }
+      console.error("Project operation failed", command, code)
+      return { code: "IO_ERROR", message: "文件操作失败，请检查路径、磁盘空间和读写权限。" }
+    } finally {
+      busy = false
+    }
+  }
+}
+

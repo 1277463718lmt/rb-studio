@@ -1,0 +1,27 @@
+import type { ProjectDocument } from "../../desktop/src/core/project/document.js"
+import type { SessionData } from "../../desktop/src/core/project/session.js"
+
+export type Theme = "dark" | "light"
+
+/** 主进程允许处理的固定工程命令白名单，命令名同时用于 IPC 通道版本化。 */
+export const projectCommands = ["create", "open", "save", "save-as", "export"] as const
+export type ProjectCommand = typeof projectCommands[number]
+export type ProjectErrorCode = "BUSY" | "INVALID_REQUEST" | "BASE_UNAVAILABLE" | "NO_PROJECT" | "INVALID_EXTENSION" | "INVALID_PROJECT" | "EXISTS" | "PROJECT_CHANGED" | "IO_ERROR"
+
+/** 桌面工程命令的可判别响应；取消不会携带数据，失败不会携带成功结果。 */
+export type ProjectResult<Data = SessionData | { name: string }> =
+  | { code: "OK"; data: Data }
+  | { code: "CANCELED" }
+  | { code: ProjectErrorCode; message: string }
+
+/** preload 暴露给 renderer 的最小桌面能力集合，不包含原始 IPC 或文件系统访问。 */
+export interface RBStudioDesktop {
+  platform: string
+  versions: { chrome: string; electron: string }
+  setWindowTheme(theme: Theme): void
+  createProject(): Promise<ProjectResult<SessionData>>
+  openProject(): Promise<ProjectResult<SessionData>>
+  saveProject(document: ProjectDocument): Promise<ProjectResult<{ name: string }>>
+  saveProjectAs(document: ProjectDocument): Promise<ProjectResult<{ name: string }>>
+  exportRom(document: ProjectDocument): Promise<ProjectResult<{ name: string }>>
+}
