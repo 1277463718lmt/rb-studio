@@ -1,9 +1,10 @@
 <template>
   <div class="item-artwork">
-    <button type="button" :disabled="busy || !!pending" @click="run('replace')">
+    <button class="editor-action" type="button" :disabled="busy || !!pending" @click="run('replace')">
       {{ pending === 'replace' ? '正在替换…' : '替换图标' }}
     </button>
     <button
+      class="editor-action"
       type="button"
       :disabled="busy || !!pending || !artwork"
       :title="artwork ? '导出当前图标和调色板为 ZIP' : '当前道具没有可导出的图标'"

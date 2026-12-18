@@ -18,6 +18,9 @@
     <StudioActivityBar
       :modules="modules"
       :active-module-id="activeModuleId"
+      :open="openMenu === 'modules'"
+      @toggle-menu="toggleMenu('modules')"
+      @close-menu="openMenu = ''"
       @select="selectModule"
       @about="aboutVisible = true"
     />
@@ -42,6 +45,7 @@
       :actions="actions"
       @command="execute"
       @edit="edit"
+      @fill-moves="fillMoves"
       @randomize="randomize"
       @select="select"
     />
@@ -50,8 +54,10 @@
       v-show="showInspector"
       :module="activeModule"
       :session="session"
+      :selected-id="selectedId"
       :changes="moduleChanges"
       @select="locateResource"
+      @edit="edit"
       @close="showInspector = false"
     />
 
@@ -86,6 +92,7 @@ const modules: [EditorModule, ...EditorModule[]] = [
   { id: "map", label: "地图编辑器", short: "地图", icon: "map" },
   { id: "pokemon", label: "宝可梦编辑器", short: "宝可梦", icon: "pokemon" },
   { id: "move", label: "技能编辑器", short: "技能", icon: "move" },
+  { id: "type-chart", label: "属性克制编辑器", short: "克制", icon: "type-chart" },
   { id: "item", label: "道具编辑器", short: "道具", icon: "item" },
   { id: "shop", label: "商店编辑器", short: "商店", icon: "shop" },
   { id: "fixed", label: "定点宝可梦编辑器", short: "定点", icon: "fixed" },
@@ -96,7 +103,7 @@ const modules: [EditorModule, ...EditorModule[]] = [
 ]
 
 const { theme, toggleTheme } = useTheme()
-const { session, busy, notice, selectedId, changes, actions, history, select, edit, randomize, execute } = useProject(selectModule)
+const { session, busy, notice, selectedId, changes, actions, history, select, edit, fillMoves, randomize, execute } = useProject(selectModule)
 
 const menus = computed<EditorMenu[]>(() => [
   {
@@ -155,7 +162,7 @@ const moduleChanges = computed(() => changes.value.filter(change =>
 
 const searchUnavailable = computed(() => {
   if (!session.value) return "请先新建或打开工程"
-  return isWorldModule(activeModuleId.value) || ["pokemon", "item", "move"].includes(activeModuleId.value) ? "" : "当前模块暂无可搜索的资源"
+  return isWorldModule(activeModuleId.value) || ["pokemon", "item", "move", "type-chart"].includes(activeModuleId.value) ? "" : "当前模块暂无可搜索的资源"
 })
 
 const electronVersion = getElectronVersion()

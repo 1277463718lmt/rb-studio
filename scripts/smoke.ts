@@ -4,6 +4,9 @@ import path from "node:path"
 import { app, BrowserWindow } from "electron"
 import { profile } from "#core/profiles/run-bun.js"
 import { readSpecies } from "#core/pokemon/stats.js"
+import { selectArtwork } from "#core/pokemon/artwork.js"
+import { exportPokemonArchive, importPokemonArchive } from "#core/pokemon/artwork-archive.js"
+import { readTypeChart } from "#core/pokemon/type-chart.js"
 import { itemOffset, readItems } from "#core/item/items.js"
 import { encodeMoveName, moveOffset, readMoves } from "#core/move/moves.js"
 import { exportArtworkArchive, importArtworkArchive } from "#core/item/artwork-archive.js"
@@ -16,6 +19,7 @@ import type { Theme } from "#shared/ipc/desktop.js"
 import { setTestDescriptions, setTestItemIcon } from "./item-fixture.js"
 import { readWorld } from "#core/world/records.js"
 import { setTestWorld } from "./world-fixture.js"
+import { setTestPokemon, setTestPokemonArtwork } from "./pokemon-fixture.js"
 
 app.disableHardwareAcceleration()
 
@@ -37,7 +41,13 @@ async function checkProject(window: BrowserWindow) {
     base.fill(0, offset, offset + profile.moveStride)
     base[offset + 2] = 40
   }
-  const names = Array.from({ length: profile.speciesCount }, (_, index) => ({ id: index + 1, name: `物种 ${index + 1}`, code: `Species${index + 1}` }))
+  setTestPokemon(base)
+  setTestPokemonArtwork(base)
+  const sourcePokemon = path.join(directory, "replacement-pokemon.zip")
+  const exportedPokemon = path.join(directory, "pokemon-0001.zip")
+  const { details, iconPalette } = readSpecies(base)[0]!
+  const artwork = { ...selectArtwork(details), frontSprite: "22".repeat(4096), partyIcon: "22".repeat(1024) }
+  fs.writeFileSync(sourcePokemon, exportPokemonArchive(artwork, details, iconPalette))
   for (let id = 0; id < profile.itemCount; id += 1) {
     const offset = profile.itemStart + id * profile.itemStride
     base.set(id === 1 ? [0xca, 0xe3, 0xdf, 0x1b, 0, 0xbc, 0xd5, 0xe0, 0xe0, 0xff] : [0xbb, 0xff], offset)
@@ -49,22 +59,26 @@ async function checkProject(window: BrowserWindow) {
   setTestItemIcon(base, 1)
   setTestDescriptions(base)
   setTestWorld(base)
+  base.fill(0, profile.typeChartStart, profile.typeChartStart + profile.typeCount ** 2 * 2)
+  new DataView(base.buffer).setUint16(profile.typeChartStart + (10 * 19 + 12) * 2, 8192, true)
   let closeGuardShown = false
   registerProject(window, {
-    showSaveDialog: async options => ({ filePath: options.defaultPath === "item-0001.zip" ? exportedIcon : options.defaultPath?.endsWith(".gba") ? output : filename }),
-    showOpenDialog: async options => ({ filePaths: [options.filters?.[0]?.extensions.includes("zip") ? sourceIcon : filename] }),
+    showSaveDialog: async options => ({ filePath: options.defaultPath === "pokemon-0001.zip" ? exportedPokemon :
+      options.defaultPath === "item-0001.zip" ? exportedIcon : options.defaultPath?.endsWith(".gba") ? output : filename }),
+    showOpenDialog: async options => ({ filePaths: [options.title === "替换宝可梦图片" ? sourcePokemon :
+      options.filters?.[0]?.extensions.includes("zip") ? sourceIcon : filename] }),
     showMessageBoxSync: () => {
       closeGuardShown = true
       return 0
     },
-  }, async () => ({ base, species: readSpecies(base, names), items: readItems(base), moves: readMoves(base), world: readWorld(base) }))
+  }, async () => ({ base, species: readSpecies(base), items: readItems(base), moves: readMoves(base), typeChart: readTypeChart(base), world: readWorld(base) }))
   try {
     await window.webContents.executeJavaScript(`(async () => {
       const waitFor = async condition => {
         const deadline = performance.now() + 8000
         while (!condition()) {
           if (status("工程操作失败")) throw new Error("Project operation failed: " + document.querySelector(".statusbar").textContent)
-          if (performance.now() > deadline) throw new Error("Project timeout: " + document.querySelector(".statusbar").textContent)
+          if (performance.now() > deadline) throw new Error("Project timeout: " + condition + " / " + document.querySelector(".statusbar").textContent)
           await new Promise(resolve => setTimeout(resolve, 25))
         }
       }
@@ -73,9 +87,36 @@ async function checkProject(window: BrowserWindow) {
       const hp = () => document.querySelector('.species-stats input[aria-label="HP"]')
       document.querySelector(".workspace-start button").click()
       await waitFor(() => hp()?.value === "45")
+      const root = document.documentElement
+      const originalTheme = root.dataset.theme
+      const pokemonName = () => document.querySelector('.pokemon-details input[aria-label="名称"]')
+      const searchBox = document.querySelector(".search-box")
+      const controls = [pokemonName(), hp(), document.querySelector(".pokemon-details select"), document.querySelector(".pokemon-choice"), searchBox]
+      for (const theme of ["light", "dark"]) {
+        root.dataset.theme = theme
+        const tokens = getComputedStyle(root)
+        const height = tokens.getPropertyValue("--control-height").trim()
+        const { backgroundColor, borderColor } = getComputedStyle(searchBox)
+        for (const control of controls) {
+          const style = getComputedStyle(control)
+          if (style.height !== height || style.backgroundColor !== backgroundColor || style.borderColor !== borderColor) {
+            throw new Error("Inconsistent " + theme + " control style for " + control.outerHTML.slice(0, 120))
+          }
+        }
+        for (const control of [pokemonName(), searchBox]) {
+          const input = control.querySelector("input") || control
+          input.focus()
+          const style = getComputedStyle(control)
+          if (style.borderColor === borderColor || style.borderColor !== tokens.accentColor || style.outlineStyle === "none") {
+            throw new Error("Missing " + theme + " focus indicator on " + control.tagName)
+          }
+          input.blur()
+        }
+      }
+      root.dataset.theme = originalTheme
       const tab = () => document.querySelector(".editor-tab.active")?.textContent.trim()
       const selected = () => document.querySelector(".explorer-resource.active .resource-name")?.textContent
-      if (selected() !== "物种 1" || tab() !== selected() || document.querySelector(".workspace input[type=search]")) {
+      if (selected() !== "妙蛙种子" || tab() !== selected() || document.querySelector(".workspace input[type=search]")) {
         throw new Error("Explorer does not own the resource list")
       }
       document.querySelector(".explorer .icon-button").click()
@@ -89,25 +130,28 @@ async function checkProject(window: BrowserWindow) {
       }
       filter("missing")
       await waitFor(() => document.querySelector(".explorer-empty"))
+      filter("Pikachu")
+      await waitFor(() => document.querySelectorAll(".explorer-resource").length === 2 && document.querySelector(".explorer-tree").textContent.includes("皮卡丘-Alola"))
       filter("0025")
       await waitFor(() => document.querySelectorAll(".explorer-resource").length === 1)
       document.querySelector(".explorer-resource").click()
-      await waitFor(() => selected() === "物种 25" && tab() === selected())
+      await waitFor(() => selected() === "皮卡丘" && tab() === selected())
       filter("0001")
-      await waitFor(() => document.querySelector(".resource-name")?.textContent === "物种 1")
+      await waitFor(() => document.querySelector(".resource-name")?.textContent === "妙蛙种子")
       search.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter" }))
-      await waitFor(() => tab() === "物种 1")
+      await waitFor(() => tab() === "妙蛙种子")
       hp().focus()
       hp().value = "88"
       hp().dispatchEvent(new Event("change"))
       await waitFor(() => status("未保存") && status("1 处修改"))
+      await waitFor(() => document.querySelector('.species-stats h2 strong')?.textContent === '313' && document.querySelector('.species-stats meter')?.value === 88)
       await waitFor(() => document.querySelector(".explorer-resource.active .resource-modified"))
-      filter("Species1233")
-      await waitFor(() => document.querySelector(".resource-name")?.textContent === "物种 1233")
+      filter("Test1233")
+      await waitFor(() => document.querySelector(".resource-name")?.textContent === "Test1233")
       document.querySelector(".explorer-resource").click()
-      await waitFor(() => tab() === "物种 1233")
+      await waitFor(() => tab() === "Test1233")
       document.querySelector(".studio-change").click()
-      await waitFor(() => selected() === "物种 1" && !search.value && hp()?.value === "88")
+      await waitFor(() => selected() === "妙蛙种子" && !search.value && hp()?.value === "88")
       const rowHeight = document.querySelector(".explorer-resource").offsetHeight
       const openModule = async title => {
         document.querySelector('.activity-item[title="' + title + '"]').click()
@@ -121,6 +165,135 @@ async function checkProject(window: BrowserWindow) {
         document.querySelector('.world-options button').click()
         await waitFor(() => !document.querySelector('.world-picker input'))
       }
+      const pokemonTab = label => Array.from(document.querySelectorAll('.pokemon-tabs button')).find(button => button.textContent === label).click()
+      if (pokemonName()?.value !== "Bulbasaur") throw new Error("Translated name replaced the ROM text")
+      const icons = selector => Array.from(document.querySelectorAll(selector), icon => icon.dataset.icon).join(',')
+      const resourceTypes = () => icons('.explorer-resource.active .type-icon')
+      const firstType = document.querySelector('.pokemon-details select[aria-label="第一属性"]')
+      if (resourceTypes() !== 'type-normal' || firstType.options.length !== 18 || firstType.querySelector('option[value="9"]')) {
+        throw new Error('Unexpected species type choices')
+      }
+      choose(firstType, '12')
+      await waitFor(() => resourceTypes() === 'type-grass,type-normal' && icons('.pokemon-details .type-select > .type-icon') === 'type-grass,type-normal')
+      shortcut('z')
+      await waitFor(() => resourceTypes() === 'type-normal' && status('1 处修改'))
+      const dexCategory = () => document.querySelector('.pokemon-dex input[aria-label="图鉴分类"]')
+      const resetField = input => input.closest('.pokemon-field').querySelector('.pokemon-reset').click()
+      await pick(document.querySelector('.pokemon-choice[aria-label="全国图鉴编号"]'), "皮卡丘")
+      await waitFor(() => dexCategory()?.value === "Mouse" && document.querySelector('.pokemon-choice[aria-label="全国图鉴编号"]').textContent.includes("#25 皮卡丘"))
+      enterText(dexCategory(), "Spark")
+      await waitFor(() => document.querySelector('.studio-change:last-child')?.textContent.includes("全国图鉴 #25"))
+      shortcut("z")
+      await waitFor(() => selected() === "妙蛙种子" && dexCategory()?.value === "Mouse")
+      const hoenn = document.querySelector('.pokemon-dex input[aria-label="丰缘图鉴编号"]')
+      hoenn.value = "149"
+      hoenn.dispatchEvent(new Event("change"))
+      const mega = document.querySelector('.pokemon-details input[aria-label="Mega 形态"]')
+      mega.click()
+      await waitFor(() => status("4 处修改") && mega.checked && mega.closest('.pokemon-field').title === '原值：关闭')
+      resetField(mega)
+      await waitFor(() => !mega.checked)
+      resetField(hoenn)
+      await waitFor(() => hoenn.value === "0")
+      resetField(document.querySelector('.pokemon-choice[aria-label="全国图鉴编号"]'))
+      await waitFor(() => status("1 处修改") && dexCategory()?.value === "Seed")
+      enterText(pokemonName(), "Leaf")
+      await waitFor(() => selected() === "Leaf" && tab() === "Leaf" && document.querySelector('.pokemon-details strong').textContent === '妙蛙种子')
+      await openModule("定点宝可梦编辑器")
+      await waitFor(() => document.querySelector('.world-choice').textContent.includes("Leaf"))
+      shortcut("z")
+      await waitFor(() => selected() === "妙蛙种子" && pokemonName()?.value === "Bulbasaur")
+      await pick(document.querySelector('.pokemon-choice[aria-label="第一特性"]'), "0001")
+      await waitFor(() => document.querySelector('.pokemon-choice[aria-label="第一特性"]').textContent.includes("恶臭"))
+      shortcut("z")
+      await waitFor(() => status("1 处修改"))
+      const heldItem = document.querySelector('.pokemon-choice[aria-label="常见道具 · 50%"]')
+      await pick(heldItem, "0001")
+      await waitFor(() => heldItem.querySelector('canvas') && status("2 处修改"))
+      resetField(heldItem)
+      await waitFor(() => !heldItem.querySelector('canvas') && status("1 处修改"))
+      pokemonTab("升级技能")
+      await waitFor(() => icons('.pokemon-levels .type-icon') === 'type-normal,type-normal' && icons('.pokemon-summary .type-icon') === 'type-normal')
+      await pick(document.querySelector('.pokemon-choice[aria-label="添加技能"]'), "拍击")
+      await waitFor(() => document.querySelectorAll('.pokemon-levels tbody tr').length === 3)
+      shortcut("z")
+      pokemonTab("可学习技能")
+      await waitFor(() => document.querySelector('.pokemon-checks .type-icon'))
+      document.querySelector('.pokemon-checks input').click()
+      await waitFor(() => status("2 处修改"))
+      shortcut("z")
+      pokemonTab("进化")
+      await waitFor(() => document.querySelectorAll('.pokemon-evolutions tbody tr').length === 10)
+      choose(document.querySelector('.pokemon-evolutions select'), "4")
+      await waitFor(() => document.querySelector('.world-picker input'))
+      enterText(document.querySelector('.world-picker input'), "0025")
+      await waitFor(() => document.querySelectorAll('.world-options button').length === 1)
+      document.querySelector('.world-options button').click()
+      await waitFor(() => document.querySelector('.pokemon-evolutions .pokemon-choice')?.textContent.includes("皮卡丘"))
+      shortcut("z")
+      await waitFor(() => status("1 处修改"))
+      pokemonTab("基础资料")
+      await waitFor(() => hp() && pokemonName() && document.querySelectorAll('.pokemon-frames canvas').length === 2 && document.querySelectorAll('.pokemon-party canvas').length === 2)
+      if (Array.from(document.querySelectorAll('.pokemon-tabs button')).some(button => button.textContent === "图片")) throw new Error("Unexpected artwork tab")
+      const editor = document.querySelector('.pokemon-editor')
+      const body = editor.querySelector('.pokemon-body')
+      const profile = editor.querySelector('.pokemon-profile')
+      const artwork = editor.querySelector('.pokemon-artwork')
+      const details = editor.querySelector('.pokemon-details')
+      const stats = editor.querySelector('.species-stats')
+      const traits = editor.querySelector('.pokemon-traits')
+      const dex = editor.querySelector('.pokemon-dex')
+      for (const width of [404, 744, 844]) {
+        editor.style.width = width + 'px'
+        const aligned = width < 744 ? details.offsetLeft === artwork.offsetLeft && details.offsetTop < artwork.offsetTop :
+          details.offsetLeft < artwork.offsetLeft && details.offsetTop === artwork.offsetTop && stats.offsetTop === traits.offsetTop
+        if (!aligned || stats.offsetLeft !== details.offsetLeft || traits.offsetLeft !== artwork.offsetLeft || dex.offsetTop <= traits.offsetTop ||
+          body.scrollWidth > body.clientWidth || profile.scrollWidth > profile.clientWidth) {
+          throw new Error('Unexpected profile layout at ' + width + 'px')
+        }
+      }
+      editor.style.removeProperty('width')
+      const artButton = label => Array.from(document.querySelectorAll('.pokemon-artwork button')).find(button => button.textContent === label)
+      const firstPixel = selector => document.querySelector(selector)?.getContext("2d").getImageData(0, 0, 1, 1).data.join(",")
+      const nextFrame = document.querySelector('.pokemon-frames figcaption button')
+      nextFrame.click()
+      await waitFor(() => firstPixel('.pokemon-frames canvas') === '0,255,0,255' && nextFrame.textContent === '2/2')
+      nextFrame.click()
+      artButton("闪光").click()
+      await waitFor(() => firstPixel('.pokemon-frames canvas') === '0,0,255,255')
+      const originalConfirm = window.confirm
+      window.confirm = () => true
+      artButton("替换图片").click()
+      await waitFor(() => status("3 处修改") && firstPixel('.pokemon-frames canvas') === '0,255,0,255' && firstPixel('.explorer-resource.active canvas') === '0,255,0,255')
+      artButton("导出图片").click()
+      await waitFor(() => document.querySelector('.pokemon-artwork [role="status"]')?.textContent.includes("pokemon-0001.zip"))
+      artButton("还原图片").click()
+      artButton("普通").click()
+      window.confirm = originalConfirm
+      await waitFor(() => status("1 处修改") && firstPixel('.pokemon-frames canvas') === '255,0,0,255' && hp()?.value === "88")
+      document.querySelector('.activity-item[title="属性克制编辑器"]').click()
+      await waitFor(() => document.querySelectorAll('.type-chart tbody button').length === 361)
+      const columns = icons('.type-chart thead .type-icon')
+      if (columns !== icons('.type-chart tbody th .type-icon') || new Set(columns.split(',')).size !== 18 ||
+        document.querySelector('.type-chart thead th:nth-child(11) .type-icon')) throw new Error('Incorrect type chart headers')
+      filter("火 草")
+      await waitFor(() => document.querySelectorAll('.explorer-resource').length === 1)
+      document.querySelector('.explorer-resource').click()
+      const activeCell = () => document.querySelector('.type-chart [aria-current="true"]')
+      await waitFor(() => activeCell()?.textContent === "2" && selected() === "火 → 草")
+      if (icons('.type-chart-tools .type-icon') !== 'type-fire,type-grass') throw new Error('Incorrect attack or defense type')
+      activeCell().click()
+      await waitFor(() => activeCell().textContent === "0" && status("2 处修改"))
+      activeCell().dispatchEvent(new MouseEvent("contextmenu", { bubbles: true }))
+      await waitFor(() => activeCell().textContent === "2" && status("1 处修改"))
+      document.querySelector('.type-chart-options [value="0.5"]').click()
+      await waitFor(() => document.querySelector('.studio-change')?.textContent.includes("火 → 草"))
+      activeCell().dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowRight" }))
+      await waitFor(() => selected() === "火 → 电" && document.activeElement === activeCell())
+      document.querySelector('.studio-change').click()
+      await waitFor(() => activeCell().textContent === "0.5")
+      document.querySelector('.type-chart-reset').click()
+      await waitFor(() => status("1 处修改") && activeCell().textContent === "2")
       await openModule("商店编辑器")
       await waitFor(() => document.querySelectorAll('.shop-stock tbody tr').length === 2)
       await pick(document.querySelector('.world-primary'), "精灵球")
@@ -135,7 +308,7 @@ async function checkProject(window: BrowserWindow) {
       await waitFor(() => document.querySelectorAll('.explorer-resource').length === 1)
       document.querySelector('.explorer-resource').click()
       await waitFor(() => tab().includes("天气研究所"))
-      await pick(document.querySelector('.encounter-table .world-choice'), "Species1233")
+      await pick(document.querySelector('.encounter-table .world-choice'), "Test1233")
       await waitFor(() => document.querySelector('.world-selected .world-choice').textContent.includes("1233"))
       shortcut("z")
       await waitFor(() => status("1 处修改"))
@@ -154,6 +327,10 @@ async function checkProject(window: BrowserWindow) {
       const power = () => document.querySelector('.move-fields input[aria-label="威力"]')
       const moveName = () => document.querySelector('.move-fields input[aria-label="名称"]')
       await waitFor(() => selected() === "拍击" && tab() === "Pound" && power()?.value === "40")
+      choose(document.querySelector('.move-fields select[aria-label="属性"]'), '11')
+      await waitFor(() => resourceTypes() === 'type-water' && icons('.move-fields .type-label > .type-icon, .move-fields .type-select > .type-icon') === 'type-normal,type-water')
+      shortcut('z')
+      await waitFor(() => resourceTypes() === 'type-normal' && status('1 处修改'))
       if (document.querySelector(".explorer-pocket, .studio-change")) throw new Error("Unexpected move controls")
       filter("1000 arrows")
       await waitFor(() => document.querySelectorAll(".explorer-resource").length === 2)
@@ -208,7 +385,6 @@ async function checkProject(window: BrowserWindow) {
       choose(category, "0")
       filter("0000")
       await waitFor(() => document.querySelectorAll(".explorer-resource").length === 1 && document.querySelector(".resource-name")?.textContent === "A")
-      const firstPixel = selector => document.querySelector(selector)?.getContext("2d").getImageData(0, 0, 1, 1).data.join(",")
       if (firstPixel(".resource-icon") !== "0,0,0,0") throw new Error("Missing icon should leave a blank space")
       for (const keyword of ["POKE", "精灵球"]) {
         filter(keyword)
@@ -251,7 +427,9 @@ async function checkProject(window: BrowserWindow) {
       await waitFor(() => status("未保存") && status("3 处修改"))
       document.querySelector('.activity-item[title="宝可梦编辑器"]').click()
       await waitFor(() => hp()?.value === "88")
-      if (document.querySelector(".resource-icon")) throw new Error("Item icons leaked into species")
+      if (document.querySelector(".resource-icon")?.width !== 32 || firstPixel(".resource-icon") !== "255,255,255,255") {
+        throw new Error("Species did not restore the party icon after switching modules")
+      }
       shortcut("z")
       await waitFor(() => fling()?.value === "45" && status("2 处修改"))
       shortcut("y")
@@ -300,6 +478,8 @@ async function checkProject(window: BrowserWindow) {
     })()`)
     await checkTheme(window, "dark")
     if (importArtworkArchive(fs.readFileSync(exportedIcon)) !== replacement) throw new Error("Unexpected icon ZIP export")
+    const exported = importPokemonArchive(fs.readFileSync(exportedPokemon), details)
+    if (exported.frontSprite !== artwork.frontSprite || exported.partyIcon !== artwork.partyIcon) throw new Error("Unexpected Pokémon ZIP export")
     const bytes = fs.readFileSync(output)
     const shops = readWorld(bytes).stocks
     if (shops[0]?.join() !== "1,2,1" || shops[1]?.join() !== "1,2") throw new Error("Unexpected shop export")
@@ -336,6 +516,53 @@ async function checkProject(window: BrowserWindow) {
   } finally {
     fs.rmSync(directory, { recursive: true, force: true })
   }
+}
+
+async function checkActivityOverflow(window: BrowserWindow) {
+  await window.webContents.executeJavaScript(`(async () => {
+    const shell = document.querySelector('.app-shell')
+    const main = document.querySelector('.activity-main')
+    const initial = main.querySelector('.active')
+    const all = Array.from(main.children, button => button.title)
+    const afterLayout = () => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))
+    const key = value => document.activeElement.dispatchEvent(new KeyboardEvent('keydown', { key: value, bubbles: true }))
+    const menu = () => main.querySelector('.activity-menu')
+    shell.style.height = '680px'
+    await afterLayout()
+    const more = main.querySelector('.activity-more button')
+    if (!more || main.scrollHeight > main.clientHeight || more.getBoundingClientRect().bottom > document.querySelector('.activity-footer').getBoundingClientRect().top) {
+      throw new Error('Activity modules overflow the available height')
+    }
+    more.click()
+    await afterLayout()
+    const hidden = Array.from(menu().children)
+    const labels = [...Array.from(main.querySelectorAll(':scope > button'), button => button.title), ...hidden.map(button => button.textContent.trim())]
+    if (labels.join() !== all.join() || menu().getBoundingClientRect().top < main.getBoundingClientRect().top || document.activeElement !== hidden[0]) {
+      throw new Error('Unexpected activity menu order, position or focus')
+    }
+    key('ArrowUp')
+    if (document.activeElement !== hidden.at(-1)) throw new Error('Activity menu keyboard navigation failed')
+    key('Escape')
+    await afterLayout()
+    if (menu() || document.activeElement !== more) throw new Error('Activity menu did not restore focus')
+    more.click()
+    await afterLayout()
+    menu().lastElementChild.click()
+    await afterLayout()
+    if (menu() || !more.classList.contains('active')) throw new Error('Hidden module did not become active')
+    more.click()
+    await afterLayout()
+    if (menu().lastElementChild.getAttribute('aria-checked') !== 'true') throw new Error('Missing active module in menu')
+    document.querySelector('.workspace').dispatchEvent(new PointerEvent('pointerdown', { bubbles: true }))
+    await afterLayout()
+    if (menu()) throw new Error('Activity menu did not close on outside click')
+    shell.style.removeProperty('height')
+    await afterLayout()
+    if (main.querySelector('.activity-more') || main.querySelector('.active')?.title !== all.at(-1)) {
+      throw new Error('Resizing lost the active module')
+    }
+    initial.click()
+  })()`)
 }
 
 async function checkTheme(window: BrowserWindow, name: Theme) {
@@ -398,6 +625,7 @@ app.whenReady().then(async () => {
   }
 
   await checkTheme(window, "dark")
+  await checkActivityOverflow(window)
   const screenshot = path.join(os.tmpdir(), "rb-studio-smoke.png")
   fs.writeFileSync(screenshot, (await window.capturePage()).toPNG())
 

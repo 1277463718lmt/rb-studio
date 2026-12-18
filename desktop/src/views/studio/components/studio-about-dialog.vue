@@ -8,7 +8,7 @@
   >
     <div class="about-dialog">
       <div class="about-brand">
-        <span class="brand-mark large"><AppIcon name="pokemon" /></span>
+        <AppIcon class="brand-mark large" name="studio" />
         <div>
           <h2>RB Studio</h2>
           <p>Run &amp; Bun 综合 ROM 编辑器</p>

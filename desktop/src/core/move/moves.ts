@@ -1,10 +1,9 @@
 import { profile } from "../profiles/run-bun.js"
+import { typeNames } from "../pokemon/type-chart.js"
 import { decodeGameText, encodeGameText } from "../text/game-text.js"
 
-export const moveTypes = new Map([
-  [0, "一般"], [1, "格斗"], [2, "飞行"], [3, "毒"], [4, "地面"], [5, "岩石"], [6, "虫"], [7, "幽灵"], [8, "钢"],
-  [10, "火"], [11, "水"], [12, "草"], [13, "电"], [14, "超能力"], [15, "冰"], [16, "龙"], [17, "恶"], [18, "妖精"],
-])
+export const moveTypes = new Map<number, string>(typeNames.entries())
+moveTypes.delete(9)
 export const moveTargets = new Map([
   [0, "选择的目标"], [1, "根据情况决定"], [2, "自身或选择的目标"], [4, "随机目标"], [8, "对方全体"],
   [16, "使用者自身"], [32, "除自身外全体"], [64, "对方场地"], [128, "己方同伴"], [144, "自身或同伴"], [272, "场上全体"],

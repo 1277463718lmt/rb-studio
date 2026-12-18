@@ -95,7 +95,7 @@ Node 脚本和 Electron 主进程通过根目录 `package.json` 的 `imports` �
 
 ### 排版与主题变量
 
-`desktop/src/style/index.scss` 按顺序引入基础变量、主题和 Element Plus 适配。视图样式直接使用 CSS 变量，组件内只定义自己的布局尺寸。下表中的数值为当前默认值，调整时修改变量定义。
+`desktop/src/style/index.scss` 按顺序引入基础变量、主题、Element Plus 适配和通用控件样式。视图样式直接使用 CSS 变量，组件内只定义自己的布局尺寸。下表中的数值为当前默认值，调整时修改变量定义。
 
 | 用途 | 变量 | 当前取值或用法 |
 | --- | --- | --- |
@@ -103,8 +103,11 @@ Node 脚本和 Electron 主进程通过根目录 `package.json` 的 `imports` �
 | 导航短标签、快捷键、计数、状态栏 | `--font-caption` | 12px，快捷键和计数配合 `--font-mono` |
 | 窗口品牌、对话框标题、关于页产品名 | `--font-heading`、`--font-display` | 14px 和 20px，标题使用 `--weight-semibold` |
 | 间距和控件 | `--space-1` 至 `--space-4`、`--row-height`、`--panel-header-height` | 4、8、12、16px 间距，列表行高 30px，面板标题和标签栏高 36px |
+| 单行控件 | `--control-height`、`--radius-control`、`--surface-control`、`--border-control` | 高 26px，圆角 2px，背景和边框随主题切换 |
 | 背景 | `--surface-canvas`、`--surface-chrome`、`--surface-panel`、`--surface-raised` | 对应工作区、窗口栏、侧面板、浮层 |
-| 文本和状态 | `--text-primary`、`--text-secondary`、`--text-muted`、`--accent` | 主文本、次文本、辅助文字、选中强调。悬停用 `--surface-hover`，选中用 `--surface-selected`，键盘焦点用 `--focus-ring` |
+| 文本和状态 | `--text-primary`、`--text-secondary`、`--text-muted`、`--accent` | 主文本、次文本、辅助文字、链接和修改标记。悬停用 `--surface-hover`，选中用 `--surface-selected`，焦点边框用 `--focus-border`，键盘焦点轮廓用 `--focus-ring` |
+
+`_controls.scss` 统一设置原生输入框、文本域和下拉列表。组合搜索框的外层和可搜索选择按钮复用 `.editor-control`，焦点进入内部输入框时只高亮外层边框。操作按钮复用 `.editor-action`，主要操作追加 `.primary`。模块内按需设置宽度、排列和多行文本高度。
 
 `use-theme.ts` 在 Vue 挂载前从本地存储 `rb-studio.theme` 读取偏好，通过 `html[data-theme]` 切换颜色。默认深色，无法读取或值无效时回退深色。弹窗挂载到 `body` 后仍继承根变量。`_element-plus.scss` 集中映射按需引入的组件样式。
 
@@ -132,21 +135,25 @@ Node 脚本和 Electron 主进程通过根目录 `package.json` 的 `imports` �
 
 | 通道 | 桥接方法 | 成功结果 |
 | --- | --- | --- |
-| `project:create:v1` | `createProject()` | 新建空工程，返回文件名、物种和道具摘要、工程文档 |
-| `project:open:v1` | `openProject()` | 校验后返回文件名、物种和道具摘要、工程文档 |
+| `project:create:v1` | `createProject()` | 新建空工程，返回文件名、物种、道具、技能、属性克制表、世界数据和工程文档 |
+| `project:open:v1` | `openProject()` | 校验后返回与新建工程相同结构的 `SessionData` |
 | `project:save:v1` | `saveProject(document)` | 更新活动工程，返回文件名 |
 | `project:save-as:v1` | `saveProjectAs(document)` | 新建副本并切换活动路径，返回文件名 |
 | `project:export:v1` | `exportRom(document)` | 导出到新文件，返回文件名，保留工程状态 |
 | `project:import-artwork:v1` | `importItemArtwork()` | 选择单个 ZIP，校验并返回文件名和 `artwork`，由当前会话记录一次图标编辑 |
 | `project:export-artwork:v1` | `exportItemArtwork(id, artwork)` | 校验道具编号和当前图标，独占创建 ZIP 并返回文件名，保留工程状态 |
+| `project:import-pokemon-artwork:v1` | `importPokemonArtwork(id)` | 校验物种编号，按底版帧数解析 ZIP，返回文件名和五个图片或色板字段 |
+| `project:export-pokemon-artwork:v1` | `exportPokemonArtwork(id, artwork)` | 校验物种编号、五个字段及长度，使用原图标共享色板，独占创建 ZIP |
 
 响应采用 `{ code, data?, message? }`。`OK` 返回数据，`CANCELED` 不改变当前工程。失败码包括 `INVALID_REQUEST`、`BUSY`、`BASE_UNAVAILABLE`、`NO_PROJECT`、`INVALID_EXTENSION`、`INVALID_PROJECT`、`INVALID_ARTWORK`、`EXISTS`、`PROJECT_CHANGED` 和 `IO_ERROR`。失败时保留当前工程。若磁盘文件被其他程序改动，可另存为新工程后核对两个版本。
 
 图标交换使用单个 ZIP，主进程通过 `fflate` 在内存中读写根目录的 `icon.png` 和 `icon.pal`，通过 `fast-png` 编解码 24×24 索引图。导入保留像素索引并使用 PAL 中的 16 色，索引 0 透明。压缩包上限 256 KiB，两个条目各限 64 KiB，缺少或重复任一条目时拒绝替换。
 
-### 工程格式 v7
+宝可梦使用同一套 ZIP 大小限制、索引校验和重复项检查。根目录包含 `front.png`、`back.png`、`icon.png`、`normal.pal`、`shiny.pal`。帧数及色板分组规则见[使用指南](user-guide.md#替换和导出宝可梦图片)。替换和还原按一次操作记录，任一块不合法则整包不生效。
 
-`.rbproj` 为 UTF-8 JSON，读取上限 4 MiB。顶层包含 `format`（`rb-studio`）、`version`（`7`）、`baseSha256`（原版 SHA-256 小写十六进制）、`changes`、`itemChanges`、`moveChanges` 和 `worldChanges`。四个数组都使用 `{ "id": 1, "field": "price", "value": 300 }` 这样的记录，模块内每个编号的同一字段只能出现一次。还原原值会删除差异。工程不包含整份 ROM、绝对路径和撤销历史。
+### 工程格式 v11
+
+`.rbproj` 为 UTF-8 JSON，读写上限 4 MiB。顶层包含 `format`（`rb-studio`）、`version`（`11`）、`baseSha256`（原版 SHA-256 小写十六进制）、`changes`、`itemChanges`、`moveChanges`、`worldChanges`、`typeChanges` 和 `speciesChanges`。六个数组都使用 `{ "id": 1, "field": "price", "value": 300 }` 这样的记录，模块内每个编号的同一字段只能出现一次。还原原值会删除差异。工程不包含整份 ROM、绝对路径和撤销历史。
 
 - `changes` 沿用 v1 的种族值结构，编号为 1–1233，`hp`、`attack`、`defense`、`speed`、`spAttack`、`spDefense` 接受 1–255 的整数。
 - `itemChanges` 的道具编号为 0–757。`price` 接受 0–65535 的整数，按 16 位小端写入。`flingPower` 接受 0–255 的整数，写入一个字节。
@@ -162,7 +169,19 @@ Node 脚本和 Electron 主进程通过根目录 `package.json` 的 `imports` �
 - `fixedSpecies` 编号 1–41，`wanted` 和 `offered` 编号 1–5。`roamingSpecies` 编号 1–7 对应游戏槽位 0–6，其中 0 和 2 只接受 2–510 的偶数，除以二后写入一个字节。其余物种取值 1–1233，按 16 位小端写入。全局 `roamingRate` 编号为 8，仅接受 `0xF0`、`0x70`、`0x30`、`0x10` 或 `0x00`。
 - 随机替换排除旧工具禁用的形态和升级技能不足两条的物种。整批变更共用一次撤销记录，工程持久化抽取结果，重做和重新打开时不会重新抽取。
 
-主进程首次加载底版时验证指纹、物种目录结构、技能表与道具表范围、描述指针、文本终止符、商店指针及遭遇字段。打开时拒绝不兼容数据结构，将 v1–v6 工程归一化为 v7，首次保存时升级格式。后续扩展格式时保留旧版读取器并明确迁移步骤。现有工程保存时先在同目录写临时文件并回读，再校验磁盘快照并替换。新建、另存和导出采用独占创建，避免覆盖其他文件。
+- v8 的 `typeChanges` 仅接受 `multiplier` 字段，值为数字 `0`、`0.5`、`1` 或 `2`。攻防属性编号均从 0 开始，保留编号 9 的「无」属性。格子编号 `id = 攻击属性编号 × 19 + 防守属性编号 + 1`，范围 1–361。导出在 `0x003ADEE2 + (id - 1) × 2` 处将倍率乘以 4096 后按 16 位小端写入。
+
+- v9 的 `speciesChanges` 记录物种和图鉴差异。物种编号为 1–1233。`speciesName` 从 `0x003A0F80 + id × 11` 读取，最多 10 字节，另加终止符。`type1`、`type2` 为单字节，`ability1`、`ability2`、`abilityHidden`、`itemCommon`、`itemRare` 为 16 位小端。
+- `category`、`height`、`weight` 使用全国图鉴编号 1–905。物种通过 `0x003B55A6` 映射到图鉴，记录从 `0x00653B3C + id × 36` 开始。分类最多 13 个编码字节，身高、体重分别以分米和百克保存。共用记录的形态共享差异。
+- `levelMoves` 按技能编号、等级交替排列，最多 99 组。原始占位记录 `[0, 1]` 显示为空表。`teachMoves` 为技能编号列表。指针表分别从 `0x003EC740` 和 `0x003EDA88` 开始。只为修改过的列表重新分配空间，分别追加 `FFFF 0000` 和 `FFFF` 终止字。`evolutions` 按方式、参数、目标物种记录 10 组三元组，从 `0x003D45EC` 起每槽占 8 字节，保留末尾两字节。
+
+- v10 在 `speciesChanges` 新增 `frontSprite`、`backSprite`、`partyIcon`、`normalPalette`、`shinyPalette`，值为原始 4bpp 图块或 BGR555 字节的小写十六进制字符串。按物种校验原始块长度，未变化的块保留原指针。正面、背面、普通色板、闪光色板的指针表分别位于 `0x00377740`、`0x00360D28`、`0x00364FF8`、`0x003692C8`，每项 8 字节。变更块通过全局分配器写入 GBA LZ77 字面量流，只替换指针，保留表项元数据。1.07 底版头部 `0x134` 指向闪光表，旧脚本的 `0x0036DCFC` 不适用于该表。
+- 队伍图标指针表位于 `0x00669F30`，每项 4 字节，指向 1024 字节未压缩双帧图块。`0x0066C098 + id` 选择 `0x0066C8F4` 的六个共享色板之一，色板及其索引只读。
+
+- v11 的 `speciesChanges` 按物种编号记录 `nationalId`（1–905）、`hoennId`（0–211）和 `mega`（0 或 1）。前两者按 16 位小端写入 `0x003B55A6` 和 `0x003B4C04` 起始的映射表，索引为物种编号减一。`mega` 仅更新物种记录 `+0x20` 的 `0x04` 位，其余位和进化条件保持原值。
+- 1.07 底版中前 905 个物种与全国图鉴编号一一对应，资源检查验证此约束。会话按工程当前映射查找该图鉴的底版资料及差异。修改映射时，分类、身高和体重的差异仍归属原图鉴编号。原图鉴已无关联物种时保留差异，检查器支持单独还原。
+
+主进程首次加载底版时验证指纹、物种名称与图鉴映射、学习技能指针、技能表与道具表范围、属性克制倍率、描述指针、文本终止符、商店指针及遭遇字段。打开时拒绝不兼容数据结构，将 v1–v10 工程归一化为 v11，首次保存时升级格式。后续扩展格式时保留旧版读取器并明确迁移步骤。现有工程保存时先在同目录写临时文件并回读，再校验磁盘快照并替换。新建、另存和导出采用独占创建，避免覆盖其他文件。
 
 道具摘要按 ROM 表槽位关联名称、描述、图像和调色板。`name` 位于记录开头的 14 字节内。`description` 由记录偏移 `0x14` 处的小端 GBA 指针定位。原文可能由多条记录共享，导出时通过 `core/rom/free-space.ts` 为每条描述差异独立分配空间并更新对应指针。Run&Bun 1.07 的描述、图块和调色板共用 `[0x018A0000, 0x018F0000)`，按 4 字节对齐，写入前检查边界和 `0xFF` 填充。`icon` 为解压和解码后的 24×24 RGBA 像素，指针或压缩数据无效时返回 `null`，页面提示图标不可用。
 
@@ -172,7 +191,7 @@ Node 脚本和 Electron 主进程通过根目录 `package.json` 的 `imports` �
 
 ## 5. ROM 功能接入条件
 
-资源由 Studio 独立维护。物种字典 `resources/data/pokemon.json` 随源码管理，`resources/rom/base.gba` 由本地提供。开发、构建和运行均不读取同级项目。`npm run verify:resources` 与桌面端共用 `loadBase()`，检查底版指纹、物种字典结构、技能表与道具表。`npm run pack` 和 `npm run dist` 在打包前自动执行检查，缺少文件或校验失败时停止。新增资源时同步更新打包清单，避免把其他本地文件打入应用。
+资源由 Studio 独立维护。`resources/rom/base.gba` 由本地提供。物种、技能和道具原文均从 ROM 解码，渲染层的中文翻译只用于显示和检索。物种译名先匹配原文，同名形态再按编号查找，未命中时回退原文。开发、构建和运行均不读取同级项目。`npm run verify:resources` 与桌面端共用 `loadBase()`，检查底版指纹和数据表。`npm run pack` 和 `npm run dist` 在打包前自动执行检查，缺少文件或校验失败时停止。新增资源时同步更新打包清单，避免把其他本地文件打入应用。
 
 1. 导入先构建候选项目，校验版本、长度、指针范围、对齐和终止符。全部通过后替换当前项目。失败或取消时保留旧项目及未保存修改。
 2. 写入前统一计算变更范围，通过项目级分配器检查容量、保留区和重叠。新增数据与指针更新属于同一次操作，失败时回滚全部变更。

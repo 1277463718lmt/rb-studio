@@ -4,9 +4,9 @@
       <h2>{{ module === 'shop' ? resource.name : resource.group }}</h2>
       <template v-if="module === 'shop'">
         <small>{{ stock.length }} / {{ shopLimit }} 件商品</small>
-        <button v-if="!sameValue(stock, originalStock)" :disabled="busy" @click="restoreStock">还原商品列表</button>
+        <button v-if="!sameValue(stock, originalStock)" class="editor-action" :disabled="busy" @click="restoreStock">还原商品列表</button>
         <button
-          class="world-primary"
+          class="world-primary editor-action primary"
           :disabled="busy || stock.length >= shopLimit"
           :title="stock.length >= shopLimit ? `每店最多 ${shopLimit} 件商品` : '选择要添加的道具'"
           @click="openStock(stock.length)"
@@ -14,7 +14,7 @@
           新增商品
         </button>
       </template>
-      <button v-else-if="module === 'fixed' || module === 'trade'" :disabled="busy" @click="emit('randomize', module)">
+      <button v-else-if="module === 'fixed' || module === 'trade'" class="editor-action" :disabled="busy" @click="emit('randomize', module)">
         {{ module === 'fixed' ? '随机全部定点' : '随机全部交换' }}
       </button>
     </div>
@@ -25,7 +25,7 @@
           <td>{{ index + 1 }}</td>
           <td>{{ originalStock[index] ? itemLabel(originalStock[index]!, true) : '—' }}</td>
           <td>
-            <button class="world-choice" :disabled="busy" :aria-label="`替换商品 ${index + 1}`" @click="openStock(index)">
+            <button class="world-choice editor-control" :disabled="busy" :aria-label="`替换商品 ${index + 1}`" @click="openStock(index)">
               <PixelImage :pixels="session.itemIcon(item)" :size="itemIconSize" />
               <span>{{ itemLabel(item) }}</span><AppIcon name="chevron-down" />
             </button>
@@ -63,7 +63,7 @@
               </select>
               <button
                 v-else
-                class="world-choice"
+                class="world-choice editor-control"
                 :aria-label="`${row.label} ${worldLabels[field]}`"
                 :disabled="busy"
                 @click="openSpecies(row.id, field)"
@@ -117,6 +117,7 @@ import type { ProjectSession } from "@/core/project/session"
 import { restrictedRoamer, roamingRates, sameValue, worldLabels, worldResources, type EncounterField, type WorldChange, type WorldModule } from "@/core/world/records"
 import { shopLimit } from "@/core/world/shops"
 import { translatedItemName } from "@/utils/item-name"
+import { pokemonLabel, translatedPokemonName } from "@/utils/pokemon-name"
 
 const props = defineProps<{ session: ProjectSession; selectedId: number; module: WorldModule; busy: boolean }>()
 const emit = defineEmits<{ edit: [change: WorldChange]; randomize: [module: "fixed" | "trade"]; select: [id: number] }>()
@@ -160,7 +161,7 @@ const candidates = computed(() => {
   }))
   const limited = target.value.field === "roamingSpecies" && restrictedRoamer(target.value.id)
   return props.session.species.filter(({ id }) => !limited || (id <= 510 && id % 2 === 0))
-    .map(({ id, name, code }) => ({ id, label: name, code, alias: "" }))
+    .map(({ id, name }) => ({ id, label: pokemonLabel(props.session, id), code: name, alias: translatedPokemonName(name, id) }))
 })
 
 const normalize = (text: string) => text.toLowerCase().replaceAll("é", "e").replaceAll("’", "'")
@@ -221,7 +222,7 @@ function current(id: number, field: EncounterField): number {
 
 function display(field: EncounterField, value: number): string {
   if (field === "roamingRate") return roamingRates.get(value)!
-  return `${String(value).padStart(4, "0")} · ${props.session.getSpecies(value).name}`
+  return `${String(value).padStart(4, "0")} · ${pokemonLabel(props.session, value)}`
 }
 
 function update(id: number, field: EncounterField, value: number): void {

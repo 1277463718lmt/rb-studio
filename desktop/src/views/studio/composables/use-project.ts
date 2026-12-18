@@ -1,5 +1,6 @@
 import { computed, markRaw, onBeforeUnmount, onMounted, ref } from "vue"
-import { ProjectSession } from "@/core/project/session"
+import { ProjectSession, type ProjectEdit } from "@/core/project/session"
+import levelMoves from "@/assets/level-up-moves.json"
 import { changeModule, type ProjectChange } from "@/core/project/document"
 import type { ProjectAction } from "@/types"
 import { getElectronVersion, runProjectCommand } from "@/services/desktop"
@@ -32,13 +33,31 @@ export function useProject(onSelect: (moduleId: string) => void) {
     selectedId.value = id
   }
 
-  function edit(change: ProjectChange): void {
+  function edit(change: ProjectEdit): void {
     if (busy.value || !session.value) return
     try {
       session.value.edit(change)
       notice.value = ""
     } catch (error) {
       notice.value = error instanceof Error ? error.message : "无法修改工程字段。"
+    }
+  }
+
+  function fillMoves(): void {
+    const project = session.value
+    if (!project || busy.value) return
+    const entries = Object.entries(levelMoves).map(([id, value]) => ({ id: Number(id), field: "levelMoves" as const, value }))
+      .filter(entry => !project.getSpecies(entry.id).details.levelMoves.length && !project.speciesValue(entry.id, "levelMoves").length)
+    if (!entries.length) {
+      notice.value = "没有可补全的升级技能。"
+      return
+    }
+    if (!window.confirm(`为 ${entries.length} 个物种补全空白升级技能表？已编辑的列表会保留，可按 Ctrl+Z 整批撤销。`)) return
+    try {
+      project.fillLevelMoves(entries)
+      notice.value = `已补全 ${entries.length} 个物种的升级技能`
+    } catch (error) {
+      notice.value = error instanceof Error ? error.message : "补全升级技能失败。"
     }
   }
 
@@ -64,8 +83,8 @@ export function useProject(onSelect: (moduleId: string) => void) {
       if (!operation) return
       const first = operation.after[0]!
       onSelect(changeModule(first))
-      select(first.id)
       session.value[command]()
+      select(session.value.changeTarget(first, selectedId.value) ?? selectedId.value)
       notice.value = ""
       return
     }
@@ -85,11 +104,13 @@ export function useProject(onSelect: (moduleId: string) => void) {
         markRaw(data.species)
         markRaw(data.items)
         markRaw(data.moves)
+        markRaw(data.typeChart)
         markRaw(data.world)
         session.value = new ProjectSession(data)
-        const first = data.document.itemChanges[0] ?? data.document.moveChanges[0] ?? data.document.worldChanges[0] ?? data.document.changes[0]
+        const first = data.document.itemChanges[0] ?? data.document.moveChanges[0] ?? data.document.worldChanges[0] ??
+          data.document.typeChanges[0] ?? data.document.speciesChanges[0] ?? data.document.changes[0]
         onSelect(first ? changeModule(first) : "pokemon")
-        select(first?.id ?? 1)
+        select(first ? session.value.changeTarget(first) ?? 1 : 1)
       } else if (command === "export") {
         notice.value = `已导出 ${data.name}`
       } else if (session.value) {
@@ -114,5 +135,5 @@ export function useProject(onSelect: (moduleId: string) => void) {
 
   onMounted(() => window.addEventListener("beforeunload", guardClose))
   onBeforeUnmount(() => window.removeEventListener("beforeunload", guardClose))
-  return { session, busy, notice, selectedId, changes, actions, history, select, edit, randomize, execute }
+  return { session, busy, notice, selectedId, changes, actions, history, select, edit, fillMoves, randomize, execute }
 }

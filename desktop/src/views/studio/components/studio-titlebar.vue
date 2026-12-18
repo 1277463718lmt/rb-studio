@@ -1,8 +1,7 @@
 <template>
   <header class="titlebar">
-    <div class="brand">
-      <span class="brand-mark"><AppIcon name="pokemon" /></span>
-      <span class="brand-name">RB Studio</span>
+    <div class="brand" role="img" aria-label="RB Studio">
+      <AppIcon class="brand-mark" name="studio" />
     </div>
 
     <nav class="main-menu" aria-label="主菜单">

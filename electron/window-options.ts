@@ -4,8 +4,8 @@ import type { Theme } from "#shared/ipc/desktop.js"
 import { appPaths } from "./paths.js"
 
 export const windowThemes = {
-  dark: { background: "#181b20", color: "#1e2025", symbolColor: "#e3e7ed" },
-  light: { background: "#ffffff", color: "#eef1f5", symbolColor: "#202833" },
+  dark: { background: "#1f1f1f", color: "#181818", symbolColor: "#cccccc" },
+  light: { background: "#ffffff", color: "#f8f8f8", symbolColor: "#3b3b3b" },
 }
 
 /** 根据主题配置 Windows 原生覆盖标题栏使用的按钮颜色。 */

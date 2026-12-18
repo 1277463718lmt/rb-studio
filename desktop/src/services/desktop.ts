@@ -1,5 +1,6 @@
 import type { ProjectCommand, ProjectResult, Theme } from "@shared/ipc/desktop"
 import type { ProjectSession } from "@/core/project/session"
+import type { PokemonArtwork } from "@/core/pokemon/artwork"
 
 export function getElectronVersion(): string | undefined {
   return window.RBStudioDesktop?.versions?.electron
@@ -13,6 +14,16 @@ export async function importItemArtwork() {
 export async function exportItemArtwork(id: number, artwork: string) {
   if (!window.RBStudioDesktop) throw new Error("请在桌面端导出图标。")
   return window.RBStudioDesktop.exportItemArtwork(id, artwork)
+}
+
+export async function importPokemonArtwork(id: number) {
+  if (!window.RBStudioDesktop) throw new Error("请在桌面端替换宝可梦图片。")
+  return window.RBStudioDesktop.importPokemonArtwork(id)
+}
+
+export async function exportPokemonArtwork(id: number, artwork: PokemonArtwork) {
+  if (!window.RBStudioDesktop) throw new Error("请在桌面端导出宝可梦图片。")
+  return window.RBStudioDesktop.exportPokemonArtwork(id, artwork)
 }
 
 /** 通知主进程同步原生窗口主题；浏览器预览时只切换页面主题。 */

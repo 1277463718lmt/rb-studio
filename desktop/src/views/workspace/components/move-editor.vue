@@ -20,10 +20,19 @@
           />
           <tr v-for="field in fields" :key="field.key" :class="{ changed: value(field.key) !== move.original[field.key] }">
             <th scope="row">{{ field.label }}</th>
-            <td>{{ field.options?.get(move.original[field.key]) ?? move.original[field.key] }}</td>
             <td>
+              <span v-if="field.key === 'moveType'" class="type-label">
+                <TypeIcon :type-id="move.original.moveType" />{{ field.options?.get(move.original.moveType) ?? move.original.moveType }}
+              </span>
+              <template v-else>{{ field.options?.get(move.original[field.key]) ?? move.original[field.key] }}</template>
+            </td>
+            <td>
+              <TypeSelect
+                v-if="field.key === 'moveType'" :value="value('moveType')" :label="field.label"
+                :busy="busy" show-code @choose="update('moveType', $event)"
+              />
               <select
-                v-if="field.options"
+                v-else-if="field.options"
                 :value="value(field.key)"
                 :aria-label="field.label"
                 :disabled="busy"
@@ -66,10 +75,12 @@
 <script setup lang="ts">
 import { computed } from "vue"
 import effectNames from "@/assets/translations/zh-CN/move-effects.json"
+import TypeIcon from "@/components/type-icon/index.vue"
 import { moveFields, moveNameField, type MoveChange, type MoveField } from "@/core/move/moves"
 import type { ProjectSession } from "@/core/project/session"
 import { translatedMoveName } from "@/utils/move-name"
 import GameTextRow from "./game-text-row.vue"
+import TypeSelect from "./type-select.vue"
 
 const props = defineProps<{ session: ProjectSession; selectedId: number; busy: boolean }>()
 const emit = defineEmits<{ edit: [change: MoveChange] }>()

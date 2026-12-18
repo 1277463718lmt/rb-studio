@@ -1,46 +1,24 @@
 <template>
-  <section class="species-editor" aria-label="宝可梦种族值">
-    <div :key="selectedId" class="species-detail">
-      <h2>种族值 <small>#{{ species.id }} · {{ species.code }}</small></h2>
-      <table class="species-stats">
-        <thead>
-          <tr><th>能力</th><th>原值</th><th>工程值</th><th></th></tr>
-        </thead>
-        <tbody>
-          <tr v-for="row in rows" :key="row.key" :class="{ changed: row.value !== row.original }">
-            <th scope="row">{{ row.label }}</th>
-            <td>{{ row.original }}</td>
-            <td>
-              <input
-                type="number"
-                min="1"
-                max="255"
-                required
-                :aria-label="row.label"
-                :value="row.value"
-                :disabled="busy"
-                @change="commit(row, $event)"
-                @keydown.enter="blurInput($event)"
-                @keydown.esc="resetInput(row, $event)"
-              />
-            </td>
-            <td>
-              <button
-                v-if="row.value !== row.original"
-                type="button"
-                :disabled="busy"
-                @click="update(row, row.original)"
-              >
-                还原
-              </button>
-            </td>
-          </tr>
-        </tbody>
-        <tfoot>
-          <tr><th>合计</th><td>{{ total('original') }}</td><td>{{ total('value') }}</td><td></td></tr>
-        </tfoot>
-      </table>
-    </div>
+  <section class="species-stats" aria-label="宝可梦种族值">
+    <h2>种族值<small :title="`原合计：${total('original')}`">合计 <strong>{{ total('value') }}</strong></small></h2>
+    <PokemonField
+      v-for="row in rows" :key="row.key" :label="row.label" :original="row.original" :value="row.value"
+      :busy="busy" @restore="update(row, row.original)"
+    >
+      <input
+        type="number"
+        min="1"
+        max="255"
+        required
+        :aria-label="row.label"
+        :value="row.value"
+        :disabled="busy"
+        @change="commit(row, $event)"
+        @keydown.enter="blurInput($event)"
+        @keydown.esc="resetInput(row, $event)"
+      />
+      <meter min="0" max="255" :value="row.value" :class="`stat-band-${statBand(row.value)}`" aria-hidden="true"></meter>
+    </PokemonField>
   </section>
 </template>
 
@@ -49,6 +27,7 @@ import { computed } from "vue"
 import { stats } from "@/core/pokemon/stats"
 import type { PokemonStatChange } from "@/core/project/document"
 import type { ProjectSession } from "@/core/project/session"
+import PokemonField from "./pokemon-field.vue"
 
 const props = defineProps<{ session: ProjectSession; selectedId: number; busy: boolean }>()
 const emit = defineEmits<{ edit: [change: PokemonStatChange] }>()
@@ -58,6 +37,10 @@ const rows = computed(() => stats.map(({ key, label }) => ({
 })))
 
 type StatRow = typeof rows.value[number]
+
+function statBand(value: number): number {
+  return [50, 80, 100, 120, 150].filter(threshold => value >= threshold).length
+}
 
 function total(key: "original" | "value"): number {
   return rows.value.reduce((sum, row) => sum + row[key], 0)

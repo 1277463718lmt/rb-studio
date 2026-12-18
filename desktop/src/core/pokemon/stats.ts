@@ -1,4 +1,6 @@
 import { profile } from "../profiles/run-bun.js"
+import { pokemonIconSize, readIconPalette, renderFrame } from "./artwork.js"
+import { readDetails, type SpeciesDetails } from "./details.js"
 
 export interface PokemonStats {
   hp: number
@@ -11,13 +13,13 @@ export interface PokemonStats {
 
 export type PokemonStatKey = keyof PokemonStats
 
-export interface SpeciesName {
+export interface Species {
   id: number
   name: string
-  code: string
-}
-
-export interface Species extends SpeciesName {
+  dex: number
+  details: SpeciesDetails
+  iconPalette: string
+  iconPreview: Uint8ClampedArray<ArrayBuffer> | null
   original: PokemonStats
 }
 
@@ -47,30 +49,21 @@ export function statOffset(id: number, field: PokemonStatKey): number {
   return profile.speciesStart + (id - 1) * profile.speciesStride + stat.offset
 }
 
-/**
- * 从匹配的底版和物种字典中读取全部物种的原始种族值。
- *
- * @param bytes 完整的只读 ROM 底版字节。
- * @param names 尚未信任的物种字典数据，读取前会校验长度和编号顺序。
- * @returns 按物种编号排列的物种记录；不会修改底版或字典。
- * @throws {RangeError} 底版长度、物种数量或字段地址超出配置时抛出。
- */
-export function readSpecies(bytes: Uint8Array, names: unknown): Species[] {
-  if (bytes.length !== profile.size || !Array.isArray(names) || names.length !== profile.speciesCount) {
-    throw new RangeError("底版或宝可梦目录长度异常。")
-  }
-  return names.map((entry: unknown, index): Species => {
-    if (!entry || typeof entry !== "object") throw new Error("宝可梦目录与底版不匹配。")
-    const { id, name, code } = entry as Partial<SpeciesName>
-    if (id !== index + 1 || typeof name !== "string" || typeof code !== "string") {
-      throw new Error("宝可梦目录与底版不匹配。")
-    }
+export function readSpecies(bytes: Uint8Array): Species[] {
+  if (bytes.length !== profile.size) throw new RangeError("底版长度异常。")
+  const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength)
+  return Array.from({ length: profile.speciesCount }, (_, index): Species => {
+    const id = index + 1
+    const dex = view.getUint16(profile.dexMapping + index * 2, true)
+    const details = readDetails(view, id, dex)
     const original: PokemonStats = { hp: 0, attack: 0, defense: 0, spAttack: 0, spDefense: 0, speed: 0 }
     for (const { key } of stats) {
       const value = bytes[statOffset(id, key)]
       if (value === undefined) throw new RangeError("种族值地址超出底版范围。")
       original[key] = value
     }
-    return { id, name, code, original }
+    const iconPalette = readIconPalette(view, id)
+    const iconPreview = renderFrame(details.partyIcon, iconPalette, 0, pokemonIconSize)
+    return { id, name: details.speciesName, dex, details, iconPalette, iconPreview, original }
   })
 }

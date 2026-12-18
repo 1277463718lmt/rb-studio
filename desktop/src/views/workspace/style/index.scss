@@ -19,9 +19,9 @@
   gap: var(--space-2);
   padding: 0 var(--space-4);
   border-right: var(--divider);
-  border-top: var(--indicator-width) solid var(--accent);
-  background: var(--surface-raised);
-  color: var(--text-primary);
+  border-top: var(--indicator-width) solid var(--focus-border);
+  background: var(--surface-canvas);
+  color: var(--text-active);
 }
 
 .editor-tab .app-icon {
@@ -35,32 +35,200 @@
   overflow: auto;
 }
 
+.type-label, .type-chart-tools strong {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+  vertical-align: middle;
+}
+
+.type-select {
+  position: relative;
+  width: 100%;
+  min-width: 0;
+
+  > .type-icon {
+    position: absolute;
+    left: var(--space-2);
+    top: 50%;
+    transform: translateY(-50%);
+    pointer-events: none;
+  }
+
+  select { width: 100%; }
+  .type-icon + select { padding-left: calc(var(--icon-default) + 2 * var(--space-2)); }
+}
+
+.type-chart {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  padding: var(--space-3);
+  gap: var(--space-2);
+  color: var(--text-secondary);
+
+  footer, .type-chart-tools > span {
+    font-size: var(--font-caption);
+    color: var(--text-muted);
+  }
+
+  button[value] {
+    color: var(--effect-color, var(--text-muted));
+    background: color-mix(in srgb, var(--effect-color, transparent) 14%, var(--surface-panel));
+    font-family: var(--font-mono);
+    padding: 0;
+  }
+
+  [value="0"] { --effect-color: var(--effect-immune); }
+  [value="0.5"] { --effect-color: var(--effect-reduced); }
+  [value="2"] { --effect-color: var(--accent); }
+
+  button:enabled:hover, button:focus-visible {
+    outline: 1px solid var(--text-primary);
+    outline-offset: -1px;
+  }
+
+  [aria-current="true"], [aria-pressed="true"] {
+    box-shadow: inset 0 0 0 var(--indicator-width) var(--accent);
+  }
+}
+
+.type-chart-tools, .type-chart-options {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  flex-wrap: wrap;
+
+  strong {
+    min-width: 11em;
+    color: var(--text-primary);
+  }
+
+  button {
+    min-width: 3.5em;
+    height: var(--control-height);
+    border-radius: var(--radius-control);
+  }
+}
+
+.type-chart-reset {
+  color: var(--accent);
+  &:disabled { color: var(--text-muted); }
+}
+
+.type-chart-scroll {
+  overflow: auto;
+  scroll-padding: calc(var(--panel-header-height) + var(--space-2)) 0 0 5.5em;
+
+  table {
+    width: 100%;
+    max-width: 1080px;
+    border-spacing: 1px;
+    font-size: var(--font-caption);
+  }
+
+  th, td { padding: 0; }
+
+  th {
+    position: sticky;
+    z-index: 1;
+    min-width: 3.1em;
+    height: var(--row-height);
+    font-weight: var(--weight-normal);
+    background: var(--surface-raised);
+
+    &.active {
+      background: var(--surface-selected);
+      color: var(--text-active);
+    }
+  }
+
+  thead th { top: 0; height: calc(var(--panel-header-height) + var(--space-2)); }
+  thead .type-label { flex-direction: column; gap: 0; }
+  th:first-child { left: 0; min-width: 5.5em; }
+  tbody .type-label { display: flex; padding-left: var(--space-1); }
+  tbody .type-label:not(:has(.type-icon)) { padding-left: calc(var(--icon-default) + 2 * var(--space-1)); }
+  thead th:first-child { z-index: 2; }
+
+  button {
+    position: relative;
+    display: block;
+    width: 100%;
+    height: clamp(var(--control-small), 3.6vh, var(--panel-header-height));
+    font-size: var(--font-body);
+  }
+
+  .modified::after {
+    content: "";
+    position: absolute;
+    top: 0;
+    right: 0;
+    border: var(--space-1) solid transparent;
+    border-top-color: var(--accent);
+    border-right-color: var(--accent);
+  }
+}
+
+.workspace:has(> .workspace-start) {
+  background: var(--surface-start);
+}
+
 .workspace-start {
   display: grid;
   align-content: center;
-  width: 200px;
-  height: 100%;
+  width: min(320px, 100% - 2 * var(--space-4));
+  min-height: 100%;
   margin: auto;
+  padding-top: min(8vh, 72px);
+}
+
+.workspace-watermark {
+  justify-self: center;
+  font-size: min(256px, 40vh);
+  color: var(--surface-watermark);
+  margin-bottom: var(--space-1);
 }
 
 .workspace-start button {
   display: flex;
   align-items: center;
-  justify-content: space-between;
-  padding: var(--space-2);
+  gap: var(--space-2);
+  min-height: 28px;
+  padding: 0 var(--space-2);
   border-radius: var(--radius-control);
-  color: var(--accent);
+  color: var(--text-primary);
+
+  .app-icon {
+    font-size: var(--icon-default);
+    color: var(--text-muted);
+  }
+
+  &:enabled:is(:hover, :focus-visible) { background: var(--surface-hover); }
+  &:disabled { opacity: 0.55; }
 }
 
-.workspace-start button:enabled:hover {
-  background: var(--surface-hover);
+.workspace-shortcut {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+  margin-left: auto;
+  color: var(--text-secondary);
+  font-size: var(--font-caption);
+
+  kbd {
+    min-width: 24px;
+    padding-inline: var(--space-1);
+    border: 1px solid var(--border-control);
+    border-radius: var(--radius-control);
+    background: var(--surface-hover);
+    font: inherit;
+    line-height: 16px;
+    text-align: center;
+  }
 }
 
-.workspace-start kbd,
 .world-editor small,
 .world-picker small,
-.workspace-start button:disabled,
-.species-detail small,
 .move-detail small,
 .item-detail small {
   color: var(--text-muted);
@@ -68,27 +236,12 @@
   font-weight: var(--weight-normal);
 }
 
-.species-editor input,
-.world-picker input,
-.move-editor input,
-.item-editor input,
-.item-editor textarea {
-  min-width: 0;
-  height: var(--control-height);
-  padding: 0 var(--space-2);
-  background: var(--surface-panel);
-  border: 1px solid var(--border-control);
-  border-radius: var(--radius-control);
-}
-
-.species-detail,
 .move-detail,
 .item-detail {
   padding: var(--space-4);
   overflow: auto;
 }
 
-.species-detail h2,
 .move-detail h2,
 .item-detail h2 {
   display: flex;
@@ -105,18 +258,6 @@
   flex-wrap: wrap;
 }
 
-.item-artwork button {
-  color: var(--accent);
-  font: var(--font-body) var(--font-ui);
-  padding: var(--space-1) var(--space-2);
-  border: 1px solid var(--border-control);
-  border-radius: var(--radius-control);
-
-  &:enabled:hover {
-    background: var(--surface-hover);
-  }
-}
-
 .item-artwork {
   display: flex;
   flex-wrap: wrap;
@@ -126,7 +267,7 @@
   color: var(--text-muted);
 
   [role="alert"] {
-    color: var(--accent);
+    color: var(--error-border);
   }
 }
 
@@ -136,7 +277,6 @@
   image-rendering: pixelated;
 }
 
-.species-stats,
 .move-fields,
 .item-fields {
   width: 100%;
@@ -162,7 +302,6 @@
   input {
     width: 100%;
     max-width: 92px;
-    padding: 0 var(--space-1);
   }
 
   button, .changed input {
@@ -198,12 +337,7 @@
 
   select {
     width: 100%;
-    height: var(--control-height);
-    background: var(--surface-panel);
-    color: var(--text-primary);
-    border: 1px solid var(--border-control);
-    border-radius: var(--radius-control);
-    font: inherit;
+    font-family: var(--font-ui);
   }
 
   .changed select {
@@ -232,7 +366,7 @@
   max-width: 880px;
   min-width: 620px;
 
-  button {
+  button:where(:not(.editor-action, .editor-control)) {
     min-height: var(--control-height);
     padding: 0 var(--space-2);
     border-radius: var(--radius-control);
@@ -244,8 +378,7 @@
   }
 }
 
-.world-editor button:enabled:hover,
-.world-picker button:enabled:hover {
+.world-editor button:where(:not(.editor-action, .editor-control)):enabled:hover {
   background: var(--surface-hover);
 }
 
@@ -259,14 +392,6 @@
   h2 {
     margin: 0 auto 0 0;
     font-size: var(--font-heading);
-  }
-
-  button {
-    border: 1px solid var(--border-control);
-  }
-
-  .world-primary {
-    background: var(--surface-selected);
   }
 }
 
@@ -291,18 +416,12 @@
 
   .world-selected {
     background: var(--surface-panel);
-    box-shadow: inset var(--indicator-width) 0 var(--accent);
+    box-shadow: inset var(--indicator-width) 0 var(--focus-border);
   }
 
   .world-choice, select {
     justify-content: space-between;
     width: 100%;
-    height: var(--row-height);
-    padding: 0 var(--space-2);
-    border: 1px solid var(--border-control);
-    border-radius: var(--radius-control);
-    background: var(--surface-canvas);
-    color: var(--text-primary);
   }
 
   .changed .world-choice, .changed select {
@@ -342,9 +461,10 @@
 
   button {
     width: 100%;
-    min-height: var(--panel-header-height);
+    min-height: var(--row-height);
     padding: var(--space-1) var(--space-2);
-    border-bottom: var(--divider);
+    &:enabled:hover { background: var(--surface-hover); }
+    &:focus-visible { background: var(--surface-selected); color: var(--text-active); }
   }
 }
 
@@ -363,9 +483,12 @@
     display: block;
     width: 100%;
     max-width: none;
+  }
+
+  textarea {
     height: auto;
     min-height: var(--control-height);
-    padding: var(--space-1);
+    padding-block: var(--space-1);
     resize: vertical;
   }
 
@@ -376,7 +499,324 @@
     font: var(--font-caption) var(--font-ui);
   }
 
-  [aria-invalid="true"] + small, &.changed textarea {
-    color: var(--accent);
+  [aria-invalid="true"] + small { color: var(--error-border); }
+  &.changed textarea { color: var(--accent); }
+}
+
+.pokemon-editor {
+  container-type: inline-size;
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+
+  small, p {
+    color: var(--text-muted);
+    font-size: var(--font-caption);
   }
+
+  button:where(:not(.editor-action, .editor-control)):enabled:hover, .pokemon-checks label:hover { background: var(--surface-hover); }
+  button:disabled { opacity: 0.5; }
+  h2 { font-size: var(--font-heading); margin: 0 0 var(--space-2); }
+}
+
+.pokemon-header, .pokemon-tabs, .pokemon-tools {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+}
+
+.pokemon-header {
+  padding: var(--space-2) var(--space-4);
+  background: var(--surface-panel);
+  color: var(--text-secondary);
+
+  strong { color: var(--text-primary); font-size: var(--font-heading); }
+  canvas { width: var(--panel-header-height); height: auto; image-rendering: pixelated; }
+}
+
+.pokemon-summary {
+  display: flex;
+  align-items: center;
+  margin-left: auto;
+  gap: var(--space-2);
+  font-size: var(--font-caption);
+}
+
+.pokemon-tabs {
+  padding-inline: var(--space-2);
+  border-bottom: var(--divider);
+
+  button {
+    color: var(--text-secondary);
+    padding: var(--space-2);
+    border-bottom: var(--indicator-width) solid transparent;
+  }
+
+  [aria-current="true"] { color: var(--text-active); border-color: var(--focus-border); }
+}
+
+.pokemon-body {
+  overflow: auto;
+  display: grid;
+  align-content: start;
+  grid-template-columns: minmax(0, 1fr);
+}
+
+.pokemon-profile, .pokemon-dex-fields {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  column-gap: calc(2 * var(--space-3));
+}
+
+.pokemon-profile {
+  --field-height: calc(var(--row-height) + var(--space-1));
+  --section-rule: var(--divider);
+  width: 100%;
+  max-width: 1080px;
+  margin-inline: auto;
+  padding: var(--space-3) var(--space-4);
+  row-gap: var(--space-4);
+
+  h2, .pokemon-artwork-heading {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: var(--space-1);
+    min-height: var(--field-height);
+    border-bottom: var(--section-rule);
+    margin: 0 0 var(--space-2);
+    font-weight: var(--weight-semibold);
+    small { font-weight: var(--weight-normal); }
+  }
+  .pokemon-artwork-heading h2 { border: 0; margin: 0; min-height: 0; }
+  details {
+    color: var(--text-muted);
+    font-size: var(--font-caption);
+    margin-top: var(--space-2);
+    overflow-wrap: anywhere;
+  }
+  summary { cursor: pointer; width: fit-content; }
+  summary:hover { color: var(--text-primary); }
+  p { margin: var(--space-1) 0; }
+}
+
+.pokemon-field {
+  display: grid;
+  grid-template-columns: var(--label-width, 7.2em) minmax(0, 1fr) var(--control-small);
+  align-items: center;
+  min-height: var(--field-height);
+  column-gap: var(--space-1);
+
+  > span { color: var(--text-secondary); }
+  &.changed > span, &.changed :is(input, select, .pokemon-mega) { color: var(--accent); }
+  code, input { font-family: var(--font-mono); }
+  strong { font-size: var(--font-heading); }
+  .pokemon-reset {
+    display: grid;
+    place-items: center;
+    width: var(--control-small);
+    height: var(--control-small);
+    padding: 0;
+    color: var(--accent);
+    border-radius: var(--radius-control);
+  }
+}
+
+.pokemon-control {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  min-width: 0;
+
+  > input, > .pokemon-choice { width: 100%; min-width: 0; }
+  > small { white-space: nowrap; }
+  &:has([aria-invalid="true"]) {
+    flex-wrap: wrap;
+    gap: var(--space-1);
+    small { white-space: normal; color: var(--error-border); }
+  }
+  canvas { image-rendering: pixelated; }
+}
+
+.pokemon-traits section + section { margin-top: var(--space-2); }
+.pokemon-dex { grid-column: 1 / -1; }
+.pokemon-metrics {
+  --label-width: 2.4em;
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  column-gap: var(--space-2);
+}
+
+@container (min-width: 744px) {
+  .pokemon-profile, .pokemon-dex-fields { grid-template-columns: minmax(0, 12fr) minmax(0, 13fr); }
+}
+
+@container (max-width: 450px) {
+  .pokemon-profile { padding-inline: var(--space-2); }
+  .pokemon-tabs { gap: 0; }
+}
+
+.pokemon-lists { padding: var(--space-4); min-width: 0; }
+
+.species-stats {
+  --label-width: 3em;
+  h2 strong { color: var(--accent); font: var(--weight-semibold) var(--font-heading) var(--font-mono); }
+  .pokemon-field { min-height: var(--panel-header-height); }
+  .pokemon-control input { flex: 0 0 5em; }
+  meter {
+    appearance: none;
+    flex: 1;
+    min-width: 0;
+    height: var(--space-2);
+  }
+  .stat-band-0 { --bar-color: var(--stat-low); }
+  .stat-band-1 { --bar-color: var(--stat-fair); }
+  .stat-band-2 { --bar-color: var(--stat-average); }
+  .stat-band-3 { --bar-color: var(--stat-good); }
+  .stat-band-4 { --bar-color: var(--stat-high); }
+  .stat-band-5 { --bar-color: var(--stat-peak); }
+  meter::-webkit-meter-bar { border: 0; background: var(--border-divider); }
+  meter::-webkit-meter-optimum-value { background: var(--bar-color); border-radius: var(--radius-control); }
+}
+
+.pokemon-artwork {
+  .pokemon-tools { margin: 0; gap: var(--space-1); }
+  .pokemon-tools button { font-size: var(--font-caption); }
+  [role="alert"] { color: var(--effect-immune); }
+  [role="status"] { color: var(--text-secondary); }
+  .pokemon-artwork-changes { color: var(--accent); }
+  p { overflow-wrap: anywhere; }
+}
+
+.pokemon-artwork-actions, .pokemon-party {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  flex-wrap: wrap;
+}
+
+.pokemon-artwork-actions {
+  justify-content: space-between;
+  margin-top: var(--space-1);
+}
+
+.pokemon-party {
+  font-size: var(--font-caption);
+  color: var(--text-secondary);
+  canvas { image-rendering: pixelated; background: var(--surface-panel); border-radius: var(--radius-control); }
+}
+
+.pokemon-palette {
+  display: flex;
+  border: 1px solid var(--border-control);
+  border-radius: var(--radius-control);
+  overflow: hidden;
+  button { height: var(--control-small); padding-inline: var(--space-3); font-size: var(--font-caption); }
+  [aria-pressed="true"] { background: var(--surface-selected); color: var(--text-active); }
+}
+
+.pokemon-frames {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--space-2);
+  figure { margin: 0; }
+  figcaption {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: center;
+    align-items: center;
+    gap: var(--space-1);
+    min-height: var(--control-height);
+    font-size: var(--font-caption);
+    color: var(--text-secondary);
+  }
+  button {
+    padding: 0 var(--space-1);
+    min-height: var(--control-small);
+    color: var(--accent);
+    font-family: var(--font-mono);
+    border-radius: var(--radius-control);
+  }
+}
+
+.pokemon-frame {
+  display: grid;
+  place-items: center;
+  width: 100%;
+  height: 128px;
+  background: var(--surface-panel);
+  border-radius: var(--radius-control);
+  canvas { width: min(100%, 128px); height: auto; image-rendering: pixelated; }
+}
+
+.pokemon-tools {
+  margin-bottom: var(--space-3);
+}
+
+.pokemon-editor .pokemon-choice {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  text-align: left;
+  gap: var(--space-1);
+  span:not(.app-icon) { margin-right: auto; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+}
+
+.pokemon-body td .pokemon-choice { width: 100%; }
+.pokemon-mega {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+  cursor: pointer;
+
+  input {
+    appearance: none;
+    margin: 0;
+    padding: var(--indicator-width);
+    width: var(--row-height);
+    background: var(--border-control);
+    border-radius: var(--radius-large);
+    cursor: pointer;
+  }
+  input::before {
+    content: "";
+    display: block;
+    width: var(--icon-small);
+    height: var(--icon-small);
+    border-radius: 50%;
+    background: var(--text-secondary);
+  }
+  input:checked { background: var(--focus-border); }
+  input:checked::before { background: var(--action-foreground); margin-left: auto; }
+  input:focus-visible { outline-offset: var(--indicator-width); }
+  input:disabled { cursor: default; opacity: 0.5; }
+}
+.pokemon-body .changed .pokemon-choice { color: var(--accent); }
+.pokemon-lists .world-table input { width: 100%; }
+.pokemon-lists .world-table button:not(.pokemon-choice):enabled { color: var(--accent); }
+.pokemon-levels, .pokemon-evolutions { table-layout: fixed; }
+.pokemon-levels { min-width: 420px; }
+.pokemon-levels th:first-child { width: 90px; }
+.pokemon-levels th:last-child { width: 150px; }
+.pokemon-evolutions { min-width: 600px; }
+.pokemon-evolutions th:first-child { width: 52px; }
+.pokemon-evolutions th:last-child { width: 64px; }
+
+.pokemon-checks {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(174px, 1fr));
+  gap: var(--space-1);
+
+  label {
+    display: flex;
+    align-items: center;
+    min-height: var(--row-height);
+    padding-inline: var(--space-1);
+    gap: var(--space-1);
+    cursor: pointer;
+  }
+
+  label:has(:checked) { background: var(--surface-selected); color: var(--text-active); }
 }

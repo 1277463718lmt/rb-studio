@@ -1,4 +1,5 @@
 import type { ProjectDocument } from "../../desktop/src/core/project/document.js"
+import type { PokemonArtwork } from "../../desktop/src/core/pokemon/artwork.js"
 import type { SessionData } from "../../desktop/src/core/project/session.js"
 
 export type Theme = "dark" | "light"
@@ -6,7 +7,7 @@ export type Theme = "dark" | "light"
 /** 主进程允许处理的固定工程命令白名单，命令名同时用于 IPC 通道版本化。 */
 export const projectCommands = ["create", "open", "save", "save-as", "export"] as const
 export type ProjectCommand = typeof projectCommands[number]
-export const artworkCommands = ["import-artwork", "export-artwork"] as const
+export const artworkCommands = ["import-artwork", "export-artwork", "import-pokemon-artwork", "export-pokemon-artwork"] as const
 export type ArtworkCommand = typeof artworkCommands[number]
 export type ProjectErrorCode = "BUSY" | "INVALID_REQUEST" | "BASE_UNAVAILABLE" | "NO_PROJECT" | "INVALID_EXTENSION" | "INVALID_PROJECT" | "INVALID_ARTWORK" | "EXISTS" | "PROJECT_CHANGED" | "IO_ERROR"
 
@@ -28,4 +29,6 @@ export interface RBStudioDesktop {
   exportRom(document: ProjectDocument): Promise<ProjectResult<{ name: string }>>
   importItemArtwork(): Promise<ProjectResult<{ name: string; artwork: string }>>
   exportItemArtwork(id: number, artwork: string): Promise<ProjectResult<{ name: string }>>
+  importPokemonArtwork(id: number): Promise<ProjectResult<{ name: string; artwork: PokemonArtwork }>>
+  exportPokemonArtwork(id: number, artwork: PokemonArtwork): Promise<ProjectResult<{ name: string }>>
 }

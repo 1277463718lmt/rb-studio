@@ -2,9 +2,17 @@
 
 Run&Bun 综合 ROM 编辑器的桌面端基础工程，基于 Electron、Vue 3、TypeScript 和 Vite。
 
+宝可梦编辑器从 ROM 读取 1,233 个物种的名称、图片、属性、特性、携带道具、种族值、技能表、进化和图鉴资料。列表显示队伍图标，按英文原名匹配中文译名，同名形态再按编号区分。中文译名只用于显示和检索。
+
+「宝可梦 → 基础资料」左上为基本信息，右上为图片预览，下方可编辑种族值、特性、携带道具和图鉴资料。Mega 形态开关位于基本信息中。分类、身高和体重随全国图鉴编号切换。工程格式 v11 兼容读取 v1–v10。
+
+「宝可梦 → 基础资料 → 图片预览」可逐帧预览普通和闪光形态，通过一个 ZIP 替换或导出正面图、背面图、队伍图标及两套调色板。详见[图片规格与还原](docs/user-guide.md#替换和导出宝可梦图片)。
+
 技能编辑器支持按编号、中文译名和英文原名搜索 778 条技能，可编辑名称及 13 项战斗字段。译名只用于显示和搜索。
 
 左侧「商店」「定点」「游走」「交换」分别提供 26 家商店的商品管理、41 个定点槽位、7 个游走槽位及全局概率、5 组 NPC 交换。定点与交换支持确认后整批随机替换。
+
+「克制」从底版读取 19 × 19 属性克制表。按攻击、防守属性搜索定位，可设置 0、0.5、1、2 倍并单格还原。
 
 桌面端使用内置 Run&Bun 1.07 原版创建和打开 `.rbproj` 差异工程。当前可编辑宝可梦六项种族值、道具原文、价格、携带效果、背包与使用属性、投掷伤害和树果产量，支持保存工程或导出新的 `.gba`。道具列表支持按工程中的背包分类筛选，并可同时搜索名称或编号。道具图标与调色板通过一个 ZIP 压缩包整体替换和导出，包内包含 `icon.png` 和 `icon.pal`。地图和其他业务字段待接入。
 
@@ -37,9 +45,9 @@ npm run verify:resources
 npm run dev
 ```
 
-开发、测试和打包均可在独立的 `rb-studio/` 目录完成。复制项目时保留整个 `resources/`。物种字典 `resources/data/pokemon.json` 随源码维护。道具名称和图标直接从底版读取。`*.gba` 和 `*.rbproj` 由 Git 忽略，从 Git 新检出源码时，请将自备的 Run&Bun 1.07 原版放到 `resources/rom/base.gba`。基础汉化和半汉化的指纹不同。
+开发、测试和打包均可在独立的 `rb-studio/` 目录完成。宝可梦、技能和道具原名直接从底版读取，中文译名由 `desktop/src/assets/translations/zh-CN/` 维护。`*.gba` 和 `*.rbproj` 由 Git 忽略，从 Git 新检出源码时，请将自备的 Run&Bun 1.07 原版放到 `resources/rom/base.gba`。基础汉化和半汉化的指纹不同。
 
-`npm run verify:resources` 只读校验底版 SHA-256、物种字典、技能表、道具表、商店和定点、游走及交换数据，并统计成功解码的道具图标。缺少资源时，按提示恢复对应文件后重新校验。仅运行 `npm run check` 时使用合成数据，无需准备底版。
+`npm run verify:resources` 只读校验底版 SHA-256、物种与图鉴、技能表、属性克制表、道具表、商店和定点、游走及交换数据，并检查宝可梦图片与色板的完整性、统计道具图标。缺少资源时，按提示恢复对应文件后重新校验。仅运行 `npm run check` 时使用合成数据，无需准备底版。
 
 `npm run dev` 同时启动 Vite 和 Electron。浏览器预览仅支持外壳，运行 `npm run vite` 即可。
 
@@ -81,7 +89,7 @@ npm run pack
 npm run dist
 ```
 
-`prepack`、`predist` 在打包前检查资源。产物位于 `output/release/`，内置底版和物种字典，运行时不需要旧工具。含完整 ROM 的构建供本机使用，向外分发前请确认资源授权。
+`prepack`、`predist` 在打包前检查资源。产物位于 `output/release/`，内置底版和译名，运行时不需要旧工具。含完整 ROM 的构建供本机使用，向外分发前请确认资源授权。
 
 ## 目录结构
 
@@ -97,19 +105,24 @@ rb-studio/
 │       ├── main.ts                  Vue 应用入口
 │       ├── assets/
 │       │   ├── icons/               界面图标
+│       │   ├── level-up-moves.json  手动批量补全用的升级技能数据
 │       │   └── translations/zh-CN/  资源列表的简体中文名称，按类别分文件
+│       │       ├── pokemon.json     宝可梦英文原名到中文名的映射，同名形态按编号区分
+│       │       ├── abilities.json   特性编号对应的中文名称
 │       │       ├── items.json       道具英文原名到中文名的映射
 │       │       ├── moves.json       技能英文原名到中文名的映射
 │       │       └── move-effects.json 技能效果编号对应的中文说明
 │       ├── components/              跨模块通用组件
 │       │   ├── index.ts
 │       │   ├── app-icon/
-│       │   └── pixel-image/         列表与详情共用的像素图组件
+│       │   ├── pixel-image/         列表与详情共用的像素图组件
+│       │   └── type-icon/           宝可梦、技能和属性克制表共用的属性图标
 │       ├── composables/             公共 Vue 组合式函数
 │       │   └── use-theme.ts         主题切换与偏好恢复
-│       ├── constants/               公共常量和枚举（预留）
+│       ├── constants/               公共常量和枚举
+│       │   └── type-icons.ts        属性名与本地 SVG 图标的对应关系
 │       ├── core/                    ROM 领域逻辑，主进程与页面共享纯 TypeScript 模块
-│       │   ├── rom/                 字节读写、指针和空间分配
+│       │   ├── rom/                 字节读写、指针、空间分配和共用图片编解码
 │       │   ├── project/             项目会话、修改记录和撤销
 │       │   ├── profiles/            ROM 版本、地址和结构配置
 │       │   ├── map/                 地图头、布局和连接
@@ -117,7 +130,7 @@ rb-studio/
 │       │   ├── tileset/             图块和调色板
 │       │   ├── wild/                野生遭遇
 │       │   ├── world/               商店商品、定点、游走和 NPC 交换的读写与校验
-│       │   ├── pokemon/             宝可梦数据
+│       │   ├── pokemon/             物种、图片与色板、图鉴、技能学习、进化和属性克制表
 │       │   ├── move/                技能名称和战斗字段的读取、校验及写入
 │       │   ├── item/                道具名称、描述、图标解析和字段映射
 │       │   ├── script/              游戏脚本解析
@@ -129,6 +142,7 @@ rb-studio/
 │       │   ├── _tokens.scss         字号、间距、圆角和控件尺寸
 │       │   ├── _themes.scss         深浅主题的语义配色和交互状态
 │       │   ├── _element-plus.scss   Element Plus 主题适配
+│       │   ├── _controls.scss       输入框、下拉列表、复合控件和操作按钮
 │       │   └── index.scss
 │       ├── types/                   渲染层类型和全局声明
 │       │   ├── index.ts             编辑器模块、资源和菜单类型
@@ -144,7 +158,7 @@ rb-studio/
 │           └── workspace/           编辑工作区
 │               ├── index.vue
 │               ├── components/
-│               ├── composables/     工作区专用组合式函数（预留）
+│               ├── composables/     工作区选项、译名与搜索
 │               └── style/
 │                   └── index.scss
 ├── docs/
@@ -168,15 +182,14 @@ rb-studio/
 │   ├── renderer/                    Vite 构建的页面和静态资源
 │   └── release/                     解包应用、安装包和便携版
 ├── resources/                       项目独立维护的内置资源
-│   ├── rom/
-│   │   └── base.gba                 本地只读底版，随应用打包
-│   └── data/
-│       └── pokemon.json             物种编号和名称
+│   └── rom/
+│       └── base.gba                 本地只读底版，随应用打包
 ├── shared/
 │   └── ipc/desktop.ts               跨进程命令、返回值和桥接接口
 ├── scripts/                         启动、资源校验和自动化测试
 │   ├── check-structure.cjs
 │   ├── item-fixture.ts
+│   ├── pokemon-fixture.ts
 │   ├── world-fixture.ts
 │   ├── launch-electron.ts
 │   ├── project.test.ts
@@ -205,6 +218,7 @@ rb-studio/
 - `verify-resources.ts` 复用桌面端加载逻辑，校验项目内的只读底版和业务数据表。
 - `world-fixture.ts` 为商店、定点、游走和交换测试构造合成数据。
 - `item-fixture.ts` 为道具解析测试和桌面测试构造共享描述、图标与调色板。
+- `pokemon-fixture.ts` 为物种编辑和桌面测试构造原文、共享图鉴与技能表。
 - `project.test.ts` 使用 Node 内置测试运行器验证工程会话和文件操作。
 - `smoke.ts` 加载构建后的页面，检查桌面壳是否正常渲染，并输出截图。
 

@@ -4,6 +4,9 @@ import { originalItemValue, type Item, type ItemField, type ItemTextField } from
 import { isBerryField, validateYield } from "../item/berry.js"
 import { renderArtwork } from "../item/icon.js"
 import type { PokemonStatKey, Species } from "../pokemon/stats.js"
+import { artworkFields, pokemonIconSize, renderFrame, type PokemonArtwork } from "../pokemon/artwork.js"
+import { isDexField, isSpeciesChange, validateSpeciesChange, type SpeciesDetails, type SpeciesField, type SpeciesChange } from "../pokemon/details.js"
+import { validateTypeChange, type Multiplier } from "../pokemon/type-chart.js"
 import { isWorldChange, sameValue, validateWorldChange, worldFields, worldModules, type EncounterField, type WorldData } from "../world/records.js"
 
 export interface SessionData {
@@ -11,13 +14,22 @@ export interface SessionData {
   species: Species[]
   items: Item[]
   moves: Move[]
+  typeChart: Multiplier[]
   world: WorldData
   document: ProjectDocument
 }
 
+export type ProjectEdit = ProjectChange | { id: number; field: "pokemonArtwork"; value: PokemonArtwork }
+
 interface EditOperation {
   before: ProjectChange[]
   after: ProjectChange[]
+}
+
+function copyChange(change: ProjectChange): ProjectChange {
+  if (change.field === "stock") return { ...change, value: [...change.value] }
+  if (isSpeciesChange(change) && Array.isArray(change.value)) return { ...change, value: [...change.value] }
+  return { ...change }
 }
 
 /** 一个工程窗口唯一的可编辑会话，集中保存净差异、保存快照和撤销历史。 */
@@ -26,22 +38,24 @@ export class ProjectSession {
   species: Species[]
   items: Item[]
   moves: Move[]
+  typeChart: Multiplier[]
   world: WorldData
   changes: Map<string, ProjectChange>
   undoStack: EditOperation[]
   redoStack: EditOperation[]
   saved = new Map<string, ProjectChange>()
 
-  constructor({ name, species, items, moves, world, document }: SessionData) {
+  constructor({ name, species, items, moves, typeChart, world, document }: SessionData) {
     this.name = name
     this.species = species
     this.items = items
     this.moves = moves
+    this.typeChart = typeChart
     this.world = world
     this.changes = new Map()
     this.undoStack = []
     this.redoStack = []
-    for (const change of [...document.changes, ...document.itemChanges, ...document.moveChanges, ...document.worldChanges]) this.apply(change)
+    for (const change of [...document.changes, ...document.speciesChanges, ...document.itemChanges, ...document.moveChanges, ...document.worldChanges, ...document.typeChanges]) this.apply(change)
     this.markSaved(name)
   }
 
@@ -63,12 +77,14 @@ export class ProjectSession {
   /** 创建可持久化的工程文档副本，不暴露会话内部的修改记录对象。 */
   serialize(): ProjectDocument {
     const document = createDocument()
-    for (const change of this.changes.values()) {
-      if (isItemChange(change)) document.itemChanges.push({ ...change })
-      else if (isMoveChange(change)) document.moveChanges.push({ ...change })
-      else if (change.field === "stock") document.worldChanges.push({ ...change, value: [...change.value] })
-      else if (isWorldChange(change)) document.worldChanges.push({ ...change })
-      else document.changes.push({ ...change })
+    for (const entry of this.changes.values()) {
+      const change = copyChange(entry)
+      if (isSpeciesChange(change)) document.speciesChanges.push(change)
+      else if (isItemChange(change)) document.itemChanges.push(change)
+      else if (isMoveChange(change)) document.moveChanges.push(change)
+      else if (change.field === "multiplier") document.typeChanges.push(change)
+      else if (isWorldChange(change)) document.worldChanges.push(change)
+      else document.changes.push(change)
     }
     return document
   }
@@ -83,6 +99,61 @@ export class ProjectSession {
   value(id: number, field: PokemonStatKey): number {
     const change = this.changes.get(`pokemon:${id}:${field}`)
     return typeof change?.value === "number" ? change.value : this.getSpecies(id).original[field]
+  }
+
+  nationalId(id: number): number {
+    const value = this.changes.get(`pokemon:${id}:nationalId`)?.value
+    return typeof value === "number" ? value : this.getSpecies(id).dex
+  }
+
+  speciesKey(id: number, field: SpeciesField): number {
+    return isDexField(field) ? this.nationalId(id) : id
+  }
+
+  speciesValue<Field extends SpeciesField>(id: number, field: Field): SpeciesDetails[Field] {
+    const key = this.speciesKey(id, field)
+    return (this.changes.get(`pokemon:${key}:${field}`)?.value ?? this.getSpecies(key).details[field]) as SpeciesDetails[Field]
+  }
+
+  changeTarget(change: ProjectChange, preferred?: number): number | undefined {
+    if (!isSpeciesChange(change) || !isDexField(change.field)) return change.id
+    if (preferred && this.species[preferred - 1] && this.nationalId(preferred) === change.id) return preferred
+    return this.species.find(entry => this.nationalId(entry.id) === change.id)?.id
+  }
+
+  pokemonArtwork(id: number): PokemonArtwork {
+    return Object.fromEntries(artworkFields.map(field => [field, this.speciesValue(id, field)])) as PokemonArtwork
+  }
+
+  pokemonIcon(id: number) {
+    const species = this.getSpecies(id)
+    const tiles = this.speciesValue(id, "partyIcon")
+    return tiles === species.details.partyIcon ? species.iconPreview : renderFrame(tiles, species.iconPalette, 0, pokemonIconSize)
+  }
+
+  replacePokemonArtwork(id: number, artwork: PokemonArtwork): void {
+    const operation: EditOperation = { before: [], after: [] }
+    const original = this.getSpecies(id).details
+    for (const field of artworkFields) {
+      const entry = { id, field, value: artwork[field] }
+      validateSpeciesChange(entry, original[field])
+      const value = this.speciesValue(id, field)
+      if (value === entry.value) continue
+      operation.before.push({ id, field, value })
+      operation.after.push(entry)
+    }
+    this.record(operation)
+  }
+
+  fillLevelMoves(entries: SpeciesChange[]): void {
+    const operation: EditOperation = { before: [], after: [] }
+    for (const entry of entries) {
+      if (entry.field !== "levelMoves" || this.speciesValue(entry.id, "levelMoves").length) continue
+      validateSpeciesChange(entry)
+      operation.before.push({ ...entry, value: [] })
+      operation.after.push(copyChange(entry))
+    }
+    this.record(operation)
   }
 
   /** 道具编号从 0 开始，包含底版的空道具记录。 */
@@ -128,6 +199,11 @@ export class ProjectSession {
     return typeof value === "number" ? value : this.getMove(id).original[field]
   }
 
+  multiplier(id: number): Multiplier {
+    const change = this.changes.get(`type-chart:${id}:multiplier`)
+    return change?.field === "multiplier" ? change.value : this.typeChart[id - 1]!
+  }
+
   stock(id: number): readonly number[] {
     const change = this.changes.get(`shop:${id}:stock`)
     return change?.field === "stock" ? change.value : this.world.stocks[id - 1]!
@@ -156,6 +232,8 @@ export class ProjectSession {
 
   original(change: ProjectChange): ProjectChange {
     const { id } = change
+    if (isSpeciesChange(change)) return { ...change, value: this.getSpecies(id).details[change.field] }
+    if (change.field === "multiplier") return { ...change, value: this.typeChart[id - 1]! }
     if (change.field === "stock") return { ...change, value: this.world.stocks[id - 1]! }
     if (isWorldChange(change)) return { ...change, value: this.world.encounters[`${change.field}:${id}`]! }
     if (isMoveChange(change)) {
@@ -177,14 +255,17 @@ export class ProjectSession {
     const { id, field, value } = change
     const key = `${changeModule(change)}:${id}:${field}`
     if (sameValue(this.original(change).value, value)) this.changes.delete(key)
-    else this.changes.set(key, change.field === "stock" ? { ...change, value: [...change.value] } : change)
+    else this.changes.set(key, copyChange(change))
   }
 
   /** 验证并记录一次编辑；新编辑会清除已有的重做历史。 */
-  edit(change: ProjectChange): void {
+  edit(change: ProjectEdit): void {
+    if (change.field === "pokemonArtwork") return this.replacePokemonArtwork(change.id, change.value)
     const key = `${changeModule(change)}:${change.id}:${change.field}`
     const original = this.original(change)
-    if (isWorldChange(change)) validateWorldChange(change)
+    if (isSpeciesChange(change)) validateSpeciesChange(change, original.value)
+    else if (change.field === "multiplier") validateTypeChange(change)
+    else if (isWorldChange(change)) validateWorldChange(change)
     else if (change.value !== original.value) {
       if (isMoveChange(change)) validateMoveChange(change)
       else if (isItemChange(change)) validateItemChange(change)
@@ -201,7 +282,7 @@ export class ProjectSession {
         maxYield: change.field === "maxYield" ? change.value : this.itemValue(change.id, "maxYield"),
       })
     }
-    const after = change.field === "stock" ? { ...change, value: [...change.value] } : change
+    const after = copyChange(change)
     this.record({ before: [before], after: [after] })
   }
 

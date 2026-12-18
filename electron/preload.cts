@@ -13,6 +13,8 @@ contextBridge.exposeInMainWorld("RBStudioDesktop", {
   exportRom: document => ipcRenderer.invoke("project:export:v1", document),
   importItemArtwork: () => ipcRenderer.invoke("project:import-artwork:v1"),
   exportItemArtwork: (id, artwork) => ipcRenderer.invoke("project:export-artwork:v1", { id, artwork }),
+  importPokemonArtwork: id => ipcRenderer.invoke("project:import-pokemon-artwork:v1", id),
+  exportPokemonArtwork: (id, artwork) => ipcRenderer.invoke("project:export-pokemon-artwork:v1", { id, artwork }),
   setWindowTheme: theme => ipcRenderer.send("window:theme:v1", theme),
   versions: {
     chrome: process.versions.chrome,

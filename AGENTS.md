@@ -57,7 +57,7 @@ npm run dist
 
 - `npm run dev` 同时启动 Vite 和 Electron。更改主进程或预加载脚本后重启开发进程。
 - `npm run typecheck` 只检查类型。`npm run build:node` 将 Node 和 Electron 代码编译至 `output/node/`。`npm run build` 还会构建渲染层到 `output/renderer/`。
-- `npm run verify:resources` 只读校验项目内的底版和物种字典，打包前自动执行。
+- `npm run verify:resources` 只读校验项目内的底版和 ROM 数据表，打包前自动执行。
 - `npm run vite`：只启动浏览器预览。
 - `npm run smoke`：加载构建产物并检查桌面壳是否正常渲染。
 - `npm run pack` 生成 `output/release/win-unpacked`。
@@ -134,7 +134,7 @@ desktop/src/core/
 └── text/         GBA 文本编解码
 ```
 
-`rb-studio` 独立开发、构建和运行。旧工具仅供迁移时参考，代码、脚本和打包清单不得依赖其他项目的目录或文件。底版放在 `resources/rom/base.gba`，本地维护且不入库。物种字典 `resources/data/pokemon.json` 随源码维护。
+`rb-studio` 独立开发、构建和运行。旧工具仅供迁移时参考，代码、脚本和打包清单不得依赖其他项目的目录或文件。底版放在 `resources/rom/base.gba`，本地维护且不入库。宝可梦名称从底版读取，`desktop/src/assets/translations/zh-CN/pokemon.json` 仅供显示和检索。
 
 ## 架构边界
 

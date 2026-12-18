@@ -8,6 +8,7 @@ import { strToU8, unzipSync, zipSync } from "fflate"
 import { ProjectSession } from "#core/project/session.js"
 import { createDocument, buildRom, validateDocument, type PokemonStatChange } from "#core/project/document.js"
 import { profile } from "#core/profiles/run-bun.js"
+import { readTypeChart, typeCells } from "#core/pokemon/type-chart.js"
 import { encodeMoveName, moveFields, readMoves, type Move } from "#core/move/moves.js"
 import { encodeItemText, itemFields, itemOffset, readItems, type Item, type ItemValues } from "#core/item/items.js"
 import { exportArtworkArchive, importArtworkArchive } from "#core/item/artwork-archive.js"
@@ -16,8 +17,14 @@ import { createProjectFiles } from "#electron/services/project-files.js"
 import { setTestDescriptions, setTestItemIcon } from "./item-fixture.js"
 import { readWorld } from "#core/world/records.js"
 import { setTestWorld } from "./world-fixture.js"
+import { readSpecies } from "#core/pokemon/stats.js"
+import type { SpeciesChange } from "#core/pokemon/details.js"
+import { artworkFrames, selectArtwork } from "#core/pokemon/artwork.js"
+import { exportPokemonArchive, importPokemonArchive } from "#core/pokemon/artwork-archive.js"
+import { setTestPokemon, setTestPokemonArtwork } from "./pokemon-fixture.js"
 
 const world = { stocks: [], encounters: {}, randomPool: [] }
+const typeChart = Array<0>(361).fill(0)
 
 const change: PokemonStatChange = { id: 1, field: "hp", value: 100 }
 const testItemValues: ItemValues = {
@@ -30,9 +37,10 @@ function previousDocument({ format, baseSha256, changes, itemChanges }: ReturnTy
 }
 
 test("session keeps only net differences and tracks the saved revision", () => {
-  const original = { hp: 50, attack: 50, defense: 50, speed: 50, spAttack: 50, spDefense: 50 }
-  const species = [{ id: 1, name: "Test", code: "Species1", original }]
-  const session = new ProjectSession({ name: "test", document: createDocument(), species, items: [], moves: [], world })
+  const base = new Uint8Array(profile.size).fill(50)
+  setTestPokemon(base)
+  const species = readSpecies(base)
+  const session = new ProjectSession({ name: "test", document: createDocument(), species, items: [], moves: [], world, typeChart })
   session.edit(change)
   session.markSaved("test")
   session.edit({ ...change, value: 255 })
@@ -49,7 +57,7 @@ test("session keeps only net differences and tracks the saved revision", () => {
 test("item changes validate, undo, migrate, and export without changing adjacent bytes", () => {
   const base = new Uint8Array(profile.size).fill(45)
   const item: Item = { id: 1, name: "Test Item", description: "Test", icon: null, artwork: "", original: { ...testItemValues, price: 11565, flingPower: 45 } }
-  const session = new ProjectSession({ name: "items", species: [], moves: [], world, items: [{ ...item, id: 0 }, item], document: createDocument() })
+  const session = new ProjectSession({ name: "items", species: [], moves: [], world, typeChart, items: [{ ...item, id: 0 }, item], document: createDocument() })
   session.edit({ id: 1, field: "price", value: 30000 })
   session.edit({ id: 1, field: "flingPower", value: 80 })
   assert.equal(session.itemValue(1, "price"), 30000)
@@ -129,7 +137,7 @@ test("text edits survive reopen, undo and export without modifying shared descri
   base.set([0xbb, 0xbc, 0xff], profile.itemStart)
   const items = readItems(base)
   assert.equal(items[0]?.description, "A\nB")
-  const session = new ProjectSession({ name: "text", species: [], items, moves: [], world, document: createDocument() })
+  const session = new ProjectSession({ name: "text", species: [], items, moves: [], world, typeChart, document: createDocument() })
   session.edit({ id: 0, field: "name", value: "Poké Ball" })
   session.edit({ id: 0, field: "description", value: "New!\nPKMN" })
   session.markSaved("text")
@@ -167,7 +175,7 @@ test("item attributes undo individually and preserve nearby bytes", () => {
   setTestDescriptions(base)
   new DataView(base.buffer).setUint32(itemOffset(2, "fieldUseFunc"), testItemValues.fieldUseFunc, true)
   const items = readItems(base)
-  const session = new ProjectSession({ name: "stone", species: [], items, moves: [], world, document: createDocument() })
+  const session = new ProjectSession({ name: "stone", species: [], items, moves: [], world, typeChart, document: createDocument() })
   for (const { key } of itemFields) session.edit({ id: 1, field: key, value: testItemValues[key] })
   session.undo()
   assert.equal(session.itemValue(1, "flingPower"), 255)
@@ -203,7 +211,7 @@ test("berry yields follow ROM slots across pocket edits, undo, reopen and export
   assert.deepEqual(items[514]?.berry, { minYield: 30, maxYield: 90 })
   assert.deepEqual(items[581]?.berry, { minYield: 1, maxYield: 3 })
   assert.equal(items[582]?.berry, undefined)
-  const data = { name: "berries", species: [], items, moves: [], world }
+  const data = { name: "berries", species: [], items, moves: [], world, typeChart }
   const session = new ProjectSession({ ...data, document: createDocument() })
   session.edit({ id: 1, field: "pocket", value: 5 })
   session.edit({ id: 514, field: "pocket", value: 1 })
@@ -264,7 +272,7 @@ test("indexed PNG and PAL edits persist without replacing shared icon data", () 
   assert.deepEqual(image.palette?.[0], [0, 0, 0, 0])
   assert.deepEqual(image.palette?.[1], [0, 255, 0, 255])
   assert.equal(importArtworkArchive(archive), value)
-  const session = new ProjectSession({ name: "art", species: [], items, moves: [], world, document: createDocument() })
+  const session = new ProjectSession({ name: "art", species: [], items, moves: [], world, typeChart, document: createDocument() })
   session.edit({ id: 1, field: "artwork", value })
   assert.deepEqual([...session.itemIcon(1)!.slice(4, 8)], [0, 255, 0, 255])
   session.undo()
@@ -307,7 +315,7 @@ test("move names and battle fields persist in separate tables and preserve paddi
   const moves = readMoves(base)
   assert.equal(moves.length, 778)
   assert.equal(moves[0]?.name, "Pound")
-  const data = { name: "moves", species: [], items: [], moves, world }
+  const data = { name: "moves", species: [], items: [], moves, world, typeChart }
   const session = new ProjectSession({ ...data, document: createDocument() })
   session.edit({ id: 1, field: "moveName", value: "Test" })
   const values: Move["original"] = {
@@ -356,7 +364,7 @@ test("invalid move changes are rejected before export", () => {
 test("shops, fixed encounters, roamers and trades round trip without touching shared data", () => {
   const base = new Uint8Array(profile.size).fill(0xff)
   setTestWorld(base)
-  const data = { name: "world", world: readWorld(base), species: [], items: [], moves: [] }
+  const data = { name: "world", world: readWorld(base), species: [], items: [], moves: [], typeChart }
   assert.equal(data.world.stocks.length, 26)
   assert.equal(Object.keys(data.world.encounters).length, 59)
   const session = new ProjectSession({ ...data, document: createDocument() })
@@ -427,7 +435,7 @@ test("randomizing encounters is one undoable operation per module", () => {
   setTestWorld(base)
   const data = readWorld(base)
   assert.deepEqual(data.randomPool, [25])
-  const session = new ProjectSession({ name: "random", world: data, species: [], items: [], moves: [], document: createDocument() })
+  const session = new ProjectSession({ name: "random", world: data, species: [], items: [], moves: [], typeChart, document: createDocument() })
   session.edit({ id: 1, field: "fixedSpecies", value: 123 })
   session.randomize("fixed")
   assert.equal(session.changes.size, 41)
@@ -441,6 +449,272 @@ test("randomizing encounters is one undoable operation per module", () => {
   session.redo()
   session.redo()
   assert.ok(session.serialize().worldChanges.every(change => change.value === 25))
+})
+
+test("type chart preserves attack order, history, fixed-point values and unrelated bytes", () => {
+  const base = Buffer.alloc(profile.size)
+  const start = 0x003adee2
+  const fireGrass = 10 * 19 + 12
+  const grassFire = 12 * 19 + 10
+  base.writeUInt16LE(8192, start + fireGrass * 2)
+  base.writeUInt16LE(2048, start + grassFire * 2)
+  const data = { name: "chart", species: [], items: [], moves: [], world, typeChart: readTypeChart(base) }
+  assert.equal(data.typeChart.length, 361)
+  assert.equal(typeCells[fireGrass]?.label, "火 → 草")
+  assert.equal(typeCells[grassFire]?.label, "草 → 火")
+  const legacy = { ...previousDocument(createDocument(), 7), moveChanges: [], worldChanges: [] }
+  const session = new ProjectSession({ ...data, document: validateDocument(legacy, base) })
+  assert.equal(session.multiplier(fireGrass + 1), 2)
+  assert.equal(session.multiplier(grassFire + 1), 0.5)
+  const cell = { id: fireGrass + 1, field: "multiplier", value: 1 } as const
+  session.edit(cell)
+  assert.equal(session.dirty, true)
+  session.undo()
+  assert.equal(session.dirty, false)
+  session.redo()
+  session.edit({ ...cell, value: 2 })
+  assert.deepEqual(session.serialize(), createDocument())
+  session.edit(cell)
+  session.edit({ ...cell, id: 1, value: 0.5 })
+  session.edit({ ...cell, id: 361, value: 2 })
+  session.edit({ ...cell, id: grassFire + 1, value: 0 })
+  const document = validateDocument(JSON.parse(JSON.stringify(session.serialize())), base)
+  const restored = new ProjectSession({ ...data, document })
+  assert.equal(restored.dirty, false)
+  assert.equal(restored.multiplier(fireGrass + 1), 1)
+  assert.equal(restored.multiplier(grassFire + 1), 0)
+  const expected = Buffer.from(base)
+  expected.writeUInt16LE(2048, start)
+  expected.writeUInt16LE(4096, start + fireGrass * 2)
+  expected.writeUInt16LE(0, start + grassFire * 2)
+  expected.writeUInt16LE(8192, start + 720)
+  assert.ok(expected.equals(buildRom(restored.serialize(), base)))
+  assert.equal(base.readUInt16LE(start + fireGrass * 2), 8192)
+})
+
+test("invalid type charts and malformed multiplier differences are rejected", () => {
+  const base = new Uint8Array(profile.size)
+  const input = createDocument()
+  const cell = { id: 1, field: "multiplier", value: 0 }
+  assert.deepEqual(validateDocument({ ...input, typeChanges: [cell] }, base), input)
+  for (const invalid of [null, {}, [null], [cell, cell], Array(362).fill(cell), ...[
+    { id: 0 }, { id: 362 }, { id: 1.5 }, { id: "1" }, { field: "power" }, { value: "1" }, { value: 4 }, { extra: 0 },
+  ].map(entry => [{ ...cell, ...entry }])]) {
+    assert.throws(() => validateDocument({ ...input, typeChanges: invalid }, base))
+  }
+  assert.throws(() => validateDocument({ ...input, version: 7 }, base))
+  assert.throws(() => readTypeChart(base.subarray(0, 0x003adee2 + 721)), /不完整/)
+  base[0x003adee2] = 1
+  assert.throws(() => readTypeChart(base), /倍率/)
+})
+
+test("species data preserves raw names, shared dex entries and independent move pointers", () => {
+  const base = Buffer.alloc(profile.size)
+  setTestPokemon(base)
+  base.fill(255, profile.freeStart, profile.freeEnd)
+  base[0x3d45ec + 6] = 78
+  const species = readSpecies(base)
+  assert.equal(species[0]!.name, "Bulbasaur")
+  assert.equal(species[1222]!.name, "Test1223")
+  const data = { name: "pokemon", species, items: [], moves: [], typeChart, world }
+  const legacy = { ...previousDocument(createDocument(), 8), moveChanges: [], worldChanges: [], typeChanges: [] }
+  const session = new ProjectSession({ ...data, document: validateDocument(legacy, base) })
+  const evolutions = Array<number>(30).fill(0)
+  evolutions.splice(0, 3, 4, 16, 2)
+  evolutions.splice(27, 3, 65535, 292, 906)
+  const entries: SpeciesChange[] = [
+    { id: 1, field: "speciesName", value: "Leaf" }, { id: 25, field: "category", value: "Electric" },
+    { id: 25, field: "height", value: 12 }, { id: 25, field: "weight", value: 1234 },
+    { id: 1, field: "abilityHidden", value: 267 }, { id: 1, field: "type1", value: 10 },
+    { id: 1, field: "itemRare", value: 757 }, { id: 1, field: "levelMoves", value: [778, 100] },
+    { id: 1, field: "teachMoves", value: [15, 19] }, { id: 1, field: "evolutions", value: evolutions },
+  ]
+  for (const entry of entries) session.edit(entry)
+  evolutions[0] = 0
+  assert.equal(session.speciesValue(1, "evolutions")[0], 4)
+  assert.equal(session.speciesValue(1020, "category"), "Electric")
+  assert.equal(session.speciesValue(1020, "height"), 12)
+  const input = validateDocument(JSON.parse(JSON.stringify(session.serialize())), base)
+  assert.equal(input.speciesChanges.length, entries.length)
+  const restored = new ProjectSession({ ...data, document: input })
+  assert.equal(restored.dirty, false)
+  const output = buildRom(restored.serialize(), base)
+  const result = readSpecies(output)
+  assert.equal(result[0]!.name, "Leaf")
+  assert.equal(result[1019]!.details.weight, 1234)
+  assert.deepEqual(result[1]!.details, species[1]!.details)
+  assert.equal(output[0x3d45ec + 6], 78)
+  assert.equal(output[0x3b7d04 + 6], 10)
+  for (const { id, field } of entries) assert.deepEqual(result[id - 1]!.details[field], session.speciesValue(id, field))
+  assert.deepEqual(output.slice(0x900, 0x924), new Uint8Array(base.subarray(0x900, 0x924)))
+  assert.equal(base[profile.freeStart], 255)
+})
+
+test("switching national dex keeps shared edits on their dex and preserves other species flags", () => {
+  const base = Buffer.alloc(profile.size)
+  setTestPokemon(base)
+  const data = { name: "forms", species: readSpecies(base), items: [], moves: [], typeChart, world }
+  const document = validateDocument({ ...createDocument(), version: 10 }, base)
+  assert.equal(document.version, 11)
+  const session = new ProjectSession({ ...data, document })
+  const shared = { id: 25, field: "height", value: 12 } as const
+  session.edit(shared)
+  session.edit({ id: 1, field: "nationalId", value: 25 })
+  assert.equal(session.speciesValue(1, "category"), "Mouse")
+  assert.equal(session.speciesValue(1, "height"), 12)
+  assert.equal(session.speciesValue(1, "weight"), 60)
+  assert.equal(session.changeTarget(shared, 1), 1)
+  session.undo()
+  assert.equal(session.nationalId(1), 1)
+  assert.equal(session.speciesValue(1, "height"), 7)
+  assert.equal(session.changeTarget(shared, 1), 25)
+  session.redo()
+  session.edit({ id: session.speciesKey(1, "category"), field: "category", value: "Spark" })
+  assert.equal(session.speciesValue(1020, "category"), "Spark")
+  session.edit({ id: 25, field: "nationalId", value: 905 })
+  assert.equal(session.speciesValue(25, "category"), "Seed")
+  assert.equal(session.speciesValue(1, "category"), "Spark")
+  session.edit({ id: 1, field: "hoennId", value: 211 })
+  session.edit({ id: 1, field: "mega", value: 1 })
+  session.edit({ id: 2, field: "mega", value: 0 })
+  const input = validateDocument(JSON.parse(JSON.stringify(session.serialize())), base)
+  const reopened = new ProjectSession({ ...data, document: input })
+  assert.equal(reopened.dirty, false)
+  assert.equal(reopened.speciesValue(1, "height"), 12)
+  const output = buildRom(reopened.serialize(), base)
+  const result = readSpecies(output)
+  assert.equal(result[0]!.dex, 25)
+  assert.equal(result[0]!.details.category, "Spark")
+  assert.equal(result[0]!.details.hoennId, 211)
+  assert.equal(result[0]!.details.mega, 1)
+  assert.equal(result[1]!.details.mega, 0)
+  assert.equal(result[24]!.dex, 905)
+  assert.equal(output[0x3b7d04 + 0x20], 0xa7)
+  assert.equal(output[0x3b7d04 + 0x24 + 0x20], 0xa3)
+  assert.equal(base[0x3b7d04 + 0x20], 0xa3)
+  assert.deepEqual(output.subarray(0x3b4c04, 0x3b4c08), Uint8Array.of(211, 0, 0, 0))
+  assert.deepEqual(output.subarray(0x3b55a6, 0x3b55aa), Uint8Array.of(25, 0, 2, 0))
+  reopened.edit({ id: 1, field: "nationalId", value: 1 })
+  reopened.edit({ id: 1, field: "hoennId", value: 0 })
+  reopened.edit({ id: 1, field: "mega", value: 0 })
+  assert.equal(reopened.serialize().speciesChanges.some(entry => entry.id === 1), false)
+  assert.equal(reopened.speciesValue(1, "category"), "Seed")
+  assert.equal(reopened.speciesValue(1020, "category"), "Spark")
+})
+
+test("form fields reject incompatible versions and invalid mapping values", () => {
+  const base = Buffer.alloc(profile.size)
+  setTestPokemon(base)
+  for (const [field, value] of [["nationalId", 0], ["nationalId", 906], ["hoennId", -1], ["hoennId", 212],
+    ["hoennId", 1.5], ["mega", 4], ["mega", true], ["mega", "1"]]) {
+    assert.throws(() => validateDocument({ ...createDocument(), speciesChanges: [{ id: 1, field, value }] }, base))
+  }
+  for (const field of ["nationalId", "hoennId", "mega"]) {
+    assert.throws(() => validateDocument({ ...createDocument(), version: 10, speciesChanges: [{ id: 1, field, value: 1 }] }, base), /版本/)
+  }
+})
+
+test("pokemon ZIP keeps frames, shared icon palette and per-block project differences", () => {
+  const base = Buffer.alloc(profile.size)
+  setTestPokemon(base)
+  setTestPokemonArtwork(base)
+  base.fill(255, profile.freeStart, profile.freeEnd)
+  const species = readSpecies(base)
+  const data = { name: "art", species, items: [], moves: [], typeChart, world }
+  const legacy = { ...createDocument(), version: 9 }
+  const session = new ProjectSession({ ...data, document: validateDocument(legacy, base) })
+  const original = session.pokemonArtwork(1)
+  const colors = species[0]!.iconPalette
+  const zip = exportPokemonArchive(original, original, colors)
+  const files = unzipSync(zip)
+  assert.equal(decode(files["front.png"]!).height, 128)
+  assert.equal(decode(files["back.png"]!).height, 64)
+  assert.equal(decode(files["icon.png"]!).height, 64)
+  assert.deepEqual(decode(files["icon.png"]!).palette![1]!.slice(0, 3), [255, 255, 255])
+  assert.deepEqual(importPokemonArchive(zip, original), original)
+  assert.deepEqual(Array.from(artworkFrames(original, colors, true)[0]!.frames[0]!.slice(0, 4)), [0, 0, 255, 255])
+  session.replacePokemonArtwork(1, importPokemonArchive(zip, original))
+  assert.equal(session.undoStack.length, 0)
+  const replacement = { ...original, frontSprite: "22".repeat(4096), partyIcon: "22".repeat(1024), shinyPalette: original.normalPalette }
+  assert.throws(() => session.replacePokemonArtwork(1, { ...replacement, shinyPalette: "ffff".repeat(16) }))
+  assert.equal(session.changes.size, 0)
+  session.edit({ id: 1, field: "pokemonArtwork", value: replacement })
+  assert.equal(session.changes.size, 3)
+  assert.deepEqual(Array.from(session.pokemonIcon(1)!.slice(0, 4)), [0, 255, 0, 255])
+  session.undo()
+  assert.equal(session.dirty, false)
+  session.redo()
+  const document = validateDocument(JSON.parse(JSON.stringify(session.serialize())), base)
+  assert.equal(document.version, 11)
+  assert.throws(() => validateDocument({ ...document, version: 9 }, base))
+  assert.throws(() => validateDocument({ ...document, speciesChanges: [{ id: 1, field: "frontSprite", value: original.backSprite }] }, base))
+  const reopened = new ProjectSession({ ...data, document })
+  assert.deepEqual(reopened.pokemonArtwork(1), replacement)
+  const output = buildRom(document, base)
+  const updated = readSpecies(output)
+  assert.deepEqual(selectArtwork(updated[0]!.details), replacement)
+  assert.deepEqual(updated[1], species[1])
+  assert.deepEqual(updated[0]!.iconPalette, colors)
+  assert.equal(new DataView(output.buffer).getUint32(profile.backSprites + 8, true), base.readUInt32LE(profile.backSprites + 8))
+  assert.equal(base[profile.freeStart], 255)
+  reopened.replacePokemonArtwork(1, original)
+  assert.equal(reopened.changes.size, 0)
+  reopened.undo()
+  assert.equal(reopened.dirty, false)
+  base[profile.freeStart] = 0
+  assert.throws(() => buildRom(document, base), /预留空间/)
+})
+
+test("pokemon ZIP expands single frames and rejects missing, oversized or incompatible resources", () => {
+  const base = Buffer.alloc(profile.size)
+  setTestPokemon(base)
+  setTestPokemonArtwork(base)
+  const { details, iconPalette } = readSpecies(base)[0]!
+  const artwork = selectArtwork(details)
+  const files = unzipSync(exportPokemonArchive(artwork, details, iconPalette))
+  const icon = encode({ width: 32, height: 32, depth: 8, channels: 1, data: new Uint8Array(1024).fill(1), palette: [[0, 0, 0], [255, 255, 255]] })
+  const expanded = importPokemonArchive(zipSync({ ...files, "front.png": files["back.png"]!, "icon.png": icon,
+    "normal.pal": strToU8("JASC-PAL\n0100\n2\n0 0 0\n255 0 0\n") }), artwork)
+  assert.equal(expanded.partyIcon, "11".repeat(1024))
+  assert.equal(expanded.frontSprite, artwork.backSprite.repeat(2))
+  assert.equal(expanded.normalPalette, "00001f00".padEnd(64, "0"))
+  assert.throws(() => importPokemonArchive(zipSync({ ...files, "shiny.pal": strToU8("bad") }), artwork), /JASC/)
+  assert.throws(() => importPokemonArchive(zipSync({ ...files, "icon.png": files["front.png"]! }), artwork), /32×32/)
+  assert.throws(() => importPokemonArchive(zipSync({ ...files, "back.png": new Uint8Array(65537) }), artwork), /64 KiB/)
+  delete files["normal.pal"]
+  assert.throws(() => importPokemonArchive(zipSync(files), artwork), /normal.pal/)
+})
+
+test("placeholder learnsets fill atomically and invalid species changes cannot export", () => {
+  const base = Buffer.alloc(profile.size)
+  setTestPokemon(base)
+  base.set([0, 0, 1, 0, 255, 255, 0, 0], 0x900)
+  const species = readSpecies(base)
+  const document = createDocument()
+  const session = new ProjectSession({ name: "pokemon", species, items: [], moves: [], typeChart, world, document })
+  const entry = { id: 1, field: "levelMoves" as const, value: [33, 1, 56, 7] }
+  const entries = [entry, { ...entry, id: 2 }]
+  assert.deepEqual(session.speciesValue(1, "levelMoves"), [])
+  assert.throws(() => session.fillLevelMoves([...entries, { ...entry, id: 3, value: [999, 1] }]))
+  assert.equal(session.dirty, false)
+  session.fillLevelMoves(entries)
+  assert.equal(session.serialize().speciesChanges.length, 2)
+  session.undo()
+  assert.equal(session.dirty, false)
+  session.redo()
+  assert.throws(() => buildRom(session.serialize(), base), /预留空间/)
+  for (const [field, value] of [["speciesName", "妙蛙"], ["speciesName", "12345678901"], ["category", "12345678901234"],
+    ["type2", 9], ["itemCommon", 758], ["height", -1], ["ability1", 268], ["ability2", 1.5], ["type1", "1"],
+    ["levelMoves", [1]], ["levelMoves", [1, 101]], ["teachMoves", [2, 2]], ["teachMoves", [779]],
+    ["evolutions", []], ["evolutions", Array(30).fill(9999)], ["unknown", 1]]) {
+    assert.throws(() => validateDocument({ ...document, speciesChanges: [{ id: 1, field, value }] }, base))
+  }
+  assert.throws(() => validateDocument({ ...document, speciesChanges: [entry, entry] }, base), /重复/)
+  assert.throws(() => validateDocument({ ...document, version: 8 }, base))
+  base.writeUInt32LE(0x08000001, 0x3ec740)
+  assert.throws(() => readSpecies(base), /指针/)
+  base.writeUInt32LE(0x09fffffc, 0x3ec740)
+  assert.throws(() => readSpecies(base), /终止符/)
 })
 
 test("invalid changes and incompatible projects are rejected before export", () => {
@@ -458,7 +732,7 @@ test("invalid changes and incompatible projects are rejected before export", () 
   assert.throws(() => buildRom({ ...input, itemChanges: [price, price] }, base))
   assert.throws(() => buildRom({ ...input, version: 1 }, base))
   assert.throws(() => buildRom({ ...input, baseSha256: "other" }, base))
-  assert.throws(() => buildRom({ ...input, version: 8 }, base))
+  assert.throws(() => buildRom({ ...input, version: 12 }, base))
   assert.throws(() => buildRom(input, base.subarray(1)))
   assert.equal(base[profile.speciesStart], 0)
 })
@@ -475,7 +749,7 @@ test("save, cancel, failed open, external change, save as and export are isolate
   const run = createProjectFiles({
     showSaveDialog: async () => ({ canceled: false, filePath: queue.shift() }),
     showOpenDialog: async () => ({ canceled: cancelOpen, filePaths: [filename] }),
-  }, async () => ({ base, species: [], items: [], moves: [], world }))
+  }, async () => ({ base, species: [], items: [], moves: [], world, typeChart }))
   const input = createDocument([change, { id: 1233, field: "speed", value: 1 }])
   assert.equal((await run("create")).code, "OK")
   assert.equal((await run("open")).code, "CANCELED")

@@ -1,5 +1,5 @@
 <template>
-  <span class="app-icon" :style="iconStyle" :data-icon="name" aria-hidden="true"></span>
+  <span class="app-icon" :style="iconStyle" :data-icon="name" :title="title" aria-hidden="true"></span>
 </template>
 
 <script setup lang="ts">
@@ -22,7 +22,7 @@ const icons = Object.fromEntries(
   }),
 )
 
-const props = withDefaults(defineProps<{ name?: string }>(), { name: "project" })
+const props = withDefaults(defineProps<{ name?: string; title?: string }>(), { name: "project", title: undefined })
 
 const iconUrl = computed(() => icons[props.name] || icons.project || "")
 

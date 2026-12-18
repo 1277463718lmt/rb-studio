@@ -51,7 +51,6 @@
       "output/node/electron/preload.cjs",
       "output/node/shared/**/*.js",
       "resources/rom/base.gba",
-      "resources/data/pokemon.json",
       "electron/icon.ico",
       "package.json"
     ],

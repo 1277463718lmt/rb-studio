@@ -7,8 +7,11 @@ import { profile } from "#core/profiles/run-bun.js"
 import { readSpecies, type Species } from "#core/pokemon/stats.js"
 import { readItems, type Item } from "#core/item/items.js"
 import { readMoves, type Move } from "#core/move/moves.js"
+import { readTypeChart, type Multiplier } from "#core/pokemon/type-chart.js"
 import { readWorld, type WorldData } from "#core/world/records.js"
-import { exportArtworkArchive, importArtworkArchive, maxArchiveSize } from "#core/item/artwork-archive.js"
+import { exportArtworkArchive, importArtworkArchive } from "#core/item/artwork-archive.js"
+import { exportPokemonArchive, importPokemonArchive } from "#core/pokemon/artwork-archive.js"
+import { maxArchiveSize } from "#core/rom/artwork-archive.js"
 import type { SessionData } from "#core/project/session.js"
 import type { ArtworkCommand, ProjectCommand, ProjectErrorCode, ProjectResult } from "#shared/ipc/desktop.js"
 import { appPaths } from "../paths.js"
@@ -26,6 +29,7 @@ interface ProjectBase {
   species: Species[]
   items: Item[]
   moves: Move[]
+  typeChart: Multiplier[]
   world: WorldData
 }
 
@@ -43,10 +47,10 @@ function hash(bytes: Uint8Array | string): string {
 }
 
 /**
- * 加载随应用打包的只读底版和物种字典，并先验证底版指纹。
+ * 加载随应用打包的只读底版，并先验证底版指纹。
  * 返回的底版供所有编辑和导出操作读取；调用者不得将编辑结果写回该底版。
  *
- * @throws {ProjectError} 缺少资源、指纹不匹配、物种字典无效或道具表解析失败时抛出。
+ * @throws {ProjectError} 缺少资源、指纹不匹配或数据表解析失败时抛出。
  */
 export async function loadBase(): Promise<ProjectBase> {
   const directory = appPaths.resources
@@ -57,17 +61,11 @@ export async function loadBase(): Promise<ProjectBase> {
   } catch (cause) {
     throw failure("BASE_UNAVAILABLE", `底版缺失或校验失败，请检查 resources/rom/base.gba（${profile.name} 原版）。`, cause)
   }
-  let species: Species[]
   try {
-    const names = JSON.parse(await fs.readFile(path.join(directory, "data", "pokemon.json"), "utf8"))
-    species = readSpecies(base, names)
+    const species = readSpecies(base)
+    return { base, species, items: readItems(base), moves: readMoves(base), typeChart: readTypeChart(base), world: readWorld(base) }
   } catch (cause) {
-    throw failure("BASE_UNAVAILABLE", "物种字典缺失或格式错误，请检查 resources/data/pokemon.json。", cause)
-  }
-  try {
-    return { base, species, items: readItems(base), moves: readMoves(base), world: readWorld(base) }
-  } catch (cause) {
-    throw failure("BASE_UNAVAILABLE", "无法解析底版中的道具、技能、商店或遭遇数据。", cause)
+    throw failure("BASE_UNAVAILABLE", "无法解析底版中的宝可梦、道具、技能、属性克制、商店或遭遇数据。", cause)
   }
 }
 
@@ -132,7 +130,7 @@ export function createProjectFiles(dialog: ProjectDialogs, getBase: typeof loadB
   let active: ActiveProject | null = null
   let resources: ProjectBase | null = null
   const projectFilters = [{ name: "RB Studio 工程", extensions: ["rbproj"] }]
-  const artworkFilters = [{ name: "道具图标压缩包", extensions: ["zip"] }]
+  const artworkFilters = [{ name: "图片压缩包", extensions: ["zip"] }]
 
   async function selectTarget(title: string, defaultPath: string, exportRom = false): Promise<string | null> {
     const filters = exportRom ? [{ name: "GBA ROM", extensions: ["gba"] }] : projectFilters
@@ -143,34 +141,47 @@ export function createProjectFiles(dialog: ProjectDialogs, getBase: typeof loadB
     return result.filePath
   }
 
-  async function importArtwork() {
-    const result = await dialog.showOpenDialog({ title: "替换图标", properties: ["openFile"], filters: artworkFilters })
+  function artworkSpecies(id: unknown): Species {
+    if (typeof id !== "number" || !Number.isInteger(id) || id < 1 || id > profile.speciesCount || !resources?.species[id - 1]) {
+      throw failure("INVALID_REQUEST", "无效的宝可梦编号。")
+    }
+    return resources.species[id - 1]!
+  }
+
+  async function importArtwork(pokemon?: Species) {
+    const title = pokemon ? "替换宝可梦图片" : "替换图标"
+    const result = await dialog.showOpenDialog({ title, properties: ["openFile"], filters: artworkFilters })
     const [filename] = result.filePaths
     if (result.canceled || !filename) return null
     checkExtension(filename, ".zip")
     const info = await fs.lstat(filename)
-    if (!info.isFile() || info.size > maxArchiveSize) throw failure("INVALID_ARTWORK", "请选择不超过 256 KiB 的图标 ZIP。")
+    if (!info.isFile() || info.size > maxArchiveSize) throw failure("INVALID_ARTWORK", "请选择不超过 256 KiB 的图片 ZIP。")
     const bytes = await fs.readFile(filename)
     try {
-      return { name: path.basename(filename), artwork: importArtworkArchive(bytes) }
+      const artwork = pokemon ? importPokemonArchive(bytes, pokemon.details) : importArtworkArchive(bytes)
+      return { name: path.basename(filename), artwork }
     } catch (cause) {
-      const message = cause instanceof Error && /[\u4e00-\u9fff]/.test(cause.message) ? cause.message : "压缩包或图标数据损坏。"
+      const message = cause instanceof Error && /[\u4e00-\u9fff]/.test(cause.message) ? cause.message : "压缩包或图片数据损坏。"
       throw failure("INVALID_ARTWORK", message, cause)
     }
   }
 
-  async function exportArtwork(input: unknown) {
-    if (!input || typeof input !== "object" || Object.keys(input).length !== 2 || !("id" in input) || !("artwork" in input) ||
-      typeof input.id !== "number" || !Number.isInteger(input.id) || input.id < 0 || input.id >= profile.itemCount ||
-      typeof input.artwork !== "string") throw failure("INVALID_REQUEST", "无效的图标导出请求。")
+  async function exportArtwork(input: unknown, kind: "item" | "pokemon") {
+    if (!input || typeof input !== "object" || Object.keys(input).length !== 2 || !("id" in input) || !("artwork" in input)) {
+      throw failure("INVALID_REQUEST", "无效的图片导出请求。")
+    }
+    const pokemon = kind === "pokemon" ? artworkSpecies(input.id) : null
+    if (!pokemon && (typeof input.id !== "number" || !Number.isInteger(input.id) || input.id < 0 || input.id >= profile.itemCount ||
+      typeof input.artwork !== "string")) throw failure("INVALID_REQUEST", "无效的图标导出请求。")
     let bytes: Uint8Array
     try {
-      bytes = exportArtworkArchive(input.artwork)
+      bytes = pokemon ? exportPokemonArchive(input.artwork, pokemon.details, pokemon.iconPalette) : exportArtworkArchive(input.artwork as string)
     } catch (cause) {
-      throw failure("INVALID_ARTWORK", "无法导出当前图标，请检查图标和调色板。", cause)
+      throw failure("INVALID_ARTWORK", "无法导出，请检查图片和调色板。", cause)
     }
-    const defaultPath = `item-${String(input.id).padStart(4, "0")}.zip`
-    const result = await dialog.showSaveDialog({ title: "导出图标", defaultPath, filters: artworkFilters })
+    const defaultPath = `${kind}-${String(input.id).padStart(4, "0")}.zip`
+    const title = pokemon ? "导出宝可梦图片" : "导出图标"
+    const result = await dialog.showSaveDialog({ title, defaultPath, filters: artworkFilters })
     if (result.canceled || !result.filePath) return null
     checkExtension(result.filePath, ".zip")
     await writeNew(result.filePath, bytes)
@@ -179,7 +190,7 @@ export function createProjectFiles(dialog: ProjectDialogs, getBase: typeof loadB
 
   async function run(command: ProjectCommand | ArtworkCommand, input?: unknown): Promise<SessionData | { name: string } | null> {
     resources ??= await getBase()
-    const { base, species, items, moves, world } = resources
+    const { base, species, items, moves, typeChart, world } = resources
     function validate(document: unknown): ProjectDocument {
       try {
         return validateDocument(document, base)
@@ -204,7 +215,7 @@ export function createProjectFiles(dialog: ProjectDialogs, getBase: typeof loadB
       }
       const document = validate(parsed)
       active = { filename, text }
-      return { name: path.basename(filename), species, items, moves, world, document }
+      return { name: path.basename(filename), species, items, moves, typeChart, world, document }
     }
 
     if (command === "create") {
@@ -214,11 +225,13 @@ export function createProjectFiles(dialog: ProjectDialogs, getBase: typeof loadB
       const text = JSON.stringify(document, null, 2) + "\n"
       await writeNew(filename, text)
       active = { filename, text }
-      return { name: path.basename(filename), species, items, moves, world, document }
+      return { name: path.basename(filename), species, items, moves, typeChart, world, document }
     }
     if (!active) throw failure("NO_PROJECT", "请先新建或打开工程。")
     if (command === "import-artwork") return importArtwork()
-    if (command === "export-artwork") return exportArtwork(input)
+    if (command === "export-artwork") return exportArtwork(input, "item")
+    if (command === "import-pokemon-artwork") return importArtwork(artworkSpecies(input))
+    if (command === "export-pokemon-artwork") return exportArtwork(input, "pokemon")
     const document = validate(input)
     if (command === "export") {
       const target = await selectTarget("导出 ROM 到新文件", `${path.parse(active.filename).name}.gba`, true)
@@ -228,6 +241,7 @@ export function createProjectFiles(dialog: ProjectDialogs, getBase: typeof loadB
     }
 
     const text = JSON.stringify(document, null, 2) + "\n"
+    if (Buffer.byteLength(text) > maxProjectSize) throw failure("INVALID_PROJECT", "工程超过 4 MiB，请减少修改后再保存。")
     const filename = command === "save" ? active.filename : await selectTarget("工程另存为", `${path.parse(active.filename).name} - 副本.rbproj`)
     if (!filename) return null
     if (command === "save") await replaceProject(active, text)

@@ -2,12 +2,12 @@
   --el-font-family: var(--font-ui);
   --el-font-size-base: var(--font-body);
   --el-font-size-small: var(--font-caption);
-  --el-color-primary: var(--accent);
+  --el-color-primary: var(--focus-border);
   --el-color-info: var(--text-muted);
   --el-text-color-primary: var(--text-primary);
   --el-text-color-regular: var(--text-secondary);
   --el-text-color-secondary: var(--text-muted);
-  --el-text-color-placeholder: var(--text-muted);
+  --el-text-color-placeholder: var(--text-placeholder);
   --el-bg-color: var(--surface-panel);
   --el-bg-color-page: var(--surface-canvas);
   --el-bg-color-overlay: var(--surface-raised);
@@ -35,6 +35,12 @@
 
 .el-dialog__title {
   font-weight: var(--weight-semibold);
+  color: var(--text-active);
+}
+
+.el-dialog__headerbtn:hover {
+  background: var(--surface-hover);
+  .el-dialog__close { color: var(--text-active); }
 }
 
 .el-dialog__headerbtn:focus-visible {

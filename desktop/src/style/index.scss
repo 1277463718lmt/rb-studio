@@ -1,6 +1,7 @@
 @use "tokens";
 @use "themes";
 @use "element-plus";
+@use "controls";
 
 :root {
   font: var(--weight-normal) var(--font-body) / var(--line-height) var(--font-ui);
@@ -8,12 +9,17 @@
   background: var(--surface-canvas);
   font-variant-numeric: tabular-nums;
   scrollbar-color: var(--scroll-thumb) transparent;
-  accent-color: var(--accent);
+  accent-color: var(--focus-border);
 }
 
 * {
   box-sizing: border-box;
   scrollbar-width: thin;
+}
+
+::selection {
+  background: var(--text-selection);
+  color: var(--text-active);
 }
 
 html,
