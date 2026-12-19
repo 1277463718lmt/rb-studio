@@ -1,0 +1,176 @@
+import { computed, ref, watch, type Ref } from "vue"
+import { isDexField, isSpeciesChange } from "@/core/pokemon/details"
+import { changeModule, type ProjectChange } from "@/core/project/document"
+import type { ProjectSession } from "@/core/project/session"
+import { isWorldModule, sameValue, worldResources } from "@/core/world/records"
+import type { EditorModule, EditorResource } from "@/types"
+import type { WildLocation } from "@/types/wild-location"
+import { isWildChange } from "@/core/wild/encounters"
+import { mapCode, mapName, regionName } from "@/utils/map-name"
+import { moveLabel } from "@/utils/move-name"
+import { pokemonLabel } from "@/utils/pokemon-name"
+import { resourceCode } from "@/utils/resource-code"
+
+interface OpenTab {
+  id: string
+  module: EditorModule
+  selectedId: number
+  preview: boolean
+  location?: WildLocation
+}
+
+function resourceKey(moduleId: string, id: number, project: ProjectSession): string {
+  if (moduleId === "wild") return `wild:${project.maps.byId.get(id & 65535)!.region.id}`
+  if (moduleId === "type-chart") return moduleId
+  if (isWorldModule(moduleId) && moduleId !== "shop") return `${moduleId}:${worldResources[moduleId][id - 1]!.group}`
+  return `${moduleId}:${id}`
+}
+
+function resourceLabel(project: ProjectSession, tab: OpenTab): string {
+  const { module, selectedId } = tab
+  if (module.id === "wild") return `${regionName(project.maps.byId.get(selectedId)!.region)} · 遭遇`
+  if (module.id === "map") {
+    const entry = project.maps.byId.get(selectedId)!
+    return `${mapName(entry)} · ${mapCode(entry)}`
+  }
+  if (module.id === "type-chart") return "属性克制表"
+  if (module.id === "fixed") return worldResources.fixed[selectedId - 1]!.group
+  if (isWorldModule(module.id)) return worldResources[module.id][selectedId - 1]!.name
+  if (module.id === "pokemon") return pokemonLabel(project, selectedId)
+  if (module.id === "item") return project.itemText(selectedId, "name") || `道具 ${resourceCode(selectedId)}`
+  if (module.id === "move") return moveLabel(project, selectedId) || `技能 ${resourceCode(selectedId)}`
+  return module.short
+}
+
+/** 标签只保存资源定位和浏览顺序，工程数据及撤销历史始终属于当前会话。 */
+export function useWorkspaceTabs(session: Ref<ProjectSession | null>, modules: [EditorModule, ...EditorModule[]]) {
+  const opened = ref<OpenTab[]>([])
+  const recent = ref<string[]>([])
+  const activeId = ref("")
+  const activeModuleId = ref(modules[0].id)
+  const activeModule = computed(() => modules.find(module => module.id === activeModuleId.value) ?? modules[0])
+  const active = computed(() => opened.value.find(tab => tab.id === activeId.value))
+  const selectedId = computed(() => active.value?.selectedId ?? -1)
+  const location = computed(() => active.value?.location)
+  const generation = ref(0)
+  const unsaved = computed(() => {
+    const project = session.value
+    const keys = new Set<string>()
+    if (!project) return keys
+    function mark(change: ProjectChange) {
+      if (isSpeciesChange(change) && isDexField(change.field)) keys.add(`dex:${change.id}`)
+      else keys.add(resourceKey(changeModule(change), change.id, project!))
+      if (isWildChange(change)) keys.add(`map:${change.id & 65535}`)
+    }
+    for (const [key, change] of project.changes) {
+      if (!sameValue(project.saved.get(key)?.value, change.value)) mark(change)
+    }
+    for (const [key, change] of project.saved) {
+      if (!project.changes.has(key)) mark(change)
+    }
+    return keys
+  })
+
+  function isDirty(tab: OpenTab): boolean {
+    return unsaved.value.has(tab.id) || (tab.module.id === "pokemon" && unsaved.value.has(`dex:${session.value?.nationalId(tab.selectedId)}`))
+  }
+
+  const tabs = computed<EditorResource[]>(() => {
+    const project = session.value
+    return project ? opened.value.map(tab => ({
+      id: tab.id, label: resourceLabel(project, tab), icon: tab.module.icon, preview: tab.preview, dirty: isDirty(tab),
+    })) : []
+  })
+
+  watch(session, () => {
+    generation.value++
+    opened.value = []
+    recent.value = []
+    activeId.value = ""
+  }, { flush: "sync" })
+
+  function keep(id: string): void {
+    const tab = opened.value.find(entry => entry.id === id)
+    if (tab) tab.preview = false
+  }
+
+  watch(unsaved, () => {
+    const preview = opened.value.find(tab => tab.preview)
+    if (preview && isDirty(preview)) preview.preview = false
+  })
+
+  function activate(id: string): void {
+    const tab = opened.value.find(entry => entry.id === id)
+    if (!tab) return
+    activeId.value = id
+    activeModuleId.value = tab.module.id
+    recent.value = [id, ...recent.value.filter(key => key !== id)]
+  }
+
+  function close(id: string): void {
+    opened.value = opened.value.filter(entry => entry.id !== id)
+    recent.value = recent.value.filter(key => key !== id)
+    if (activeId.value !== id) return
+    activeId.value = ""
+    if (recent.value[0]) activate(recent.value[0])
+  }
+
+  function open(moduleId: string, selected: number, permanent = false): void {
+    const module = modules.find(entry => entry.id === moduleId)
+    if (!module) return
+    activeModuleId.value = moduleId
+    if (!session.value || (!isWorldModule(moduleId) && !["map", "wild", "pokemon", "item", "move", "type-chart"].includes(moduleId))) {
+      activeId.value = ""
+      return
+    }
+    const id = resourceKey(moduleId, selected, session.value)
+    const existing = opened.value.find(entry => entry.id === id)
+    if (existing) {
+      if (existing.selectedId !== selected) existing.location = undefined
+      existing.selectedId = selected
+      if (permanent || isDirty(existing)) existing.preview = false
+    } else {
+      const tab = { id, module, selectedId: selected, preview: !permanent }
+      if (isDirty(tab)) tab.preview = false
+      const index = opened.value.findIndex(entry => entry.preview)
+      if (tab.preview && index >= 0) {
+        const replaced = opened.value[index]!
+        recent.value = recent.value.filter(key => key !== replaced.id)
+        opened.value[index] = tab
+      } else opened.value.push(tab)
+    }
+    activate(id)
+  }
+
+  function select(id: number, permanent = false): void {
+    open(activeModuleId.value, id, permanent)
+  }
+
+  function locate(target: WildLocation): void {
+    if (!session.value?.maps.byId.has(target.id & 65535)) return
+    keep(activeId.value)
+    open(target.module, target.id & 65535, true)
+    if (active.value) active.value.location = { ...target }
+  }
+
+  function switchModule(moduleId: string, change?: ProjectChange): void {
+    if (change && isWildChange(change)) {
+      if (activeModuleId.value === "map" && selectedId.value === (change.id & 65535)) return
+      locate({ module: "wild", id: change.id, field: change.field })
+      return
+    }
+    const previousId = recent.value.find(id => id === moduleId || id.startsWith(`${moduleId}:`))
+    const previous = opened.value.find(tab => tab.id === previousId)
+    const target = change && session.value?.changeTarget(change, previous?.selectedId)
+    const first = moduleId === "wild" ? Array.from(session.value?.maps.byId.keys() ?? []).find(id => session.value!.wildTables(id).length) ?? 0
+      : moduleId === "map" || moduleId === "item" ? 0 : 1
+    open(moduleId, target ?? previous?.selectedId ?? first, Boolean(change))
+  }
+
+  function switchRecent(): void {
+    const next = recent.value.find(id => id !== activeId.value)
+    if (next) activate(next)
+  }
+
+  return { tabs, activeId, activeModule, activeModuleId, selectedId, generation, location, locate, select, switchModule, switchRecent, activate, keep, close }
+}

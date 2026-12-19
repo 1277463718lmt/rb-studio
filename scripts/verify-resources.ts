@@ -1,8 +1,25 @@
 import { loadBase } from "#electron/services/project-files.js"
 import { artworkFields } from "#core/pokemon/artwork.js"
 import { profile } from "#core/profiles/run-bun.js"
+import { mapProfile } from "#core/profiles/run-bun-map.js"
+import { MapIndex } from "#core/map/map-repository.js"
+import { renderMap } from "#core/map/map-renderer.js"
 
-loadBase().then(({ species, items, moves, typeChart, world }) => {
+loadBase().then(({ species, items, moves, typeChart, world, maps, wild }) => {
+  const locations = new Set(wild.map(table => table.id & 65535))
+  if (locations.size !== 123 || new Set(wild.map(table => table.id)).size !== 131 || wild.length !== 227) throw new Error("底版遭遇表数量异常。")
+  console.log(`已解析 ${locations.size} 张地图的 ${wild.length} 张野生遭遇类型表。`)
+  const index = new MapIndex(maps)
+  if (index.byId.size !== mapProfile.expectedMaps || index.byRegion.size !== mapProfile.expectedRegions) {
+    throw new Error("地图或区域索引数量异常。")
+  }
+  console.log(`已读取 ${mapProfile.groupCount} 个地图组，${index.byRegion.size} 个区域，共 ${index.byId.size} 张地图。`)
+  const tilesets = new Set(maps.flatMap(entry => [entry.primary, entry.secondary]))
+  for (const entry of maps) {
+    const { missing } = renderMap(entry)
+    if (missing.length) console.warn(`地图 ${entry.mapGroup}-${entry.mapNum} 缺少静态图块 ${missing.join("、")}。`)
+  }
+  console.log(`已解码 ${tilesets.size} 套图块资源并渲染 ${maps.length} 张地图。`)
   const iconCount = items.filter(item => item.icon !== null).length
   if (species.some(entry => (entry.id <= profile.dexCount && entry.dex !== entry.id) || entry.details.hoennId > profile.hoennCount)) {
     throw new Error("底版物种与图鉴编号映射异常。")

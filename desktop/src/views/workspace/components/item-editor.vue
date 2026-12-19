@@ -9,7 +9,7 @@
           :size="itemIconSize"
           :aria-label="`${name} 图标`"
         />
-        {{ name }} <small>#{{ String(item.id).padStart(3, "0") }}</small>
+        {{ name }} <small>{{ resourceCode(item.id) }}</small>
         <small v-if="!icon">图标不可用</small>
       </h2>
       <ItemArtwork
@@ -87,8 +87,10 @@ import PixelImage from "@/components/pixel-image/index.vue"
 import { berryFields } from "@/core/item/berry"
 import { itemIconSize } from "@/core/item/icon"
 import { itemFields, itemTextFields, originalItemValue, type ItemChange, type ItemField } from "@/core/item/items"
-import { pockets } from "@/core/item/pocket"
+import { ballPocket, itemUseTypes, pockets } from "@/core/item/pocket"
 import type { ProjectSession } from "@/core/project/session"
+import { translatedItemName } from "@/utils/item-name"
+import { resourceCode } from "@/utils/resource-code"
 import ItemArtwork from "./item-artwork.vue"
 import GameTextRow from "./game-text-row.vue"
 
@@ -100,22 +102,32 @@ const groups = computed(() => item.value.berry ? [baseGroup, { title: "树果属
 const name = computed(() => props.session.itemText(props.selectedId, "name"))
 const artwork = computed(() => props.session.itemArtwork(props.selectedId))
 const icon = computed(() => props.session.itemIcon(props.selectedId))
-const choices = computed<Partial<Record<ItemField, Map<number, string>>>>(() => {
+const baseOptions = computed(() => {
   const functions = new Map([[0, "无"]])
-  const types = new Map<number, string>()
+  const balls = new Map<number, string>()
   for (const { original, name } of props.session.items) {
-    const { fieldUseFunc, type } = original
+    const { fieldUseFunc, type, pocket } = original
     if (!functions.has(fieldUseFunc)) functions.set(fieldUseFunc, `${address(fieldUseFunc)} · ${name}`)
-    if (!types.has(type)) types.set(type, `${type} · ${name}`)
+    if (pocket === ballPocket && !balls.has(type)) balls.set(type, `${type} · ${translatedItemName(name)}`)
   }
+  return { functions, balls: new Map([...balls].sort(([left], [right]) => left - right)) }
+})
+const choices = computed<Partial<Record<ItemField, Map<number, string>>>>(() => {
+  const types = new Map(typeOptions(value("pocket")))
+  const current = value("type")
+  if (!types.has(current)) types.set(current, `${current} · 未定义`)
   return {
-    fieldUseFunc: functions,
-    type: new Map([...types].sort(([left], [right]) => left - right)),
+    fieldUseFunc: baseOptions.value.functions,
+    type: types,
     pocket: new Map(pockets.map(({ id, name }) => [id, `${id} · ${name}`])),
     importance: new Map([[0, "0"], [1, "1"], [2, "2"]]),
     exitsBagOnUse: new Map([[0, "否"], [1, "是"]]),
   }
 })
+
+function typeOptions(pocket: number): Map<number, string> {
+  return pocket === ballPocket ? baseOptions.value.balls : itemUseTypes
+}
 
 function address(pointer: number): string {
   return `0x${pointer.toString(16).toUpperCase().padStart(8, "0")}`
@@ -123,7 +135,7 @@ function address(pointer: number): string {
 
 function formatted(field: ItemField, original: number): string {
   if (field === "fieldUseFunc") return address(original)
-  if (field === "type") return String(original)
+  if (field === "type") return typeOptions(item.value.original.pocket).get(original) ?? `${original} · 未定义`
   return choices.value[field]?.get(original) ?? String(original)
 }
 

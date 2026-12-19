@@ -55,7 +55,10 @@
 .main-menu {
   display: flex;
   align-items: center;
+  color: var(--text-menubar);
   -webkit-app-region: no-drag;
+
+  &.inactive { color: var(--text-menubar-inactive); }
 }
 
 .menu {
@@ -66,11 +69,14 @@
   min-height: var(--control-height);
   padding: 0 var(--space-2);
   border-radius: var(--radius-control);
-  color: var(--text-secondary);
+  color: inherit;
 }
 
-.menu-trigger:hover,
-.menu-trigger.active,
+.menu-trigger:is(:hover, :focus-visible, .active) {
+  background: var(--surface-control-hover);
+  color: var(--text-primary);
+}
+
 .icon-button:hover,
 .activity-item:hover,
 .tree-item:hover {
@@ -88,6 +94,7 @@
   border: 1px solid var(--border-control);
   border-radius: var(--radius-panel);
   background: var(--surface-raised);
+  color: var(--text-primary);
   box-shadow: var(--menu-shadow);
   -webkit-app-region: no-drag;
 }
@@ -292,7 +299,7 @@
   color: var(--text-primary);
 }
 
-.explorer-pocket {
+.explorer > .resource-filters {
   flex: none;
   margin: 0 var(--space-3) var(--space-2);
 }
@@ -328,6 +335,28 @@
 
 .explorer .tree-heading {
   padding: 0 var(--space-3);
+}
+
+.wild-filters {
+  display: flex;
+  gap: var(--space-1);
+  margin: 0 var(--space-3) var(--space-2);
+  select { flex: 1; min-width: 0; }
+}
+
+.map-tree {
+  .wild-modified { color: var(--accent); font-size: var(--font-caption); }
+  .explorer-resource .app-icon { color: var(--text-secondary); font-size: var(--icon-default); }
+  .map-group {
+    gap: var(--space-1);
+    padding-left: var(--space-2);
+    font-weight: var(--weight-semibold);
+    .app-icon { font-size: var(--icon-default); color: var(--text-secondary); }
+  }
+  .explorer-resource {
+    padding-left: var(--icon-large);
+    .resource-id { min-width: 6ch; }
+  }
 }
 
 .resource-id {
@@ -376,6 +405,17 @@
 .inspector-empty {
   margin: var(--space-4) var(--space-3);
   color: var(--text-muted);
+}
+
+.map-properties {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: var(--space-2);
+  margin: 0;
+  padding: var(--space-2) var(--space-3) var(--space-4);
+  border-bottom: var(--divider);
+  dt { color: var(--text-muted); }
+  dd { margin: 0; font-family: var(--font-mono); user-select: text; }
 }
 
 .studio-project-info {

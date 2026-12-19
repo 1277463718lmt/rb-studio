@@ -8,6 +8,7 @@ contextBridge.exposeInMainWorld("RBStudioDesktop", {
   platform: process.platform,
   createProject: () => ipcRenderer.invoke("project:create:v1"),
   openProject: () => ipcRenderer.invoke("project:open:v1"),
+  closeProject: unsaved => ipcRenderer.invoke("project:close:v1", unsaved),
   saveProject: document => ipcRenderer.invoke("project:save:v1", document),
   saveProjectAs: document => ipcRenderer.invoke("project:save-as:v1", document),
   exportRom: document => ipcRenderer.invoke("project:export:v1", document),

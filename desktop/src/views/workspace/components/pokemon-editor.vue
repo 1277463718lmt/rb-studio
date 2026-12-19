@@ -6,27 +6,32 @@
     <header v-if="active !== '基础资料'" class="pokemon-header">
       <PixelImage v-if="sprite" :size="spriteSize" :pixels="sprite" :aria-label="species.name" />
       <strong>{{ pokemonLabel(session, selectedId) }}</strong>
-      <small>#{{ selectedId }} · {{ species.name }}</small>
+      <small>{{ resourceCode(selectedId) }} · {{ species.name }}</small>
       <span class="pokemon-summary">
         <span v-for="typeId in types" :key="typeId" class="type-label"><TypeIcon :type-id="typeId" />{{ typeOptions[typeId]?.label }}</span>
-        · 全国图鉴 #{{ nationalId }}<template v-if="mega"> · Mega 形态</template>
+        · 全国图鉴 {{ resourceCode(nationalId) }}<template v-if="mega"> · Mega 形态</template>
       </span>
     </header>
     <div :key="selectedId" class="pokemon-body">
       <div v-if="active === '基础资料'" class="pokemon-profile">
         <section class="pokemon-details">
           <h2>基本信息</h2>
-          <div class="pokemon-field"><span>物种编号</span><code>#{{ String(selectedId).padStart(4, '0') }}</code></div>
+          <div class="pokemon-field"><span>物种编号</span><code>{{ resourceCode(selectedId) }}</code></div>
           <div class="pokemon-field"><span>中文名称</span><strong>{{ translatedPokemonName(species.name, selectedId) }}</strong></div>
           <PokemonField label="原文名称" :original="species.name" :value="name" :busy="busy" @restore="update('speciesName', species.name)">
             <GameTextInput :field="nameField" :value="name" :busy="busy" @update="update('speciesName', $event)" />
           </PokemonField>
-          <PokemonField
-            v-for="row in attributes" :key="row.key" :label="row.label" :value="row.value" :original="row.original"
-            :original-label="typeOptions[row.original]?.label" :busy="busy" @restore="update(row.key, row.original)"
-          >
-            <TypeSelect :value="row.value" :busy="busy" :label="row.label" @choose="update(row.key, $event)" />
-          </PokemonField>
+          <div class="pokemon-field">
+            <span>属性</span>
+            <div class="pokemon-types" role="group" aria-label="属性">
+              <PokemonField
+                v-for="row in attributes" :key="row.key" :label="row.label" :value="row.value" :original="row.original"
+                :original-label="typeOptions[row.original]?.label" :busy="busy" @restore="update(row.key, row.original)"
+              >
+                <TypeSelect :value="row.value" :busy="busy" :label="row.label" @choose="update(row.key, $event)" />
+              </PokemonField>
+            </div>
+          </div>
           <PokemonField
             :label="speciesLabels.mega" :value="mega" :original="species.details.mega" :busy="busy"
             :original-label="species.details.mega ? '开启' : '关闭'" @restore="update('mega', species.details.mega)"
@@ -63,11 +68,11 @@
           <div class="pokemon-dex-fields">
             <PokemonField
               :label="speciesLabels.nationalId" :original="species.dex" :value="nationalId" :busy="busy"
-              :original-label="nationalDex[species.dex]?.label" @restore="update('nationalId', species.dex)"
+              :original-label="`${resourceCode(species.dex)} ${nationalDex[species.dex]?.label ?? ''}`" @restore="update('nationalId', species.dex)"
             >
               <PokemonChoice
                 :title="speciesLabels.nationalId" :options="nationalDex" :value="nationalId" :busy="busy"
-                skip-zero @choose="update('nationalId', $event)"
+                show-code skip-zero @choose="update('nationalId', $event)"
               />
             </PokemonField>
             <PokemonField
@@ -115,6 +120,7 @@
         :busy="busy"
         @update="update('evolutions', $event)"
       />
+      <WildDistribution v-else-if="active === '分布地点'" :session="session" :species="selectedId" @locate="emit('locate', $event)" />
       <PokemonLearnsets
         v-else
         :session="session"
@@ -138,19 +144,22 @@ import { speciesLabels, speciesTextFields, type SpeciesChange, type SpeciesField
 import { profile } from "@/core/profiles/run-bun"
 import type { ProjectEdit, ProjectSession } from "@/core/project/session"
 import { pokemonLabel, translatedPokemonName } from "@/utils/pokemon-name"
+import { resourceCode } from "@/utils/resource-code"
 import { usePokemonOptions } from "../composables/use-pokemon-options"
 import GameTextInput from "./game-text-input.vue"
 import PokemonArtworkPanel from "./pokemon-artwork-panel.vue"
 import PokemonChoice from "./pokemon-choice.vue"
 import PokemonEvolutions from "./pokemon-evolutions.vue"
+import WildDistribution from "./wild-distribution.vue"
+import type { WildLocation } from "@/types/wild-location"
 import PokemonField from "./pokemon-field.vue"
 import PokemonLearnsets from "./pokemon-learnsets.vue"
 import PokemonStats from "./pokemon-stats.vue"
 import TypeSelect from "./type-select.vue"
 
 const props = defineProps<{ session: ProjectSession; selectedId: number; busy: boolean }>()
-const emit = defineEmits<{ edit: [change: ProjectEdit]; fillMoves: [] }>()
-const tabs = ["基础资料", "升级技能", "可学习技能", "进化"] as const
+const emit = defineEmits<{ edit: [change: ProjectEdit]; fillMoves: []; locate: [target: WildLocation] }>()
+const tabs = ["基础资料", "升级技能", "可学习技能", "进化", "分布地点"] as const
 const active = ref<typeof tabs[number]>("基础资料")
 const species = computed(() => props.session.getSpecies(props.selectedId))
 const artwork = computed(() => props.session.pokemonArtwork(props.selectedId))

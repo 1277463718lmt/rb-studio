@@ -1,16 +1,12 @@
-import { dialog, type BrowserWindow, type MessageBoxSyncOptions } from "electron"
+import { dialog, type BrowserWindow } from "electron"
 import { artworkCommands, projectCommands } from "#shared/ipc/desktop.js"
 import { createProjectFiles, type ProjectDialogs, type loadBase } from "../services/project-files.js"
-
-interface WindowDialogs extends ProjectDialogs {
-  showMessageBoxSync(options: MessageBoxSyncOptions): number
-}
 
 /**
  * 为窗口注册白名单工程命令，并限定 IPC 调用方为该窗口的主框架。
  * 工程状态在该窗口的闭包内独立保存，关闭窗口后随之释放。
  */
-export function registerProject(window: BrowserWindow, dialogs: WindowDialogs = {
+export function registerProject(window: BrowserWindow, dialogs: ProjectDialogs = {
   showSaveDialog: options => dialog.showSaveDialog(window, options),
   showOpenDialog: options => dialog.showOpenDialog(window, options),
   showMessageBoxSync: options => dialog.showMessageBoxSync(window, options),

@@ -4,7 +4,7 @@
       <AppIcon class="brand-mark" name="studio" />
     </div>
 
-    <nav class="main-menu" aria-label="主菜单">
+    <nav class="main-menu" :class="{ inactive: !windowFocused }" aria-label="主菜单">
       <div v-for="menu in menus" :key="menu.id" class="menu">
         <button
           class="menu-trigger"
@@ -63,7 +63,10 @@
 </template>
 
 <script setup lang="ts">
+import { onBeforeUnmount, onMounted, ref } from "vue"
+
 import type { EditorMenu, MenuActionItem } from "@/types"
+
 defineOptions({
   name: "StudioTitlebar",
 })
@@ -80,4 +83,20 @@ defineEmits<{
   "toggle-explorer": []
   "toggle-inspector": []
 }>()
+
+const windowFocused = ref(document.hasFocus())
+
+function syncWindowFocus(): void {
+  windowFocused.value = document.hasFocus()
+}
+
+onMounted(() => {
+  window.addEventListener("focus", syncWindowFocus)
+  window.addEventListener("blur", syncWindowFocus)
+})
+
+onBeforeUnmount(() => {
+  window.removeEventListener("focus", syncWindowFocus)
+  window.removeEventListener("blur", syncWindowFocus)
+})
 </script>

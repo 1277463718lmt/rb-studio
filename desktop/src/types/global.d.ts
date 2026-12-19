@@ -11,6 +11,10 @@ declare module "vue" {
     "data-icon"?: string
   }
 
+  interface OptionHTMLAttributes {
+    "data-count"?: number
+  }
+
   interface GlobalComponents {
     AppIcon: typeof import("@/components/app-icon/index.vue")["default"]
     ElDialog: typeof import("element-plus")["ElDialog"]

@@ -66,6 +66,7 @@ import PixelImage from "@/components/pixel-image/index.vue"
 import { artworkFields, artworkFrames, artworkLabels, selectArtwork, type PokemonArtwork } from "@/core/pokemon/artwork"
 import type { Species } from "@/core/pokemon/stats"
 import { exportPokemonArtwork, importPokemonArtwork } from "@/services/desktop"
+import { resourceCode } from "@/utils/resource-code"
 
 const props = defineProps<{ species: Species; artwork: PokemonArtwork; busy: boolean }>()
 const emit = defineEmits<{ update: [value: PokemonArtwork] }>()
@@ -107,7 +108,7 @@ async function run(action: "replace" | "export"): Promise<void> {
     const replacement = result.data.artwork
     const fields = artworkFields.filter(field => replacement[field] !== artwork[field])
     if (!fields.length) notice.value = "图片和色板与当前内容一致"
-    else if (window.confirm(`替换 #${species.id} 的${fields.map(field => artworkLabels[field]).join("、")}？可按 Ctrl+Z 一次撤销。`)) {
+    else if (window.confirm(`替换 ${resourceCode(species.id)} 的${fields.map(field => artworkLabels[field]).join("、")}？可按 Ctrl+Z 一次撤销。`)) {
       emit("update", replacement)
     }
   } catch (cause) {

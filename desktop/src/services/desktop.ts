@@ -44,6 +44,7 @@ export async function runProjectCommand(command: ProjectCommand, session: Projec
   if (command === "open") return desktop.openProject()
   if (!session) return { code: "NO_PROJECT", message: "请先新建或打开工程。" }
   switch (command) {
+    case "close": return desktop.closeProject(session.dirty ? session.serialize() : null)
     case "save": return desktop.saveProject(session.serialize())
     case "save-as": return desktop.saveProjectAs(session.serialize())
     case "export": return desktop.exportRom(session.serialize())

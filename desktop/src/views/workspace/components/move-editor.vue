@@ -4,7 +4,7 @@
       <h2>
         {{ name }}
         <small v-if="translation !== move.name">{{ translation }}</small>
-        <small>#{{ String(selectedId).padStart(4, "0") }}</small>
+        <small>{{ resourceCode(selectedId) }}</small>
       </h2>
       <table class="move-fields">
         <thead>
@@ -24,6 +24,10 @@
               <span v-if="field.key === 'moveType'" class="type-label">
                 <TypeIcon :type-id="move.original.moveType" />{{ field.options?.get(move.original.moveType) ?? move.original.moveType }}
               </span>
+              <span v-else-if="field.key === 'split'" class="move-split-label">
+                <MoveSplitIcon :split="move.original.split" />
+                {{ field.options?.get(move.original.split) ?? move.original.split }}
+              </span>
               <template v-else>{{ field.options?.get(move.original[field.key]) ?? move.original[field.key] }}</template>
             </td>
             <td>
@@ -31,6 +35,14 @@
                 v-if="field.key === 'moveType'" :value="value('moveType')" :label="field.label"
                 :busy="busy" show-code @choose="update('moveType', $event)"
               />
+              <div v-else-if="field.key === 'split'" class="move-split-select">
+                <MoveSplitIcon :split="value('split')" />
+                <select :value="value('split')" :aria-label="field.label" :disabled="busy" @change="commit('split', $event)">
+                  <option v-for="[code, label] in field.options" :key="code" :value="code">
+                    <MoveSplitIcon :split="code" />{{ label }}
+                  </option>
+                </select>
+              </div>
               <select
                 v-else-if="field.options"
                 :value="value(field.key)"
@@ -75,10 +87,12 @@
 <script setup lang="ts">
 import { computed } from "vue"
 import effectNames from "@/assets/translations/zh-CN/move-effects.json"
+import MoveSplitIcon from "@/components/move-split-icon/index.vue"
 import TypeIcon from "@/components/type-icon/index.vue"
 import { moveFields, moveNameField, type MoveChange, type MoveField } from "@/core/move/moves"
 import type { ProjectSession } from "@/core/project/session"
 import { translatedMoveName } from "@/utils/move-name"
+import { resourceCode } from "@/utils/resource-code"
 import GameTextRow from "./game-text-row.vue"
 import TypeSelect from "./type-select.vue"
 

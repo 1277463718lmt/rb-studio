@@ -33,21 +33,31 @@
       :selected-id="selectedId"
       :changes="moduleChanges"
       :visible="showExplorer"
+      @locate="locate"
       @select="select"
+      @keep="select($event, true)"
       @close="showExplorer = false"
     />
 
     <WorkspaceView
+      :key="generation"
+      :location="location"
+      :tabs="tabs"
+      :active-id="activeId"
       :module="activeModule"
       :session="session"
       :selected-id="selectedId"
       :busy="busy"
       :actions="actions"
+      @locate="locate"
       @command="execute"
       @edit="edit"
       @fill-moves="fillMoves"
       @randomize="randomize"
       @select="select"
+      @activate="activate"
+      @keep="keep"
+      @close="closeTab"
     />
 
     <StudioInspector
@@ -56,6 +66,7 @@
       :session="session"
       :selected-id="selectedId"
       :changes="moduleChanges"
+      @locate="locate"
       @select="locateResource"
       @edit="edit"
       @close="showInspector = false"
@@ -71,6 +82,7 @@
 import { computed, nextTick, onBeforeUnmount, onMounted, ref } from "vue"
 import { useTheme } from "@/composables/use-theme"
 import { changeModule } from "@/core/project/document"
+import { isWildChange } from "@/core/wild/encounters"
 import { isWorldModule } from "@/core/world/records"
 import { getElectronVersion } from "@/services/desktop"
 import type { EditorMenu, EditorModule, MenuActionItem } from "@/types"
@@ -82,6 +94,7 @@ import StudioInspector from "./components/studio-inspector.vue"
 import StudioStatusbar from "./components/studio-statusbar.vue"
 import StudioAboutDialog from "./components/studio-about-dialog.vue"
 import { useProject } from "./composables/use-project"
+import { useWorkspaceTabs } from "./composables/use-workspace-tabs"
 import "./style/index.scss"
 
 defineOptions({
@@ -103,21 +116,25 @@ const modules: [EditorModule, ...EditorModule[]] = [
 ]
 
 const { theme, toggleTheme } = useTheme()
-const { session, busy, notice, selectedId, changes, actions, history, select, edit, fillMoves, randomize, execute } = useProject(selectModule)
+const { session, busy, notice, changes, actions, history, edit, fillMoves, randomize, execute } = useProject(
+  (moduleId, change) => switchModule(moduleId, change),
+)
+const { tabs, activeId, activeModule, activeModuleId, selectedId, generation, location, locate, select, switchModule, switchRecent, activate, keep, close } = useWorkspaceTabs(session, modules)
 
 const menus = computed<EditorMenu[]>(() => [
   {
     id: "file",
-    label: "文件",
+    label: "文件(F)",
     items: [
       ...actions.value,
       { id: "file-separator", separator: true },
+      { id: "close-tab", label: "关闭当前标签", shortcut: "Ctrl+W", reason: activeId.value ? "" : "没有打开的标签" },
       { id: "quit", label: "退出", shortcut: "Alt F4", reason: busy.value ? "正在处理工程" : "" },
     ],
   },
   {
     id: "edit",
-    label: "编辑",
+    label: "编辑(E)",
     items: [
       ...history.value,
       { id: "history-separator", separator: true },
@@ -126,7 +143,7 @@ const menus = computed<EditorMenu[]>(() => [
   },
   {
     id: "view",
-    label: "视图",
+    label: "视图(V)",
     items: [
       { id: "toggle-explorer", label: "资源管理器" },
       { id: "toggle-inspector", label: "属性检查器" },
@@ -138,31 +155,26 @@ const menus = computed<EditorMenu[]>(() => [
   },
   {
     id: "help",
-    label: "帮助",
+    label: "帮助(H)",
     items: [
       { id: "about", label: "关于 RB Studio" },
     ],
   },
 ])
 
-const activeModuleId = ref(modules[0].id)
 const explorer = ref<InstanceType<typeof StudioExplorer> | null>(null)
 const showExplorer = ref(true)
 const showInspector = ref(true)
 const openMenu = ref("")
 const aboutVisible = ref(false)
 
-const activeModule = computed(() => {
-  return modules.find(module => module.id === activeModuleId.value) ?? modules[0]
-})
-
 const moduleChanges = computed(() => changes.value.filter(change =>
-  activeModuleId.value === changeModule(change),
+  activeModuleId.value === changeModule(change) || (activeModuleId.value === "map" && isWildChange(change) && (change.id & 65535) === selectedId.value),
 ))
 
 const searchUnavailable = computed(() => {
   if (!session.value) return "请先新建或打开工程"
-  return isWorldModule(activeModuleId.value) || ["pokemon", "item", "move", "type-chart"].includes(activeModuleId.value) ? "" : "当前模块暂无可搜索的资源"
+  return isWorldModule(activeModuleId.value) || ["map", "wild", "pokemon", "item", "move", "type-chart"].includes(activeModuleId.value) ? "" : "当前模块暂无可搜索的资源"
 })
 
 const electronVersion = getElectronVersion()
@@ -174,9 +186,13 @@ function toggleMenu(menuId: string): void {
 
 function selectModule(moduleId: string): void {
   if (activeModuleId.value === moduleId) showExplorer.value = true
-  if (activeModuleId.value !== moduleId) selectedId.value = moduleId === "item" ? 0 : 1
-  activeModuleId.value = moduleId
+  switchModule(moduleId)
   openMenu.value = ""
+}
+
+function closeTab(id: string): void {
+  if (id === activeId.value && document.activeElement instanceof HTMLElement) document.activeElement.blur()
+  close(id)
 }
 
 async function locateResource(id: number): Promise<void> {
@@ -204,6 +220,10 @@ function handleMenuAction(item: MenuActionItem): void {
   }
   if (item.id === "quit") {
     window.close()
+    return
+  }
+  if (item.id === "close-tab") {
+    closeTab(activeId.value)
     return
   }
   if (item.id === "find") {
@@ -239,9 +259,18 @@ function handleShellPointerDown(event: PointerEvent): void {
 }
 
 function handleKeyDown(event: KeyboardEvent): void {
-  if (aboutVisible.value) return
+  if (aboutVisible.value || event.isComposing || event.defaultPrevented) return
   if (event.key === "Escape") openMenu.value = ""
   if ((event.ctrlKey || event.metaKey) && !event.altKey) {
+    if (!event.shiftKey && (event.key.toLowerCase() === "w" || event.key === "Tab")) {
+      event.preventDefault()
+      if (event.repeat || Array.from(document.querySelectorAll('[role="dialog"][aria-modal="true"]')).some(dialog => dialog.checkVisibility())) return
+      if (document.activeElement instanceof HTMLElement) document.activeElement.blur()
+      openMenu.value = ""
+      if (event.key === "Tab") switchRecent()
+      else if (activeId.value) close(activeId.value)
+      return
+    }
     const shortcut = `Ctrl+${event.shiftKey ? "Shift+" : ""}${event.key.toUpperCase()}`
     const action = [...actions.value, ...history.value].find(item => item.shortcut === shortcut)
     if (action) {

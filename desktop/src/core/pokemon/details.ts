@@ -8,7 +8,7 @@ import { learnsetOffset, readLearnset, validateLearnset, writeLearnset } from ".
 
 export const speciesLabels = {
   speciesName: "名称", type1: "第一属性", type2: "第二属性", ability1: "第一特性", ability2: "第二特性", abilityHidden: "隐藏特性",
-  itemCommon: "常见道具 · 50%", itemRare: "稀有道具 · 5%", category: "图鉴分类", height: "身高", weight: "体重",
+  itemCommon: "常见道具", itemRare: "稀有道具", category: "图鉴分类", height: "身高", weight: "体重",
   nationalId: "全国图鉴编号", hoennId: "丰缘图鉴编号", mega: "Mega 形态",
   levelMoves: "升级技能", teachMoves: "可学习技能", evolutions: "进化条件",
   ...artworkLabels,

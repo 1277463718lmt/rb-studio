@@ -8,6 +8,9 @@ import { strToU8, unzipSync, zipSync } from "fflate"
 import { ProjectSession } from "#core/project/session.js"
 import { createDocument, buildRom, validateDocument, type PokemonStatChange } from "#core/project/document.js"
 import { profile } from "#core/profiles/run-bun.js"
+import { mapProfile } from "#core/profiles/run-bun-map.js"
+import { mapId, MapIndex, readMaps } from "#core/map/map-repository.js"
+import { mapCell, renderMap } from "#core/map/map-renderer.js"
 import { readTypeChart, typeCells } from "#core/pokemon/type-chart.js"
 import { encodeMoveName, moveFields, readMoves, type Move } from "#core/move/moves.js"
 import { encodeItemText, itemFields, itemOffset, readItems, type Item, type ItemValues } from "#core/item/items.js"
@@ -17,6 +20,8 @@ import { createProjectFiles } from "#electron/services/project-files.js"
 import { setTestDescriptions, setTestItemIcon } from "./item-fixture.js"
 import { readWorld } from "#core/world/records.js"
 import { setTestWorld } from "./world-fixture.js"
+import { createMapFixture, setTestWild } from "./map-fixture.js"
+import { readWild, replaceWild, wildIds, wildPointers, type WildChange } from "#core/wild/encounters.js"
 import { readSpecies } from "#core/pokemon/stats.js"
 import type { SpeciesChange } from "#core/pokemon/details.js"
 import { artworkFrames, selectArtwork } from "#core/pokemon/artwork.js"
@@ -36,11 +41,151 @@ function previousDocument({ format, baseSha256, changes, itemChanges }: ReturnTy
   return { format, version, baseSha256, changes, itemChanges }
 }
 
+function speciesDocument(version: number) {
+  const { format, baseSha256, changes, itemChanges, moveChanges, worldChanges, typeChanges, speciesChanges } = createDocument()
+  return { format, version, baseSha256, changes, itemChanges, moveChanges, worldChanges, typeChanges, speciesChanges }
+}
+
+test("wild changes add and delete map headers, undo together and survive export", () => {
+  const base = new Uint8Array(profile.size).fill(255)
+  setTestWild(base)
+  const view = new DataView(base.buffer)
+  const wild = readWild(view)
+  const maps = readMaps(createMapFixture())
+  const data = { name: "wild", species: [], items: [], moves: [], typeChart, world, maps, wild }
+  const session = new ProjectSession({ ...data, document: validateDocument(speciesDocument(11), base) })
+  const remove: WildChange = { ...wild[0]!, value: [] }
+  const create: WildChange = { id: 0, field: "water", value: [30, ...Array(5).fill([1, 100, 1233]).flat()] }
+  session.edit({ id: 0, field: "wildBatch", value: [remove, create] })
+  assert.equal(session.wildTables(remove.id).length, 0)
+  assert.deepEqual(session.wildTables(0), [create])
+  session.undo()
+  assert.equal(session.dirty, false)
+  session.redo()
+  const document = validateDocument(JSON.parse(JSON.stringify(session.serialize())), base)
+  const reopened = new ProjectSession({ ...data, document })
+  assert.deepEqual(reopened.wildTables(0), [create])
+  assert.equal(reopened.dirty, false)
+  const output = buildRom(document, base)
+  assert.deepEqual(readWild(new DataView(output.buffer)), [create])
+  assert.deepEqual(readWild(view), wild)
+  session.edit({ ...create, value: [] })
+  assert.deepEqual(readWild(new DataView(buildRom(session.serialize(), base).buffer)), [])
+  session.edit(wild[0]!)
+  assert.equal(session.dirty, false)
+  assert.deepEqual(buildRom(session.serialize(), base), base)
+})
+
+test("wild replacement preserves empty slots and the order of all nine cave states", () => {
+  const base = new Uint8Array(profile.size).fill(255)
+  setTestWild(base)
+  const view = new DataView(base.buffer)
+  const group = mapProfile.groupsStart + 24 * 4
+  const first = view.getUint32(group, true) - 0x08000000
+  const expanded = first - 97 * 4
+  const header = view.getUint32(first, true)
+  view.setUint32(group, 0x08000000 + expanded, true)
+  view.setUint32(expanded + 7 * 4, header, true)
+  view.setUint32(expanded + 106 * 4, header, true)
+  const original = readWild(view)[0]!
+  original.value[3] = 0
+  const result = replaceWild([original], undefined, () => 25)
+  assert.equal(result.count, 11)
+  assert.deepEqual(result.changes[0]!.value.slice(0, 7), [20, 5, 8, 0, 5, 8, 25])
+  assert.equal(original.value[6], 2)
+  const ids = wildIds(mapId(24, 106))
+  const document = createDocument()
+  document.wildChanges = [ids[0]!, ids[8]!].map(id => ({ ...original, id, value: [20, ...Array(12).fill([5, 8, 25]).flat()] }))
+  const tables = readWild(new DataView(buildRom(document, base).buffer))
+  assert.deepEqual(tables.slice(1), document.wildChanges)
+})
+
+test("wild changes reject malformed slots and duplicate mutations before committing", () => {
+  const base = new Uint8Array(profile.size)
+  setTestWild(base)
+  const view = new DataView(base.buffer)
+  const wild = readWild(view)
+  const table = wild[0]!
+  const session = new ProjectSession({ name: "wild", species: [], items: [], moves: [], typeChart, world, maps: readMaps(createMapFixture()), wild, document: createDocument() })
+  for (const invalid of [{ id: 1 }, { id: 65536 }, { field: "other" }, { value: [1] }, { value: [0, ...table.value.slice(1)] },
+    { value: [1, 6, 5, 1, ...table.value.slice(4)] }, { value: [1, 5, 6, 0, ...table.value.slice(4)] }]) {
+    assert.throws(() => validateDocument({ ...createDocument(), wildChanges: [{ ...table, ...invalid }] }, base))
+  }
+  const removal = { ...table, value: [] }
+  assert.throws(() => session.editWild([removal, removal]))
+  assert.equal(session.dirty, false)
+  view.setUint32(wildPointers[1]!, 0, true)
+  assert.throws(() => readWild(view))
+})
+
+test("map index keeps floors distinct and preserves empty ROM names", () => {
+  const base = createMapFixture()
+  const original = base.slice()
+  const entries = readMaps(base)
+  const index = new MapIndex(entries)
+  assert.equal(index.byId.size, 43)
+  assert.equal(index.byRegion.size, 3)
+  assert.equal(index.byId.get(0)?.region.name, "Petalburg City")
+  assert.equal(index.byId.get(mapId(1, 0))?.region.name, "")
+  const cave = index.byId.get(mapId(24, 9))!
+  assert.deepEqual(index.byRegion.get(55)?.map(entry => entry.mapNum), [7, 8, 9])
+  assert.equal(cave.region.name, "Granite Cave")
+  assert.deepEqual([cave.width, cave.height, cave.blocksOffset], [30, 20, 0x8000])
+  assert.deepEqual(base, original)
+})
+
+test("map preview combines flipped 4bpp tiles, secondary palettes and transparent overlays", () => {
+  const entries = readMaps(createMapFixture())
+  const entry = entries[0]!
+  assert.equal(entries[1]!.primary, entry.primary)
+  assert.equal(entry.secondary.tiles.length, 32)
+  const cell = mapCell(entry, 1)
+  assert.deepEqual([cell.block, cell.collision, cell.elevation], [512, 2, 7])
+  const image = renderMap(entry)
+  assert.deepEqual([image.width, image.height, image.missing], [480, 320, []])
+  function pixel(column: number, row: number, source = image) {
+    const start = (row * source.width + column) * 4
+    return Array.from(source.pixels.subarray(start, start + 4))
+  }
+  for (const [column, row] of [[0, 0], [15, 0], [0, 15], [15, 15], [16, 0]] as const) {
+    assert.deepEqual(pixel(column, row), [255, 0, 0, 255])
+  }
+  assert.deepEqual(pixel(2, 0), [0, 0, 0, 255])
+  assert.deepEqual(pixel(17, 0), [0, 0, 255, 255])
+  assert.deepEqual(pixel(17, 0, renderMap(entry, "lower")), [0, 255, 0, 255])
+  assert.deepEqual(pixel(16, 0, renderMap(entry, "upper")), [0, 0, 0, 0])
+  entry.secondary.blocks[4] = 0x6201
+  assert.deepEqual(renderMap(entry).missing, [513])
+  entry.cells[0] = 511
+  assert.throws(() => renderMap(entry), /组合图块/)
+})
+
+test("map parser rejects invalid group bounds, pointers, dimensions and names", () => {
+  const base = createMapFixture()
+  const view = new DataView(base.buffer)
+  const address = mapProfile.groupsStart
+  view.setUint32(address, view.getUint32(address + 4, true), true)
+  assert.throws(() => readMaps(base), /地图组/)
+  for (const [offset, pattern] of [[0x1000, /指针/], [0x100, /尺寸/], [0x10c, /指针/], [mapProfile.regionStart + 7 * 8 + 4, /指针/]] as const) {
+    const broken = createMapFixture()
+    broken.fill(0, offset, offset + 4)
+    assert.throws(() => readMaps(broken), pattern)
+  }
+  const missingEnd = createMapFixture()
+  missingEnd.fill(0, 0x9000, 0xa000)
+  assert.throws(() => readMaps(missingEnd), /终止符/)
+  for (const [offset, pattern] of [[0x113, /指针/], [0x321, /标记/], [0x14000, /解压/], [0x30b, /指针/], [0x310, /范围/]] as const) {
+    const broken = createMapFixture()
+    broken[offset] = 0
+    assert.throws(() => readMaps(broken), pattern)
+  }
+})
+
 test("session keeps only net differences and tracks the saved revision", () => {
   const base = new Uint8Array(profile.size).fill(50)
   setTestPokemon(base)
   const species = readSpecies(base)
-  const session = new ProjectSession({ name: "test", document: createDocument(), species, items: [], moves: [], world, typeChart })
+  const session = new ProjectSession({ name: "test", document: createDocument(), species, items: [], moves: [], world, typeChart, maps: [] })
   session.edit(change)
   session.markSaved("test")
   session.edit({ ...change, value: 255 })
@@ -57,7 +202,7 @@ test("session keeps only net differences and tracks the saved revision", () => {
 test("item changes validate, undo, migrate, and export without changing adjacent bytes", () => {
   const base = new Uint8Array(profile.size).fill(45)
   const item: Item = { id: 1, name: "Test Item", description: "Test", icon: null, artwork: "", original: { ...testItemValues, price: 11565, flingPower: 45 } }
-  const session = new ProjectSession({ name: "items", species: [], moves: [], world, typeChart, items: [{ ...item, id: 0 }, item], document: createDocument() })
+  const session = new ProjectSession({ name: "items", species: [], moves: [], world, typeChart, maps: [], items: [{ ...item, id: 0 }, item], document: createDocument() })
   session.edit({ id: 1, field: "price", value: 30000 })
   session.edit({ id: 1, field: "flingPower", value: 80 })
   assert.equal(session.itemValue(1, "price"), 30000)
@@ -137,7 +282,7 @@ test("text edits survive reopen, undo and export without modifying shared descri
   base.set([0xbb, 0xbc, 0xff], profile.itemStart)
   const items = readItems(base)
   assert.equal(items[0]?.description, "A\nB")
-  const session = new ProjectSession({ name: "text", species: [], items, moves: [], world, typeChart, document: createDocument() })
+  const session = new ProjectSession({ name: "text", species: [], items, moves: [], world, typeChart, maps: [], document: createDocument() })
   session.edit({ id: 0, field: "name", value: "Poké Ball" })
   session.edit({ id: 0, field: "description", value: "New!\nPKMN" })
   session.markSaved("text")
@@ -175,7 +320,7 @@ test("item attributes undo individually and preserve nearby bytes", () => {
   setTestDescriptions(base)
   new DataView(base.buffer).setUint32(itemOffset(2, "fieldUseFunc"), testItemValues.fieldUseFunc, true)
   const items = readItems(base)
-  const session = new ProjectSession({ name: "stone", species: [], items, moves: [], world, typeChart, document: createDocument() })
+  const session = new ProjectSession({ name: "stone", species: [], items, moves: [], world, typeChart, maps: [], document: createDocument() })
   for (const { key } of itemFields) session.edit({ id: 1, field: key, value: testItemValues[key] })
   session.undo()
   assert.equal(session.itemValue(1, "flingPower"), 255)
@@ -211,7 +356,7 @@ test("berry yields follow ROM slots across pocket edits, undo, reopen and export
   assert.deepEqual(items[514]?.berry, { minYield: 30, maxYield: 90 })
   assert.deepEqual(items[581]?.berry, { minYield: 1, maxYield: 3 })
   assert.equal(items[582]?.berry, undefined)
-  const data = { name: "berries", species: [], items, moves: [], world, typeChart }
+  const data = { name: "berries", species: [], items, moves: [], world, typeChart, maps: [] }
   const session = new ProjectSession({ ...data, document: createDocument() })
   session.edit({ id: 1, field: "pocket", value: 5 })
   session.edit({ id: 514, field: "pocket", value: 1 })
@@ -272,7 +417,7 @@ test("indexed PNG and PAL edits persist without replacing shared icon data", () 
   assert.deepEqual(image.palette?.[0], [0, 0, 0, 0])
   assert.deepEqual(image.palette?.[1], [0, 255, 0, 255])
   assert.equal(importArtworkArchive(archive), value)
-  const session = new ProjectSession({ name: "art", species: [], items, moves: [], world, typeChart, document: createDocument() })
+  const session = new ProjectSession({ name: "art", species: [], items, moves: [], world, typeChart, maps: [], document: createDocument() })
   session.edit({ id: 1, field: "artwork", value })
   assert.deepEqual([...session.itemIcon(1)!.slice(4, 8)], [0, 255, 0, 255])
   session.undo()
@@ -315,7 +460,7 @@ test("move names and battle fields persist in separate tables and preserve paddi
   const moves = readMoves(base)
   assert.equal(moves.length, 778)
   assert.equal(moves[0]?.name, "Pound")
-  const data = { name: "moves", species: [], items: [], moves, world, typeChart }
+  const data = { name: "moves", species: [], items: [], moves, world, typeChart, maps: [] }
   const session = new ProjectSession({ ...data, document: createDocument() })
   session.edit({ id: 1, field: "moveName", value: "Test" })
   const values: Move["original"] = {
@@ -364,7 +509,7 @@ test("invalid move changes are rejected before export", () => {
 test("shops, fixed encounters, roamers and trades round trip without touching shared data", () => {
   const base = new Uint8Array(profile.size).fill(0xff)
   setTestWorld(base)
-  const data = { name: "world", world: readWorld(base), species: [], items: [], moves: [], typeChart }
+  const data = { name: "world", world: readWorld(base), species: [], items: [], moves: [], typeChart, maps: [] }
   assert.equal(data.world.stocks.length, 26)
   assert.equal(Object.keys(data.world.encounters).length, 59)
   const session = new ProjectSession({ ...data, document: createDocument() })
@@ -435,7 +580,7 @@ test("randomizing encounters is one undoable operation per module", () => {
   setTestWorld(base)
   const data = readWorld(base)
   assert.deepEqual(data.randomPool, [25])
-  const session = new ProjectSession({ name: "random", world: data, species: [], items: [], moves: [], typeChart, document: createDocument() })
+  const session = new ProjectSession({ name: "random", world: data, species: [], items: [], moves: [], typeChart, maps: [], document: createDocument() })
   session.edit({ id: 1, field: "fixedSpecies", value: 123 })
   session.randomize("fixed")
   assert.equal(session.changes.size, 41)
@@ -458,7 +603,7 @@ test("type chart preserves attack order, history, fixed-point values and unrelat
   const grassFire = 12 * 19 + 10
   base.writeUInt16LE(8192, start + fireGrass * 2)
   base.writeUInt16LE(2048, start + grassFire * 2)
-  const data = { name: "chart", species: [], items: [], moves: [], world, typeChart: readTypeChart(base) }
+  const data = { name: "chart", species: [], items: [], moves: [], world, maps: [], typeChart: readTypeChart(base) }
   assert.equal(data.typeChart.length, 361)
   assert.equal(typeCells[fireGrass]?.label, "火 → 草")
   assert.equal(typeCells[grassFire]?.label, "草 → 火")
@@ -516,7 +661,7 @@ test("species data preserves raw names, shared dex entries and independent move 
   const species = readSpecies(base)
   assert.equal(species[0]!.name, "Bulbasaur")
   assert.equal(species[1222]!.name, "Test1223")
-  const data = { name: "pokemon", species, items: [], moves: [], typeChart, world }
+  const data = { name: "pokemon", species, items: [], moves: [], typeChart, world, maps: [] }
   const legacy = { ...previousDocument(createDocument(), 8), moveChanges: [], worldChanges: [], typeChanges: [] }
   const session = new ProjectSession({ ...data, document: validateDocument(legacy, base) })
   const evolutions = Array<number>(30).fill(0)
@@ -553,9 +698,9 @@ test("species data preserves raw names, shared dex entries and independent move 
 test("switching national dex keeps shared edits on their dex and preserves other species flags", () => {
   const base = Buffer.alloc(profile.size)
   setTestPokemon(base)
-  const data = { name: "forms", species: readSpecies(base), items: [], moves: [], typeChart, world }
-  const document = validateDocument({ ...createDocument(), version: 10 }, base)
-  assert.equal(document.version, 11)
+  const data = { name: "forms", species: readSpecies(base), items: [], moves: [], typeChart, world, maps: [] }
+  const document = validateDocument(speciesDocument(10), base)
+  assert.equal(document.version, 12)
   const session = new ProjectSession({ ...data, document })
   const shared = { id: 25, field: "height", value: 12 } as const
   session.edit(shared)
@@ -610,7 +755,7 @@ test("form fields reject incompatible versions and invalid mapping values", () =
     assert.throws(() => validateDocument({ ...createDocument(), speciesChanges: [{ id: 1, field, value }] }, base))
   }
   for (const field of ["nationalId", "hoennId", "mega"]) {
-    assert.throws(() => validateDocument({ ...createDocument(), version: 10, speciesChanges: [{ id: 1, field, value: 1 }] }, base), /版本/)
+    assert.throws(() => validateDocument({ ...speciesDocument(10), speciesChanges: [{ id: 1, field, value: 1 }] }, base), /版本/)
   }
 })
 
@@ -620,8 +765,8 @@ test("pokemon ZIP keeps frames, shared icon palette and per-block project differ
   setTestPokemonArtwork(base)
   base.fill(255, profile.freeStart, profile.freeEnd)
   const species = readSpecies(base)
-  const data = { name: "art", species, items: [], moves: [], typeChart, world }
-  const legacy = { ...createDocument(), version: 9 }
+  const data = { name: "art", species, items: [], moves: [], typeChart, world, maps: [] }
+  const legacy = speciesDocument(9)
   const session = new ProjectSession({ ...data, document: validateDocument(legacy, base) })
   const original = session.pokemonArtwork(1)
   const colors = species[0]!.iconPalette
@@ -645,7 +790,7 @@ test("pokemon ZIP keeps frames, shared icon palette and per-block project differ
   assert.equal(session.dirty, false)
   session.redo()
   const document = validateDocument(JSON.parse(JSON.stringify(session.serialize())), base)
-  assert.equal(document.version, 11)
+  assert.equal(document.version, 12)
   assert.throws(() => validateDocument({ ...document, version: 9 }, base))
   assert.throws(() => validateDocument({ ...document, speciesChanges: [{ id: 1, field: "frontSprite", value: original.backSprite }] }, base))
   const reopened = new ProjectSession({ ...data, document })
@@ -691,7 +836,7 @@ test("placeholder learnsets fill atomically and invalid species changes cannot e
   base.set([0, 0, 1, 0, 255, 255, 0, 0], 0x900)
   const species = readSpecies(base)
   const document = createDocument()
-  const session = new ProjectSession({ name: "pokemon", species, items: [], moves: [], typeChart, world, document })
+  const session = new ProjectSession({ name: "pokemon", species, items: [], moves: [], typeChart, world, maps: [], document })
   const entry = { id: 1, field: "levelMoves" as const, value: [33, 1, 56, 7] }
   const entries = [entry, { ...entry, id: 2 }]
   assert.deepEqual(session.speciesValue(1, "levelMoves"), [])
@@ -732,9 +877,40 @@ test("invalid changes and incompatible projects are rejected before export", () 
   assert.throws(() => buildRom({ ...input, itemChanges: [price, price] }, base))
   assert.throws(() => buildRom({ ...input, version: 1 }, base))
   assert.throws(() => buildRom({ ...input, baseSha256: "other" }, base))
-  assert.throws(() => buildRom({ ...input, version: 12 }, base))
+  assert.throws(() => buildRom({ ...input, version: 13 }, base))
   assert.throws(() => buildRom(input, base.subarray(1)))
   assert.equal(base[profile.speciesStart], 0)
+})
+
+test("closing a project supports cancel, save, discard and protection against external changes", async context => {
+  const directory = await fs.mkdtemp(path.join(os.tmpdir(), "rb-studio-close-"))
+  context.after(() => fs.rm(directory, { recursive: true, force: true }))
+  const filename = path.join(directory, "close.rbproj")
+  const base = new Uint8Array(profile.size).fill(30)
+  const responses = [2, 0, 0, 1]
+  const run = createProjectFiles({
+    showSaveDialog: async () => ({ filePath: filename }),
+    showOpenDialog: async () => ({ filePaths: [filename] }),
+    showMessageBoxSync: options => {
+      assert.deepEqual(options.buttons, ["保存", "不保存", "取消"])
+      assert.equal(options.cancelId, 2)
+      return responses.shift() ?? assert.fail("Unexpected close prompt")
+    },
+  }, async () => ({ base, species: [], items: [], moves: [], world, typeChart, maps: [], wild: [] }))
+  const input = createDocument([change])
+  assert.equal((await run("create")).code, "OK")
+  assert.equal((await run("close", input)).code, "CANCELED")
+  assert.deepEqual(JSON.parse(await fs.readFile(filename, "utf8")), createDocument())
+  assert.equal((await run("close", input)).code, "OK")
+  assert.equal((await run("save", input)).code, "NO_PROJECT")
+  assert.deepEqual(JSON.parse(await fs.readFile(filename, "utf8")), input)
+  assert.equal((await run("open")).code, "OK")
+  await fs.writeFile(filename, "external change")
+  assert.equal((await run("close", createDocument())).code, "PROJECT_CHANGED")
+  assert.equal((await run("close", createDocument())).code, "OK")
+  assert.equal(await fs.readFile(filename, "utf8"), "external change")
+  assert.equal((await run("export", input)).code, "NO_PROJECT")
+  assert.equal(responses.length, 0)
 })
 
 test("save, cancel, failed open, external change, save as and export are isolated", async context => {
@@ -749,7 +925,8 @@ test("save, cancel, failed open, external change, save as and export are isolate
   const run = createProjectFiles({
     showSaveDialog: async () => ({ canceled: false, filePath: queue.shift() }),
     showOpenDialog: async () => ({ canceled: cancelOpen, filePaths: [filename] }),
-  }, async () => ({ base, species: [], items: [], moves: [], world, typeChart }))
+    showMessageBoxSync: () => assert.fail("Unexpected prompt on clean close"),
+  }, async () => ({ base, species: [], items: [], moves: [], world, typeChart, maps: [], wild: [] }))
   const input = createDocument([change, { id: 1233, field: "speed", value: 1 }])
   assert.equal((await run("create")).code, "OK")
   assert.equal((await run("open")).code, "CANCELED")
@@ -767,6 +944,8 @@ test("save, cancel, failed open, external change, save as and export are isolate
   assert.deepEqual(JSON.parse(await fs.readFile(copy, "utf8")), input)
   assert.equal((await run("export", input)).code, "OK")
   assert.equal((await run("export", createDocument())).code, "EXISTS")
+  assert.equal((await run("close", null)).code, "OK")
+  assert.equal((await run("close", null)).code, "NO_PROJECT")
   const bytes = await fs.readFile(target)
   assert.equal(bytes[0x003b7d04], 100)
   assert.equal(bytes[0x003c2a68 - 36 + 3], 1)

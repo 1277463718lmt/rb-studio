@@ -14,6 +14,18 @@
     </div>
 
     <p v-if="!session" class="explorer-empty">未打开工程</p>
+    <MapExplorer
+      v-else-if="module.id === 'map' || module.id === 'wild'"
+      ref="mapExplorer"
+      :session="session"
+      :wild="module.id === 'wild'"
+      :maps="session.maps"
+      :selected-id="selectedId"
+      :visible="visible"
+      @locate="emit('locate', $event)"
+      @select="emit('select', $event)"
+      @keep="emit('keep', $event)"
+    />
     <p v-else-if="!isWorldModule(module.id) && !['pokemon', 'item', 'move', 'type-chart'].includes(module.id)" class="explorer-empty">当前模块待接入</p>
     <template v-else>
       <label class="search-box editor-control">
@@ -29,14 +41,9 @@
         />
         <kbd>Ctrl+K</kbd>
       </label>
-      <select v-if="module.id === 'item'" v-model="pocketFilter" class="explorer-pocket" aria-label="筛选背包分类">
-        <option :value="0">全部道具 ({{ entries.length }})</option>
-        <option v-for="pocket in pockets" :key="pocket.id" :value="pocket.id">
-          {{ pocket.name }} ({{ pocketCounts.get(pocket.id) ?? 0 }})
-        </option>
-      </select>
+      <ResourceFilters v-if="resourceKind" :filters="filters" :kind="resourceKind" :counts="filtered" @change="updateFilters" />
       <div class="tree-heading">
-        <span>{{ query ? '搜索结果' : module.id === 'pokemon' ? '全部物种' : `${module.short}列表` }}</span>
+        <span>{{ query ? '搜索结果' : hasFilters ? '筛选结果' : module.id === 'pokemon' ? '全部物种' : `${module.short}列表` }}</span>
         <small>{{ results.length }}</small>
       </div>
       <div v-if="results.length" ref="list" class="explorer-tree" :aria-label="`${module.short}列表`">
@@ -44,16 +51,17 @@
           v-for="(item, index) in results"
           :key="item.id"
           class="tree-item explorer-resource"
-          :class="{ active: selectedId === item.id }"
-          :aria-current="selectedId === item.id"
+          :class="{ active: selectedIndex === index }"
+          :aria-current="selectedIndex === index"
           :tabindex="index === focusIndex ? 0 : -1"
           :title="item.searchText"
           type="button"
-          @click="$emit('select', item.id)"
+          @click="$emit('select', selectionTarget(item))"
+          @dblclick="$emit('keep', selectionTarget(item))"
           @keydown.down.prevent="focusResource(index + 1)"
           @keydown.up.prevent="focusResource(index - 1)"
         >
-          <span class="resource-id">{{ String(item.id).padStart(4, '0') }}</span>
+          <span class="resource-id">{{ resourceCode(item.id) }}</span>
           <PixelImage
             v-if="item.icon !== undefined"
             class="resource-icon"
@@ -62,7 +70,7 @@
             aria-hidden="true"
           />
           <span class="resource-name">{{ item.label }}</span>
-          <span v-if="'types' in item && item.types.length" class="resource-types">
+          <span v-if="item.types?.length" class="resource-types">
             <TypeIcon v-for="typeId in item.types" :key="typeId" :type-id="typeId" />
           </span>
           <span v-if="changedIds.has(item.id)" class="resource-modified" role="img" aria-label="与原始 ROM 不同" title="与原始 ROM 不同"></span>
@@ -80,15 +88,20 @@ import { pokemonLabel, translatedPokemonName } from "@/utils/pokemon-name"
 import { isDexField, isSpeciesChange } from "@/core/pokemon/details"
 import { pokemonIconSize } from "@/core/pokemon/artwork"
 import { typeCells } from "@/core/pokemon/type-chart"
+import { fixedGroups } from "@/core/profiles/run-bun-world"
 import { isWorldModule, worldResources } from "@/core/world/records"
 import { translatedMoveName } from "@/utils/move-name"
+import { resourceCode } from "@/utils/resource-code"
+import ResourceFilters from "@/components/resource-filters/index.vue"
 import PixelImage from "@/components/pixel-image/index.vue"
 import TypeIcon from "@/components/type-icon/index.vue"
 import { itemIconSize } from "@/core/item/icon"
-import { pockets } from "@/core/item/pocket"
+import { normalizeSearch, resourceTraits, useResourceFilters, type FilterableResource } from "@/composables/use-resource-filters"
 import type { EditorModule } from "@/types"
 import type { ProjectSession } from "@/core/project/session"
 import type { ProjectChange } from "@/core/project/document"
+import type { WildLocation } from "@/types/wild-location"
+import MapExplorer from "./map-explorer.vue"
 
 defineOptions({
   name: "StudioExplorer",
@@ -102,20 +115,31 @@ const props = defineProps<{
   visible: boolean
 }>()
 
-const emit = defineEmits<{ select: [id: number]; close: [] }>()
+const emit = defineEmits<{ select: [id: number]; keep: [id: number]; close: []; locate: [target: WildLocation] }>()
 
 const searchInput = ref<HTMLInputElement | null>(null)
+const mapExplorer = ref<InstanceType<typeof MapExplorer>>()
 const list = ref<HTMLDivElement | null>(null)
-const searchQuery = ref("")
-const pocketFilter = ref(0)
-const normalize = (text: string) => text.toLowerCase().replaceAll("é", "e").replaceAll("’", "'")
-const query = computed(() => normalize(searchQuery.value.trim()))
+const fixedSources = fixedGroups.map(({ name }, index) => ({
+  id: index + 1, label: name, slots: worldResources.fixed.filter(row => row.group === name),
+}))
+
+function explorerId(id: number): number {
+  if (props.module.id !== "fixed" || id < 1) return id
+  return fixedSources.find(source => source.label === worldResources.fixed[id - 1]?.group)?.id ?? -1
+}
+
+const selectedEntryId = computed(() => explorerId(props.selectedId))
+const resourceKind = computed(() => {
+  const { id } = props.module
+  return id === "pokemon" || id === "move" || id === "item" ? id : null
+})
 const changedIds = computed(() => {
   const ids = new Set<number>()
   const dex = new Set<number>()
   for (const change of props.changes) {
     if (isSpeciesChange(change) && isDexField(change.field)) dex.add(change.id)
-    else ids.add(change.id)
+    else ids.add(explorerId(change.id))
   }
   const session = props.session
   if (dex.size && session) {
@@ -125,60 +149,68 @@ const changedIds = computed(() => {
   }
   return ids
 })
-const entries = computed(() => {
+interface ExplorerEntry extends FilterableResource {
+  id: number
+  label: string
+  searchText: string
+  slots?: { id: number; keywords: string }[]
+  icon?: Uint8ClampedArray<ArrayBuffer> | null
+}
+
+const entries = computed<ExplorerEntry[]>(() => {
   const session = props.session
   if (!session) return []
   const module = props.module.id
+  if (module === "map" || module === "wild") return []
   if (module === "type-chart") {
     return typeCells.map(({ id, attack, defense, label }) => ({
-      id, label, searchText: `${attack} 攻击 ${defense}`, icon: undefined, pocket: undefined,
-      keywords: `${String(id).padStart(4, "0")} | ${label} | ${attack} ${defense} | ${attack}${defense}`,
+      id, label, searchText: `${attack} 攻击 ${defense}`,
+      keywords: `${resourceCode(id)} | ${label} | ${attack} ${defense} | ${attack}${defense}`,
     }))
+  }
+  if (module === "fixed") {
+    return fixedSources.map(({ id, label, slots }) => {
+      const candidates = slots.map(slot => {
+        const species = session.getSpecies(session.encounter(slot.id, "fixedSpecies"))
+        const names = [pokemonLabel(session, species.id), species.name, translatedPokemonName(species.name, species.id)]
+        return { id: slot.id, keywords: normalizeSearch(`${slot.label} ${[...new Set(names)].join(" ")}`) }
+      })
+      const searchText = `${label} · ${slots.length} 个槽位`
+      const keywords = [resourceCode(id), label, ...candidates.map(slot => slot.keywords)].join(" ")
+      return { id, label, searchText, keywords, slots: candidates }
+    })
   }
   if (isWorldModule(module)) {
     return worldResources[module].map(({ id, name, fields }) => {
       const species = fields.filter(field => field !== "roamingRate").map(field => session.getSpecies(session.encounter(id, field)))
       const label = species.length ? `${name} · ${species.map(entry => pokemonLabel(session, entry.id)).join(" → ")}` : name
       const searchText = [label, ...species.flatMap(entry => [entry.name, translatedPokemonName(entry.name, entry.id)])].join(" · ")
-      const keywords = normalize(`${String(id).padStart(4, "0")} ${searchText}`)
-      return { id, label, searchText, keywords, icon: undefined, pocket: undefined }
+      const keywords = normalizeSearch(`${resourceCode(id)} ${searchText}`)
+      return { id, label, searchText, keywords }
     })
   }
-  const resources = props.module.id === "item" ? session.items : props.module.id === "move" ? session.moves : session.species
+  const kind = resourceKind.value
+  if (!kind) return []
+  const resources = kind === "item" ? session.items : kind === "move" ? session.moves : session.species
   return resources.map(item => {
     const originalName = item.name
     const translated = "dex" in item ? translatedPokemonName(originalName, item.id) : "icon" in item ? translatedItemName(originalName) : translatedMoveName(originalName, item.id)
     const current = "dex" in item ? session.speciesValue(item.id, "speciesName") : "icon" in item ? session.itemText(item.id, "name") : session.moveName(item.id)
     const label = current === originalName ? translated : current
     const searchText = [...new Set([label, originalName, translated])].join(" · ")
-    const keywords = normalize(`${String(item.id).padStart(4, "0")} ${searchText}`)
+    const keywords = normalizeSearch(`${resourceCode(item.id)} ${searchText}`)
     const icon = "icon" in item ? session.itemIcon(item.id) : "dex" in item ? session.pokemonIcon(item.id) ?? undefined : undefined
-    const pocket = "icon" in item ? session.itemValue(item.id, "pocket") : undefined
-    const types = "dex" in item ? [...new Set([session.speciesValue(item.id, "type1"), session.speciesValue(item.id, "type2")])] :
-      "icon" in item ? [] : [session.moveValue(item.id, "moveType")]
-    return { id: item.id, label, searchText, keywords, icon, pocket, types }
+    return { id: item.id, label, searchText, keywords, icon, ...resourceTraits(session, kind, item.id) }
   })
 })
-const pocketCounts = computed(() => {
-  const counts = new Map<number, number>()
-  for (const { pocket } of entries.value) {
-    if (pocket !== undefined) counts.set(pocket, (counts.get(pocket) ?? 0) + 1)
-  }
-  return counts
-})
-const results = computed(() => entries.value.filter(item =>
-  (!pocketFilter.value || item.pocket === pocketFilter.value) && item.keywords.includes(query.value),
-))
-const selectedIndex = computed(() => results.value.findIndex(item => item.id === props.selectedId))
+const { searchQuery, query, filters, hasFilters, filtered, results, updateFilters, resetFilters } = useResourceFilters(() => entries.value)
+const selectedIndex = computed(() => results.value.findIndex(item => item.id === selectedEntryId.value))
 const focusIndex = computed(() => Math.max(0, selectedIndex.value))
 
-watch([() => props.session, () => props.module.id], () => {
-  searchQuery.value = ""
-  pocketFilter.value = 0
-})
+watch([() => props.session, () => props.module.id], resetFilters)
 watch([() => props.selectedId, () => props.session], revealSelection, { flush: "post" })
-watch([() => props.visible, () => props.module.id, query, pocketFilter], () => {
-  if (list.value && (query.value || pocketFilter.value)) list.value.scrollTop = 0
+watch([() => props.visible, () => props.module.id, query, filters], () => {
+  if (list.value && (query.value || hasFilters.value)) list.value.scrollTop = 0
   else scrollToSelection()
 }, { flush: "post" })
 
@@ -187,15 +219,28 @@ function scrollToSelection() {
 }
 
 async function revealSelection() {
-  if (pocketFilter.value && props.session?.itemValue(props.selectedId, "pocket") !== pocketFilter.value) pocketFilter.value = 0
+  if (props.selectedId < 0) return
+  const entry = entries.value.find(item => item.id === selectedEntryId.value)
+  if (filters.value.pocket && entry?.pocket !== filters.value.pocket) filters.value.pocket = 0
+  if (entry) {
+    if (filters.value.type !== null && !entry.types?.includes(filters.value.type)) filters.value.type = null
+    if (entry.split !== filters.value.split) filters.value.split = null
+  }
   if (selectedIndex.value < 0) searchQuery.value = ""
   await nextTick()
   scrollToSelection()
 }
 
+function selectionTarget(entry: ExplorerEntry): number {
+  if (!entry.slots) return entry.id
+  const match = query.value && entry.slots.find(slot => slot.keywords.includes(query.value))
+  if (match) return match.id
+  return entry.id === selectedEntryId.value ? props.selectedId : entry.slots[0]!.id
+}
+
 function selectFirst(event: KeyboardEvent): void {
   const first = results.value[0]
-  if (!event.isComposing && first) emit("select", first.id)
+  if (!event.isComposing && first) emit("select", selectionTarget(first))
 }
 
 function focusResource(index: number): void {
@@ -205,6 +250,7 @@ function focusResource(index: number): void {
 }
 
 function focusSearch(): void {
+  if (mapExplorer.value) return mapExplorer.value.focusSearch()
   searchInput.value?.select()
 }
 

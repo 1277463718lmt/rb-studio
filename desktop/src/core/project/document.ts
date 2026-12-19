@@ -7,6 +7,7 @@ import { allItemFields, encodeItemText, isItemTextField, numericItemFields, item
 import { isBerryField, readBerry, validateYield, type BerryValues } from "../item/berry.js"
 import { artworkBytes, readItemArtwork, writeItemArtwork } from "../item/icon.js"
 import { FreeSpace } from "../rom/free-space.js"
+import { isWildChange, normalizeWildChanges, writeWild, type WildChange } from "../wild/encounters.js"
 import { isWorldChange, normalizeWorldChanges, worldModules, writeWorldChange, type WorldChange, type WorldModule } from "../world/records.js"
 
 export interface PokemonStatChange {
@@ -15,13 +16,14 @@ export interface PokemonStatChange {
   value: number
 }
 
-export type ProjectChange = PokemonStatChange | SpeciesChange | ItemChange | MoveChange | WorldChange | TypeChange
+export type ProjectChange = PokemonStatChange | SpeciesChange | ItemChange | MoveChange | WorldChange | TypeChange | WildChange
 
 export function isMoveChange(change: ProjectChange): change is MoveChange {
   return change.field === moveNameField.key || moveFields.some(field => field.key === change.field)
 }
 
-export function changeModule(change: ProjectChange): "move" | "item" | "pokemon" | "type-chart" | WorldModule {
+export function changeModule(change: ProjectChange): "move" | "item" | "pokemon" | "type-chart" | "wild" | WorldModule {
+  if (isWildChange(change)) return "wild"
   if (change.field === "multiplier") return "type-chart"
   if (isWorldChange(change)) return worldModules[change.field]
   return isMoveChange(change) ? "move" : isItemChange(change) ? "item" : "pokemon"
@@ -46,13 +48,14 @@ export interface ProjectDocument {
   worldChanges: WorldChange[]
   typeChanges: TypeChange[]
   speciesChanges: SpeciesChange[]
+  wildChanges: WildChange[]
 }
 
-export const formatVersion = 11
+export const formatVersion = 12
 
 /** 创建绑定当前 ROM 指纹的差异工程文档。 */
 export function createDocument(changes: PokemonStatChange[] = [], itemChanges: ItemChange[] = [], moveChanges: MoveChange[] = []): ProjectDocument {
-  return { format: "rb-studio", version: formatVersion, baseSha256: profile.sha256, changes, itemChanges, moveChanges, worldChanges: [], typeChanges: [], speciesChanges: [] }
+  return { format: "rb-studio", version: formatVersion, baseSha256: profile.sha256, changes, itemChanges, moveChanges, worldChanges: [], typeChanges: [], speciesChanges: [], wildChanges: [] }
 }
 
 /** 校验一条种族值修改（有效值为 1–255），返回其在 ROM 文件中的绝对字节偏移。 */
@@ -106,7 +109,7 @@ export function validateDocument(value: unknown, base: Uint8Array): ProjectDocum
   }
   const itemChanges = input.version === 1 ? [] : input.itemChanges
   const moveChanges = input.version < 6 ? [] : input.moveChanges
-  const fieldCount = 4 + [2, 6, 7, 8, 9].filter(version => input.version! >= version).length
+  const fieldCount = 4 + [2, 6, 7, 8, 9, 12].filter(version => input.version! >= version).length
   if (Object.keys(value).length !== fieldCount || !Array.isArray(input.changes) ||
     !Array.isArray(moveChanges) || moveChanges.length > profile.moveCount * (moveFields.length + 1) ||
     input.changes.length > profile.speciesCount * stats.length || !Array.isArray(itemChanges) ||
@@ -164,6 +167,7 @@ export function validateDocument(value: unknown, base: Uint8Array): ProjectDocum
   if (input.version >= 7) document.worldChanges = normalizeWorldChanges(input.worldChanges, view, offsets)
   if (input.version >= 8) document.typeChanges = normalizeTypeChanges(input.typeChanges, view, offsets)
   if (input.version >= 9) document.speciesChanges = normalizeSpeciesChanges(input.speciesChanges, view, offsets, input.version)
+  if (input.version >= 12) document.wildChanges = normalizeWildChanges(input.wildChanges, view)
   return document
 }
 
@@ -172,7 +176,7 @@ export function validateDocument(value: unknown, base: Uint8Array): ProjectDocum
  * 原始底版保持不变，调用者负责将结果写入用户选择的新文件。
  */
 export function buildRom(input: unknown, base: Uint8Array): Uint8Array {
-  const { changes, itemChanges, moveChanges, worldChanges, typeChanges, speciesChanges } = validateDocument(input, base)
+  const { changes, itemChanges, moveChanges, worldChanges, typeChanges, speciesChanges, wildChanges } = validateDocument(input, base)
   const output = new Uint8Array(base)
   const view = new DataView(output.buffer)
   const space = new FreeSpace(output)
@@ -193,5 +197,6 @@ export function buildRom(input: unknown, base: Uint8Array): Uint8Array {
   for (const change of worldChanges) writeWorldChange(view, space, change)
   for (const change of typeChanges) writeTypeChange(view, change)
   for (const change of speciesChanges) writeSpeciesChange(view, space, change)
+  writeWild(view, space, wildChanges)
   return output
 }

@@ -1,7 +1,7 @@
 import fs from "node:fs/promises"
 import path from "node:path"
 import { createHash, randomUUID } from "node:crypto"
-import type { OpenDialogOptions, SaveDialogOptions } from "electron"
+import type { MessageBoxSyncOptions, OpenDialogOptions, SaveDialogOptions } from "electron"
 import { createDocument, validateDocument, buildRom, type ProjectDocument } from "#core/project/document.js"
 import { profile } from "#core/profiles/run-bun.js"
 import { readSpecies, type Species } from "#core/pokemon/stats.js"
@@ -9,6 +9,8 @@ import { readItems, type Item } from "#core/item/items.js"
 import { readMoves, type Move } from "#core/move/moves.js"
 import { readTypeChart, type Multiplier } from "#core/pokemon/type-chart.js"
 import { readWorld, type WorldData } from "#core/world/records.js"
+import { readWild, type WildChange } from "#core/wild/encounters.js"
+import { readMaps, type MapEntry } from "#core/map/map-repository.js"
 import { exportArtworkArchive, importArtworkArchive } from "#core/item/artwork-archive.js"
 import { exportPokemonArchive, importPokemonArchive } from "#core/pokemon/artwork-archive.js"
 import { maxArchiveSize } from "#core/rom/artwork-archive.js"
@@ -31,6 +33,8 @@ interface ProjectBase {
   moves: Move[]
   typeChart: Multiplier[]
   world: WorldData
+  maps: MapEntry[]
+  wild: WildChange[]
 }
 
 interface ActiveProject {
@@ -63,9 +67,9 @@ export async function loadBase(): Promise<ProjectBase> {
   }
   try {
     const species = readSpecies(base)
-    return { base, species, items: readItems(base), moves: readMoves(base), typeChart: readTypeChart(base), world: readWorld(base) }
+    return { base, species, items: readItems(base), moves: readMoves(base), typeChart: readTypeChart(base), world: readWorld(base), maps: readMaps(base), wild: readWild(new DataView(base.buffer, base.byteOffset, base.byteLength)) }
   } catch (cause) {
-    throw failure("BASE_UNAVAILABLE", "无法解析底版中的宝可梦、道具、技能、属性克制、商店或遭遇数据。", cause)
+    throw failure("BASE_UNAVAILABLE", "无法解析底版中的宝可梦、道具、技能、属性克制、商店、地图或遭遇数据。", cause)
   }
 }
 
@@ -101,6 +105,12 @@ async function writeNew(filename: string, data: string | Uint8Array): Promise<vo
   }
 }
 
+function projectText(document: ProjectDocument): string {
+  const text = JSON.stringify(document, null, 2) + "\n"
+  if (Buffer.byteLength(text) > maxProjectSize) throw failure("INVALID_PROJECT", "工程超过 4 MiB，请减少修改后再保存。")
+  return text
+}
+
 async function replaceProject(active: ActiveProject, text: string): Promise<void> {
   const temporary = path.join(path.dirname(active.filename), `.${randomUUID()}.tmp`)
   await writeNew(temporary, text)
@@ -117,6 +127,7 @@ async function replaceProject(active: ActiveProject, text: string): Promise<void
 }
 
 export interface ProjectDialogs {
+  showMessageBoxSync(options: MessageBoxSyncOptions): number
   showSaveDialog(options: SaveDialogOptions): Promise<{ canceled?: boolean; filePath?: string }>
   showOpenDialog(options: OpenDialogOptions): Promise<{ canceled?: boolean; filePaths: string[] }>
 }
@@ -189,8 +200,9 @@ export function createProjectFiles(dialog: ProjectDialogs, getBase: typeof loadB
   }
 
   async function run(command: ProjectCommand | ArtworkCommand, input?: unknown): Promise<SessionData | { name: string } | null> {
-    resources ??= await getBase()
-    const { base, species, items, moves, typeChart, world } = resources
+    if (command === "create" || command === "open") resources ??= await getBase()
+    if (!resources) throw failure("NO_PROJECT", "请先新建或打开工程。")
+    const { base, species, items, moves, typeChart, world, maps, wild } = resources
     function validate(document: unknown): ProjectDocument {
       try {
         return validateDocument(document, base)
@@ -215,19 +227,34 @@ export function createProjectFiles(dialog: ProjectDialogs, getBase: typeof loadB
       }
       const document = validate(parsed)
       active = { filename, text }
-      return { name: path.basename(filename), species, items, moves, typeChart, world, document }
+      return { name: path.basename(filename), species, items, moves, typeChart, world, maps, wild, document }
     }
 
     if (command === "create") {
       const filename = await selectTarget("新建工程", "新工程.rbproj")
       if (!filename) return null
       const document = createDocument()
-      const text = JSON.stringify(document, null, 2) + "\n"
+      const text = projectText(document)
       await writeNew(filename, text)
       active = { filename, text }
-      return { name: path.basename(filename), species, items, moves, typeChart, world, document }
+      return { name: path.basename(filename), species, items, moves, typeChart, world, maps, wild, document }
     }
     if (!active) throw failure("NO_PROJECT", "请先新建或打开工程。")
+    if (command === "close") {
+      const name = path.basename(active.filename)
+      if (input !== null) {
+        const choice = dialog.showMessageBoxSync({
+          type: "question", title: "关闭工程", message: `是否保存对「${name}」的修改？`,
+          detail: "选择不保存将丢失上次保存后的修改。",
+          buttons: ["保存", "不保存", "取消"], defaultId: 0, cancelId: 2,
+        })
+        if (choice === 0) await replaceProject(active, projectText(validate(input)))
+        else if (choice !== 1) return null
+      }
+      active = null
+      resources = null
+      return { name }
+    }
     if (command === "import-artwork") return importArtwork()
     if (command === "export-artwork") return exportArtwork(input, "item")
     if (command === "import-pokemon-artwork") return importArtwork(artworkSpecies(input))
@@ -240,8 +267,7 @@ export function createProjectFiles(dialog: ProjectDialogs, getBase: typeof loadB
       return { name: path.basename(target) }
     }
 
-    const text = JSON.stringify(document, null, 2) + "\n"
-    if (Buffer.byteLength(text) > maxProjectSize) throw failure("INVALID_PROJECT", "工程超过 4 MiB，请减少修改后再保存。")
+    const text = projectText(document)
     const filename = command === "save" ? active.filename : await selectTarget("工程另存为", `${path.parse(active.filename).name} - 副本.rbproj`)
     if (!filename) return null
     if (command === "save") await replaceProject(active, text)

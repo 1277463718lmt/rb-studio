@@ -6,7 +6,10 @@
         <PokemonChoice title="添加技能" :options="moves" :busy="busy || count >= maxLevelMoves" skip-zero @choose="add" />
         <button class="editor-action" type="button" :disabled="busy" @click="emit('fillMoves')">批量补全空白技能表…</button>
       </template>
-      <input v-else v-model="query" aria-label="筛选技能" type="search" placeholder="编号、中文或英文名称" />
+      <template v-else>
+        <input v-model="searchQuery" aria-label="筛选技能" type="search" placeholder="编号、中文或英文名称" />
+        <ResourceFilters :filters="filters" kind="move" :counts="filtered" @change="updateFilters" />
+      </template>
       <button v-if="!sameValue(values, original)" class="editor-action" type="button" :disabled="busy" @click="restore">还原本表</button>
     </div>
     <template v-if="field === 'levelMoves'">
@@ -60,8 +63,8 @@
       <div class="pokemon-checks">
         <label v-for="option in matches" :key="option.id" :title="option.name">
           <input type="checkbox" :checked="values.includes(option.id)" :disabled="busy" @change="toggle(option.id)" />
-          <small>{{ option.id }}</small>
-          <TypeIcon v-if="option.typeId !== undefined" :type-id="option.typeId" />
+          <small>{{ resourceCode(option.id) }}</small>
+          <TypeIcon v-for="type in option.types" :key="type" :type-id="type" />
           {{ option.label }}
         </label>
       </div>
@@ -72,12 +75,15 @@
 
 <script setup lang="ts">
 import { computed, ref } from "vue"
+import ResourceFilters from "@/components/resource-filters/index.vue"
 import TypeIcon from "@/components/type-icon/index.vue"
+import { useResourceFilters } from "@/composables/use-resource-filters"
 import { machineMoves, maxLevelMoves, type LearnsetField } from "@/core/pokemon/learnsets"
 import { speciesLabels, type SpeciesChange } from "@/core/pokemon/details"
 import type { ProjectSession } from "@/core/project/session"
 import { sameValue } from "@/core/world/records"
-import { normalizeSearch, usePokemonOptions } from "../composables/use-pokemon-options"
+import { resourceCode } from "@/utils/resource-code"
+import { usePokemonOptions } from "../composables/use-pokemon-options"
 import PokemonChoice from "./pokemon-choice.vue"
 
 const props = defineProps<{ session: ProjectSession; selectedId: number; field: LearnsetField; busy: boolean }>()
@@ -89,7 +95,6 @@ const count = computed(() => values.value.length / (props.field === "levelMoves"
 const levels = computed(() => Array.from({ length: count.value }, (_, index) => ({
   move: values.value[index * 2]!, level: values.value[index * 2 + 1]!,
 })))
-const query = ref("")
 const active = ref("全部")
 const grouped = new Set(Object.values(machineMoves).flat())
 const groups = computed(() => {
@@ -97,10 +102,9 @@ const groups = computed(() => {
   const options = { 全部: all, ...machineMoves, 其他: all.filter(id => !grouped.has(id)) }
   return Object.entries(options).map(([name, ids]) => ({ name, ids, count: ids.filter(id => values.value.includes(id)).length }))
 })
-const matches = computed(() => {
-  const keyword = normalizeSearch(query.value.trim())
+const { searchQuery, filters, filtered, results: matches, updateFilters } = useResourceFilters(() => {
   const group = groups.value.find(entry => entry.name === active.value)!
-  return group.ids.map(id => moves.value[id]!).filter(entry => entry.keywords.includes(keyword))
+  return group.ids.map(id => moves.value[id]!)
 })
 
 function update(value: number[]): void {

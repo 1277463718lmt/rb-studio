@@ -11,6 +11,8 @@ export interface EditorResource {
   id: string
   label: string
   icon: string
+  preview: boolean
+  dirty: boolean
 }
 
 export interface MenuActionItem {

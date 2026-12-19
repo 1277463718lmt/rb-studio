@@ -8,6 +8,8 @@ import { artworkFields, pokemonIconSize, renderFrame, type PokemonArtwork } from
 import { isDexField, isSpeciesChange, validateSpeciesChange, type SpeciesDetails, type SpeciesField, type SpeciesChange } from "../pokemon/details.js"
 import { validateTypeChange, type Multiplier } from "../pokemon/type-chart.js"
 import { isWorldChange, sameValue, validateWorldChange, worldFields, worldModules, type EncounterField, type WorldData } from "../world/records.js"
+import { MapIndex, type MapEntry } from "../map/map-repository.js"
+import { isWildChange, validateWildBatch, wildIds, wildKey, wildKinds, type WildChange, type WildKind } from "../wild/encounters.js"
 
 export interface SessionData {
   name: string
@@ -16,10 +18,12 @@ export interface SessionData {
   moves: Move[]
   typeChart: Multiplier[]
   world: WorldData
+  maps: MapEntry[]
+  wild?: WildChange[]
   document: ProjectDocument
 }
 
-export type ProjectEdit = ProjectChange | { id: number; field: "pokemonArtwork"; value: PokemonArtwork }
+export type ProjectEdit = ProjectChange | { id: number; field: "pokemonArtwork"; value: PokemonArtwork } | { id: number; field: "wildBatch"; value: WildChange[] }
 
 interface EditOperation {
   before: ProjectChange[]
@@ -27,6 +31,7 @@ interface EditOperation {
 }
 
 function copyChange(change: ProjectChange): ProjectChange {
+  if (isWildChange(change)) return { ...change, value: [...change.value] }
   if (change.field === "stock") return { ...change, value: [...change.value] }
   if (isSpeciesChange(change) && Array.isArray(change.value)) return { ...change, value: [...change.value] }
   return { ...change }
@@ -40,22 +45,26 @@ export class ProjectSession {
   moves: Move[]
   typeChart: Multiplier[]
   world: WorldData
+  readonly maps: MapIndex
+  readonly wild: Map<string, number[]>
   changes: Map<string, ProjectChange>
   undoStack: EditOperation[]
   redoStack: EditOperation[]
   saved = new Map<string, ProjectChange>()
 
-  constructor({ name, species, items, moves, typeChart, world, document }: SessionData) {
+  constructor({ name, species, items, moves, typeChart, world, maps, wild = [], document }: SessionData) {
     this.name = name
     this.species = species
     this.items = items
     this.moves = moves
     this.typeChart = typeChart
     this.world = world
+    this.maps = new MapIndex(maps)
+    this.wild = new Map(wild.map(record => [wildKey(record), record.value]))
     this.changes = new Map()
     this.undoStack = []
     this.redoStack = []
-    for (const change of [...document.changes, ...document.speciesChanges, ...document.itemChanges, ...document.moveChanges, ...document.worldChanges, ...document.typeChanges]) this.apply(change)
+    for (const change of [...document.changes, ...document.speciesChanges, ...document.itemChanges, ...document.moveChanges, ...document.worldChanges, ...document.typeChanges, ...document.wildChanges]) this.apply(change)
     this.markSaved(name)
   }
 
@@ -79,7 +88,8 @@ export class ProjectSession {
     const document = createDocument()
     for (const entry of this.changes.values()) {
       const change = copyChange(entry)
-      if (isSpeciesChange(change)) document.speciesChanges.push(change)
+      if (isWildChange(change)) document.wildChanges.push(change)
+      else if (isSpeciesChange(change)) document.speciesChanges.push(change)
       else if (isItemChange(change)) document.itemChanges.push(change)
       else if (isMoveChange(change)) document.moveChanges.push(change)
       else if (change.field === "multiplier") document.typeChanges.push(change)
@@ -116,6 +126,7 @@ export class ProjectSession {
   }
 
   changeTarget(change: ProjectChange, preferred?: number): number | undefined {
+    if (isWildChange(change)) return change.id & 65535
     if (!isSpeciesChange(change) || !isDexField(change.field)) return change.id
     if (preferred && this.species[preferred - 1] && this.nationalId(preferred) === change.id) return preferred
     return this.species.find(entry => this.nationalId(entry.id) === change.id)?.id
@@ -230,8 +241,30 @@ export class ProjectSession {
     this.record(operation)
   }
 
+  wildValue(id: number, field: WildKind): number[] {
+    const key = `wild:${id}:${field}`
+    const change = this.changes.get(key)
+    return change && isWildChange(change) ? change.value : this.wild.get(key) ?? []
+  }
+
+  wildTables(location: number): WildChange[] {
+    return wildIds(location).flatMap(id => wildKinds.map(field => ({ id, field, value: this.wildValue(id, field) })).filter(table => table.value.length))
+  }
+
+  editWild(batch: WildChange[]): void {
+    const operation: EditOperation = { before: [], after: [] }
+    for (const change of validateWildBatch(batch, this.wild, location => this.maps.byId.has(location))) {
+      const value = this.wildValue(change.id, change.field)
+      if (sameValue(value, change.value)) continue
+      operation.before.push({ ...change, value: [...value] })
+      operation.after.push(copyChange(change))
+    }
+    this.record(operation)
+  }
+
   original(change: ProjectChange): ProjectChange {
     const { id } = change
+    if (isWildChange(change)) return { ...change, value: this.wild.get(wildKey(change)) ?? [] }
     if (isSpeciesChange(change)) return { ...change, value: this.getSpecies(id).details[change.field] }
     if (change.field === "multiplier") return { ...change, value: this.typeChart[id - 1]! }
     if (change.field === "stock") return { ...change, value: this.world.stocks[id - 1]! }
@@ -260,6 +293,8 @@ export class ProjectSession {
 
   /** 验证并记录一次编辑；新编辑会清除已有的重做历史。 */
   edit(change: ProjectEdit): void {
+    if (change.field === "wildBatch") return this.editWild(change.value)
+    if (isWildChange(change)) return this.editWild([change])
     if (change.field === "pokemonArtwork") return this.replacePokemonArtwork(change.id, change.value)
     const key = `${changeModule(change)}:${change.id}:${change.field}`
     const original = this.original(change)

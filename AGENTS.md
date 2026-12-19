@@ -10,7 +10,7 @@ RB Studio 是面向 `Pokemon Run&Bun` GBA ROM 的桌面综合编辑器，目标�
 
 - 已完成 Electron、Vue 3、Vite 桌面壳。
 - 已完成菜单、模块导航、资源管理器、编辑工作区、属性检查器和状态栏。
-- 已接入内置 Run&Bun 1.07 底版、差异工程、种族值编辑和 ROM 导出。任意 ROM 导入、地图渲染和其他业务字段待接入。
+- 已接入内置 Run&Bun 1.07 底版、差异工程、种族值编辑、地图静态预览、野生遭遇编辑和 ROM 导出。任意 ROM 导入和地图布局写入待接入。
 - 不得在文档或界面中把未实现的功能描述为已完成。
 
 ## 规范优先级
@@ -118,7 +118,7 @@ scripts/
 
 `shared/ipc/desktop.ts` 维护跨进程接口、命令和结果类型。`scripts/` 仅用于开发验证，不包含在最终安装包中。`check-structure.cjs` 在编译前由 Node 直接运行。
 
-`desktop/src/core/` 按以下领域组织。`profiles/`、`project/` 和 `pokemon/` 已接入，其余预留。主进程与页面共享的纯领域模块使用 `.ts`，内部使用带 `.js` 扩展名的相对导入以匹配编译产物。
+`desktop/src/core/` 按以下领域组织，具体接入状态见 README。主进程与页面共享的纯领域模块使用 `.ts`，内部使用带 `.js` 扩展名的相对导入以匹配编译产物。
 
 ```text
 desktop/src/core/
