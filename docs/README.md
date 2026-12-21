@@ -21,7 +21,7 @@
 | [开发、验证与发布](development/README.md) | 安装依赖、启动 Electron、运行检查、打包 Windows 应用 |
 | [项目目录与模块边界](development/project-structure.md) | 查找入口、确定代码归属、了解开发脚本 |
 | [工程规范](development/standards.md) | 编写 TypeScript 和 Vue、适配主题、管理状态、接入 ROM 功能 |
-| [文档维护](development/standards.md#文档维护) | 更新说明、维护链接、存放截图和架构图 |
+| [文档维护](development/standards.md#文档维护) | 更新说明、维护链接、[重新生成界面截图](development/README.md#更新文档截图) |
 
 ## 技术参考
 

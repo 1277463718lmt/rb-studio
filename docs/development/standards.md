@@ -118,9 +118,10 @@ Node 脚本和 Electron 主进程通过根目录 `package.json` 的 `imports` �
 | 目录 | 用途 | 文件名示例 |
 | --- | --- | --- |
 | `docs/assets/images/` | 标志、横幅等通用图片 | `logo.svg`、`banner.png` |
-| `docs/assets/screenshots/` | 工作区和各编辑器截图 | `workspace-dark.png`、`pokemon-editor-pokedex.webp` |
+| `docs/assets/screenshots/` | 按模块存放[自动截图](README.md#更新文档截图) | `workspace/overview-dark.png`、`pokemon/pokedex.png` |
 | `docs/assets/diagrams/` | 架构图、流程图 | `architecture.svg`、`project-workflow.svg` |
 
 - 文件名使用小写英文和短横线，路径大小写与文件名一致。更新同一张图时沿用原文件名，由 Git 保留历史版本。
-- 图片相对当前 Markdown 文件引用，并填写替代文本。例如同一张截图在根目录 `README.md` 中写作 `![工作区](./docs/assets/screenshots/workspace-dark.png)`，在 `docs/user-guide.md` 中写作 `![工作区](./assets/screenshots/workspace-dark.png)`。
+- 图片相对当前 Markdown 文件引用，并填写替代文本。例如同一张截图在根目录 `README.md` 中写作 `![工作区](docs/assets/screenshots/workspace/layout.png)`，在 `docs/user-guide.md` 中写作 `![工作区](assets/screenshots/workspace/layout.png)`。
+- 架构、流程和时序图优先使用 GitHub 支持的 Mermaid 代码块，图和正文在同一文件中维护。单独绘制的矢量图放在 `diagrams/`。
 - 同组截图统一窗口尺寸、缩放比例和主题。提交前检查可读性，避免暴露用户名、本地路径或未获授权的内容。

@@ -8,6 +8,32 @@
 
 窗口主题通过 `setWindowTheme(theme)` 发送单向通知 `window:theme:v1`。`electron/ipc/window-theme.ts` 仅接受当前窗口主框架发出的 `dark` 或 `light`，忽略无效请求。主进程从窗口配置取色，更新窗口背景和 Windows 标题栏按钮。浏览器预览只应用页面主题。
 
+## 保存现有工程的时序
+
+```mermaid
+sequenceDiagram
+    participant UI as 渲染进程
+    participant Bridge as Preload
+    participant Main as 主进程
+    participant Disk as 文件系统
+    UI->>Bridge: saveProject(document)
+    Bridge->>Main: project:save:v1
+    Main->>Main: 校验请求来源、活动工程和文档
+    Main->>Disk: 在同目录写入临时文件并回读校验
+    Main->>Disk: 读取原工程，核对磁盘快照
+    alt 原文件未被外部修改
+        Main->>Disk: 用临时文件替换原文件
+        Main-->>Bridge: OK 和文件名
+        Bridge-->>UI: 成功，更新已保存快照
+    else 原文件已被外部修改
+        Main->>Disk: 清理临时文件，不覆盖原文件
+        Main-->>Bridge: PROJECT_CHANGED
+        Bridge-->>UI: 保留内存修改，提示另存为
+    end
+```
+
+图中展示请求校验通过后的保存与冲突分支。新建和另存为采用独占创建，不替换已有文件。
+
 ## 工程命令
 
 工程 IPC 仅接受当前窗口主框架发出的请求。主进程通过原生对话框取得路径。桥接不接收路径或任意字节，主进程按下表校验参数和工程内容。

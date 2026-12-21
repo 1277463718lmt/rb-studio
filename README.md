@@ -1,8 +1,13 @@
-# RB Studio
+# <img src="docs/assets/images/logo.svg" width="36" height="36" alt="" /> RB Studio
 
 RB Studio 是面向 Windows 的 Run&Bun 桌面编辑器。可以在同一工程中编辑宝可梦、对战数据和地图，查看关联的野生遭遇与训练家事件。
 
 [使用指南](docs/user-guide.md) · [文档中心](docs/README.md) · [开发与构建](docs/development/README.md) · [更新日志](CHANGELOG.md)
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/assets/screenshots/workspace/overview-dark.png" />
+  <img src="docs/assets/screenshots/workspace/overview-light.png" width="100%" alt="RB Studio 工作区：左侧展开橙华市地图，中央绘制图块，右侧选择画笔" />
+</picture>
 
 ## 开始使用
 
@@ -14,12 +19,13 @@ RB Studio 是面向 Windows 的 Run&Bun 桌面编辑器。可以在同一工程�
 
 ## 编辑器
 
-| 功能 | 支持的操作 |
-| --- | --- |
-| [宝可梦](docs/guide/pokemon.md) | 修改种族值、成长与繁育资料、技能、进化、图鉴及图片 |
-| [地图与野生遭遇](docs/guide/map-and-wild.md) | 绘制图块、设置通行属性、编辑事件与连接、管理遭遇表 |
-| [训练家、技能与属性克制](docs/guide/battle.md) | 配置队伍、调整技能参数和攻防倍率，从战斗事件定位训练家 |
-| [道具、商店与获取方式](docs/guide/world.md) | 编辑道具及树果、管理商品、配置定点、游走和 NPC 交换 |
+| [宝可梦](docs/guide/pokemon.md) | [地图与野生遭遇](docs/guide/map-and-wild.md) |
+| :--- | :--- |
+| [![喷火龙的基础资料与图片预览](docs/assets/screenshots/pokemon/profile.png)](docs/guide/pokemon.md) | [![102号道路的野生遭遇表](docs/assets/screenshots/wild/overview.png)](docs/guide/map-and-wild.md#野生遭遇) |
+| 修改种族值、成长与繁育资料、技能、进化、图鉴及图片。 | 绘制图块、设置通行属性、编辑事件与连接、管理遭遇表。 |
+| **[训练家、技能与属性克制](docs/guide/battle.md)** | **[道具、商店与获取方式](docs/guide/world.md)** |
+| [![按区域查看训练家和队伍配置](docs/assets/screenshots/trainer/overview.png)](docs/guide/battle.md) | [![道具图标、原值与工程值对照](docs/assets/screenshots/item/overview.png)](docs/guide/world.md) |
+| 配置队伍、调整技能参数和攻防倍率，从战斗事件定位训练家。 | 编辑道具及树果、管理商品、配置定点、游走和 NPC 交换。 |
 
 ## 本地开发
 

@@ -2,6 +2,22 @@
 
 [文档中心](../README.md) · [保存与导出](../user-guide.md#第一次使用) · [桌面接口](ipc.md)
 
+## 从编辑到导出
+
+```mermaid
+flowchart LR
+    Base[只读底版 ROM] -->|解析| Session[当前工程会话]
+    Open[已有 .rbproj] -->|打开并校验| Session
+    Session -->|编辑、撤销或还原| Diff[相对底版的净差异]
+    Diff -->|保存工程| Saved[写入 .rbproj]
+    Saved -->|成功后更新| Snapshot[已保存快照]
+    Diff -->|导出 ROM| Build[在底版副本上应用差异]
+    Base -->|复制| Build
+    Build -->|分配空间并更新指针| File[新建 .gba]
+```
+
+保存和导出读取同一份净差异。**导出不要求先保存，也不更新已保存快照。** 例如把 HP 从 78 改为 88 后直接导出，新的 ROM 使用 88，但工程仍标记为未保存。
+
 ## 文件结构
 
 `.rbproj` 为 UTF-8 JSON，读写上限 4 MiB。顶层包含 `format`（`rb-studio`）、`version`（`15`）、`baseSha256`（原版 SHA-256 小写十六进制）、`changes`、`itemChanges`、`moveChanges`、`worldChanges`、`typeChanges`、`speciesChanges`、`wildChanges`、`trainerChanges` 和 `mapChanges`。九个数组都使用 `{ "id": 1, "field": "price", "value": 300 }` 这样的记录，模块内每个编号的同一字段只能出现一次。还原原值会删除差异。工程不包含整份 ROM、绝对路径和撤销历史。

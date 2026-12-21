@@ -62,6 +62,18 @@ npm run check
 
 冒烟检查使用合成数据和临时目录，覆盖新建、修改、保存、重开、导出、退出保护和撤销。`npm test` 已纳入 `check`。接入 CI 时在有桌面环境的 Windows 执行器上使用同一检查入口，记录失败步骤和脱敏后的诊断信息。
 
+## 更新文档截图
+
+在具备桌面环境的 Windows 上准备好[本地底版](#本地启动)，然后执行：
+
+```powershell
+npm run docs:capture
+```
+
+命令构建应用，在独立的 Electron 会话中创建临时 `Example.rbproj`，按 `scripts/capture-docs.ts` 中的步骤切换主题和编辑器。全窗口按 1440 × 900、100% 缩放截图，弹窗和部分详情页只截取相关区域。结束后清理临时工程，不打开用户工程，不导出 ROM。
+
+脚本会覆盖 `docs/assets/screenshots/` 中预设的同名 PNG，并将应用标志同步到 `docs/assets/images/logo.svg`。提交前预览截图，检查文字、隐私和资源授权。此命令不属于 `npm run check`，常规检查不需要底版。
+
 ## 打包
 
 生成免安装目录：

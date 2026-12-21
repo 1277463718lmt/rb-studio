@@ -19,6 +19,7 @@
     "vite": "vite",
     "electron": "npm run build:node && node output/node/scripts/launch-electron.js .",
     "smoke": "npm run build:node && node output/node/scripts/launch-electron.js output/node/scripts/smoke.js",
+    "docs:capture": "npm run build && node output/node/scripts/launch-electron.js output/node/scripts/capture-docs.js --dist",
     "typecheck": "vue-tsc -p desktop --noEmit && tsc -p tsconfig.node.json --noEmit",
     "build:node": "tsc -p tsconfig.node.json",
     "build": "npm run build:node && vue-tsc -p desktop --noEmit && vite build",

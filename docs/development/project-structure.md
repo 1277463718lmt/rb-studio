@@ -2,6 +2,30 @@
 
 [文档中心](../README.md) · [开发与构建](README.md)
 
+## 模块关系
+
+```mermaid
+flowchart TB
+    subgraph Renderer[Vue 渲染进程]
+        Shell[桌面外壳与工作区] --> Editors[业务编辑器]
+        Shell --> Session[ProjectSession 工程会话]
+        Editors -->|提交编辑意图| Shell
+        Shell --> Service[桌面应用服务]
+    end
+    Service --> Bridge[Preload 具名方法]
+    subgraph Main[Electron 主进程]
+        IPC[IPC 请求校验] --> Files[工程文件服务]
+        Files -->|只读| Base[底版 ROM]
+        Files -->|读写| Document[工程文件]
+        Files -->|新建| Export[导出的 ROM]
+    end
+    Bridge -->|白名单通道| IPC
+    Session -.-> Core[共享 TypeScript 领域模块]
+    Files -.-> Core
+```
+
+虚线表示两端复用同一份领域代码，不表示共享内存。渲染进程管理可撤销的编辑状态；主进程保管底版、文件路径和磁盘快照。跨进程请求见 [IPC 契约](../reference/ipc.md)。
+
 ## 目录结构
 
 下图列出源码目录和主要入口。预留目录用 `.gitkeep` 保留，加入首个实际文件后即可移除占位文件。
@@ -107,6 +131,7 @@ rb-studio/
 ├── shared/
 │   └── ipc/desktop.ts               跨进程命令、返回值和桥接接口
 ├── scripts/                         启动、资源校验和自动化测试
+│   ├── capture-docs.ts              文档截图与标志同步
 │   ├── check-structure.cjs
 │   ├── item-fixture.ts
 │   ├── map-fixture.ts
@@ -137,6 +162,7 @@ rb-studio/
 - `check-structure.cjs` 检查模块类型、文件后缀、组件和图标目录约定。
 - 除 `check-structure.cjs` 外，开发脚本使用 TypeScript 并编译到 `output/node/scripts/`。
 - `launch-electron.ts` 统一启动 Electron，并处理可能影响启动的环境变量。
+- `capture-docs.ts` 用临时工程操作实际桌面界面，更新[文档截图](README.md#更新文档截图)，不随应用打包。
 - `verify-resources.ts` 复用桌面端加载逻辑，校验项目内的只读底版和业务数据表。
 - `world-fixture.ts` 为商店、定点、游走和交换测试构造合成数据。
 - `item-fixture.ts` 为道具解析测试和桌面测试构造共享描述、图标与调色板。
