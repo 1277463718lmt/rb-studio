@@ -355,10 +355,11 @@
   select { flex: 1; min-width: 0; }
 }
 
-.map-tree {
+.map-tree, .trainer-tree {
+  .trainer-hint { color: var(--text-secondary); font-size: var(--font-caption); }
   .wild-modified { color: var(--accent); font-size: var(--font-caption); }
   .explorer-resource .app-icon { color: var(--text-secondary); font-size: var(--icon-default); }
-  .map-group {
+  .map-group, .trainer-group {
     gap: var(--space-1);
     padding-left: var(--space-2);
     font-weight: var(--weight-semibold);

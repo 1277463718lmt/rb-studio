@@ -8,7 +8,8 @@ import { artworkFields, pokemonIconSize, renderFrame, type PokemonArtwork } from
 import { isDexField, isSpeciesChange, validateSpeciesChange, type SpeciesDetails, type SpeciesField, type SpeciesChange } from "../pokemon/details.js"
 import { validateTypeChange, type Multiplier } from "../pokemon/type-chart.js"
 import { isWorldChange, sameValue, validateWorldChange, worldFields, worldModules, type EncounterField, type WorldData } from "../world/records.js"
-import { MapIndex, type MapEntry } from "../map/map-repository.js"
+import { MapIndex, type MapEntry, type MapRegion } from "../map/map-repository.js"
+import { trainerAreaHints } from "../profiles/trainer-groups.js"
 import { applyMapChange, isMapChange, mapOriginal, validateMapChange } from "../map/changes.js"
 import { validateTrainer, type Trainer } from "../world/trainers.js"
 import type { ObjectSprite } from "../event/sprites.js"
@@ -29,6 +30,12 @@ export interface SessionData {
 }
 
 export type ProjectEdit = ProjectChange | { id: number; field: "pokemonArtwork"; value: PokemonArtwork } | { id: number; field: "wildBatch"; value: WildChange[] }
+
+interface TrainerArea {
+  region: MapRegion
+  maps: MapEntry[]
+  hint?: string
+}
 
 interface EditOperation {
   before: ProjectChange[]
@@ -177,6 +184,22 @@ export class ProjectSession {
       })
     }
     return links
+  }
+
+  trainerAreas(id: number, links: readonly { entry: MapEntry }[]): TrainerArea[] {
+    if (!links.length) {
+      const hint = trainerAreaHints.get(id)
+      const region = hint && this.maps.regions.get(hint.regionId)
+      return region ? [{ region, maps: [], hint: hint.area }] : []
+    }
+    const areas = new Map<number, TrainerArea>()
+    for (const { entry } of links) {
+      const region = entry.region
+      const area: TrainerArea = areas.get(region.id) ?? { region, maps: [] }
+      if (!area.maps.includes(entry)) area.maps.push(entry)
+      areas.set(region.id, area)
+    }
+    return [...areas.values()]
   }
 
   pokemonArtwork(id: number): PokemonArtwork {

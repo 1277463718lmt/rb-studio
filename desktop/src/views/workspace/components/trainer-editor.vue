@@ -2,7 +2,7 @@
   <section class="trainer-editor" aria-label="训练家资料">
     <header class="studio-line">
       <strong>{{ trainer.name }}</strong><code>{{ resourceCode(selectedId) }}</code>
-      <span>{{ group ? `${group.stage} / ${group.area}` : '未分组' }}</span>
+      <span>{{ areaLabel }}</span>
       <button v-if="modified" class="editor-action" :disabled="busy" @click="restore">还原训练家</button>
     </header>
     <fieldset class="trainer-fields" :disabled="busy">
@@ -98,11 +98,11 @@
 import { computed, ref, watch } from "vue"
 import PixelImage from "@/components/pixel-image/index.vue"
 import { stats } from "@/core/pokemon/stats"
-import { categories, natures, portraits, trainerGroups } from "@/core/profiles/trainer-groups"
+import { categories, natures, portraits } from "@/core/profiles/trainer-groups"
 import type { ProjectSession } from "@/core/project/session"
 import { finalStat, hiddenPower, newMember, type Member, type Trainer, type TrainerChange } from "@/core/world/trainers"
 import type { WildLocation } from "@/types/wild-location"
-import { mapCode, mapName } from "@/utils/map-name"
+import { mapCode, mapName, regionName } from "@/utils/map-name"
 import { resourceCode } from "@/utils/resource-code"
 import { usePokemonOptions } from "../composables/use-pokemon-options"
 import PokemonChoice from "./pokemon-choice.vue"
@@ -113,9 +113,13 @@ const { species, items, moves, ability } = usePokemonOptions(props)
 const moveOptions = computed(() => [{ ...moves.value[0]!, label: "无" }, ...moves.value.slice(1)])
 const abilityFields = ["ability1", "ability2", "abilityHidden"] as const
 const trainer = computed(() => props.session.trainer(props.selectedId))
-const group = computed(() => trainerGroups.get(props.selectedId))
 const modified = computed(() => props.session.changes.has(`trainer:${props.selectedId}:trainer`))
 const links = computed(() => props.session.trainerLinks.get(props.selectedId) ?? [])
+const areaLabel = computed(() => props.session.trainerAreas(props.selectedId, links.value).map(({ region, hint }) => {
+  const name = regionName(region)
+  if (!hint) return name
+  return `${name === hint ? name : `${name} · ${hint}`}（参考地点）`
+}).join("、") || "未关联区域")
 const slot = ref(0)
 const party = computed(() => trainer.value.party)
 const member = computed(() => party.value[slot.value])

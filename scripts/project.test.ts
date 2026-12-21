@@ -60,6 +60,22 @@ function editorFixture() {
   return { base, data, session: new ProjectSession({ ...data, document }) }
 }
 
+test("trainer areas group current maps once per region and prefer events over location hints", () => {
+  const { session } = editorFixture()
+  const city = session.maps.byId.get(0)!
+  const cave = session.maps.byId.get(mapId(24, 7))!
+  const floor = session.maps.byId.get(mapId(24, 8))!
+  const links = [city, city, cave, floor].map(entry => ({ entry }))
+  const locations = session.trainerAreas(269, links)
+  assert.deepEqual(locations.map(area => [area.region.id, area.maps.length, area.hint]), [[7, 1, undefined], [55, 2, undefined]])
+  assert.equal(session.trainerAreas(269, [])[0]?.hint, "橙华道馆")
+  assert.deepEqual(session.trainerAreas(1, []), [])
+  session.edit({ id: city.id, field: "region", value: 55 })
+  assert.deepEqual(session.trainerAreas(269, links).map(area => area.region.id), [55])
+  session.undo()
+  assert.deepEqual(session.trainerAreas(269, links).map(area => area.region.id), [7, 55])
+})
+
 test("trainer party changes keep per-member bytes and can be undone and reopened", () => {
   const { base, data, session } = editorFixture()
   assert.equal(session.trainerLinks.get(1)?.[0]?.entry.id, 0)

@@ -85,7 +85,8 @@ async function checkProject(window: BrowserWindow) {
     },
   }, async () => ({
     base, species: readSpecies(base), items: readItems(base), moves: readMoves(base), typeChart: readTypeChart(base), world: readWorld(base),
-    maps: readMaps(createEditorFixture()), trainers: [readTrainer(new DataView(base.buffer), 1)], wild: readWild(new DataView(base.buffer)),
+    maps: readMaps(createEditorFixture()), wild: readWild(new DataView(base.buffer)),
+    trainers: [readTrainer(new DataView(base.buffer), 1), { ...readTrainer(new DataView(base.buffer), 1), name: "Bob" }],
   }))
   try {
     await window.webContents.executeJavaScript(`(async () => {
@@ -610,8 +611,27 @@ async function checkProject(window: BrowserWindow) {
       await waitFor(() => tab().includes('24-7') && document.querySelector('.map-sheet canvas')?.clientWidth > 0)
       document.querySelector('.activity-item[title="训练家编辑器"]').click()
       await waitFor(() => document.querySelector('.trainer-party button') && tab().includes('Alice'))
+      const trainerGroups = () => Array.from(document.querySelectorAll('.trainer-group .resource-name'), entry => entry.textContent)
+      await waitFor(() => trainerGroups().join(',') === '橙华市,未关联区域' && selected()?.includes('Alice'))
+      if (document.querySelector('.explorer select') || !document.querySelector('.trainer-editor header').textContent.includes('橙华市')) {
+        throw new Error('Trainer navigation should use map regions without progress filters')
+      }
+      document.querySelector('.trainer-group').click()
+      await waitFor(() => !document.querySelector('.trainer-tree .explorer-resource'))
+      shortcut('k')
+      await waitFor(() => document.activeElement.matches('input[aria-label="搜索训练家"]'))
+      filter('Petalburg City')
+      await waitFor(() => trainerGroups().join() === '橙华市' && selected()?.includes('Alice'))
+      filter('#0002')
+      await waitFor(() => trainerGroups().join() === '未关联区域' && document.querySelector('.trainer-tree .explorer-resource')?.textContent.includes('Bob'))
+      search().dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter' }))
+      await waitFor(() => tab().includes('Bob') && document.querySelector('.trainer-editor header').textContent.includes('未关联区域'))
+      filter('橙华市')
+      await waitFor(() => trainerGroups().join() === '橙华市')
+      document.querySelector('.trainer-tree .explorer-resource').click()
+      await waitFor(() => tab().includes('Alice') && selected()?.includes('Alice'))
       document.querySelector('.trainer-editor .studio-line:nth-of-type(1) button').click()
-      await waitFor(() => status('2 处修改') && document.querySelectorAll('.trainer-party button').length === 2)
+      await waitFor(() => status('2 处修改') && document.querySelectorAll('.trainer-party button').length === 2 && document.querySelector('.trainer-tree .resource-modified'))
       shortcut('z')
       await waitFor(() => status('1 处修改') && document.querySelectorAll('.trainer-party button').length === 1)
       document.querySelector('.trainer-editor .studio-line:last-child button').click()
