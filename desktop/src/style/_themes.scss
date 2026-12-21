@@ -122,6 +122,8 @@
 
 :root {
   --action-foreground: #ffffff;
+  --map-passable: #22c55e;
+  --map-blocked: #ef4444;
   --focus-ring: 1px solid var(--focus-border);
   --divider: 1px solid var(--border-divider);
   --menu-shadow: 0 8px 24px var(--shadow-color);

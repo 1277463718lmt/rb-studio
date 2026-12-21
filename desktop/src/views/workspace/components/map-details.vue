@@ -3,10 +3,24 @@
     <nav aria-label="地图视图">
       <button type="button" :aria-pressed="page === 'map'" @click="page = 'map'">地图画面</button>
       <button type="button" :aria-pressed="page === 'wild'" @click="page = 'wild'">野生遭遇 · {{ session.wildTables(entry.id).length }}</button>
+      <button type="button" :aria-pressed="page === 'events'" @click="page = 'events'">地图事件</button>
+      <button type="button" :aria-pressed="page === 'connections'" @click="page = 'connections'">地图连接</button>
       <button type="button" :aria-pressed="page === 'region'" @click="page = 'region'">区域资料</button>
       <span>{{ entry.width }} × {{ entry.height }}</span>
     </nav>
-    <MapPreview v-show="page === 'map'" :entry="entry" @encounter="openTerrain" />
+    <MapPreview
+      v-show="page === 'map'" :entry="entry" :session="session" :busy="busy"
+      :visible="page === 'map'" @show-inspector="$emit('showInspector')"
+      @encounter="openTerrain" @edit="$emit('edit', $event)"
+    />
+    <MapEvents
+      v-if="page === 'events'" :entry="entry" :session="session" :busy="busy" :location="location"
+      @edit="$emit('edit', $event)" @locate="$emit('locate', $event)"
+    />
+    <MapConnections
+      v-if="page === 'connections'" :entry="entry" :session="session" :busy="busy"
+      @edit="$emit('edit', $event)" @locate="$emit('locate', $event)"
+    />
     <WildEditor
       v-if="page === 'wild'" embedded :session="session" :selected-id="entry.id"
       :busy="busy" :location="target"
@@ -25,6 +39,20 @@
         <div><dt>区域编号</dt><dd>#{{ entry.region.id }}</dd></div>
         <div><dt>区域坐标</dt><dd>{{ entry.region.x }}, {{ entry.region.y }}</dd></div>
       </dl>
+      <fieldset class="trainer-fields map-metadata" :disabled="busy">
+        <label>天气
+          <select :value="entry.weather" @change="update('weather', $event)">
+            <option v-for="weather in weatherOptions" :key="weather.id" :value="weather.id">#{{ weather.id }} · {{ weather.name }}</option>
+          </select>
+        </label>
+        <label>所属区域
+          <select :value="entry.region.id" @change="update('region', $event)">
+            <option v-for="region in regions" :key="region.id" :value="region.id">#{{ region.id }} · {{ regionName(region) }}</option>
+          </select>
+        </label>
+        <label>区域英文名<input :value="entry.region.name" @change="rename" /></label>
+      </fieldset>
+      <p>区域原名由同一区域内的 {{ siblings.length }} 张地图共享。地图编号不随区域修改。</p>
       <h3>区域内地图 <span>{{ siblings.length }}</span></h3>
       <div class="map-columns"><span>编号</span><span>地图名称</span><span>尺寸</span><span>布局</span></div>
       <button
@@ -43,22 +71,38 @@
 </template>
 
 <script setup lang="ts">
-import { ref, watch } from "vue"
+import { computed, ref, watch } from "vue"
+import { weatherNames } from "@/core/map/changes"
 import type { WildLocation } from "@/types/wild-location"
 import type { ProjectEdit, ProjectSession } from "@/core/project/session"
 import type { MapEntry } from "@/core/map/map-repository"
 import { mapCode, mapName, regionName } from "@/utils/map-name"
 import MapPreview from "./map-preview.vue"
+import MapEvents from "./map-events.vue"
+import MapConnections from "./map-connections.vue"
 import WildEditor from "./wild-editor.vue"
 
 const props = defineProps<{ entry: MapEntry; siblings: readonly MapEntry[]; session: ProjectSession; busy: boolean; location?: WildLocation }>()
-defineEmits<{ select: [id: number]; edit: [change: ProjectEdit]; locate: [target: WildLocation] }>()
+const emit = defineEmits<{ select: [id: number]; edit: [change: ProjectEdit]; locate: [target: WildLocation]; showInspector: [] }>()
+const weatherOptions = weatherNames.map((name, id) => ({ name, id })).filter(row => row.name)
+const regions = computed(() => Array.from(props.session.maps.regions.values()).sort((left, right) => left.id - right.id))
+function update(field: "weather" | "region", event: Event) {
+  emit("edit", { id: props.entry.id, field, value: Number((event.target as HTMLSelectElement).value) })
+}
+function rename(event: Event) {
+  const input = event.target as HTMLInputElement
+  const id = props.session.baseMaps.byRegion.get(props.entry.region.id)![0]!.id
+  if (input.value !== props.entry.region.name && window.confirm(`修改区域 #${props.entry.region.id} 的英文名？影响 ${props.siblings.length} 张地图。`)) {
+    emit("edit", { id, field: "regionName", value: input.value })
+  }
+  input.value = props.entry.region.name
+}
 const page = ref("map")
 const target = ref<WildLocation>()
 watch(() => props.location, location => {
   if (!location) return
   target.value = location
-  page.value = location.field ? "wild" : "map"
+  page.value = location.event ? "events" : location.connections ? "connections" : location.field ? "wild" : "map"
 }, { immediate: true })
 
 function openTerrain(field: "land" | "water"): void {

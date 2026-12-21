@@ -12,6 +12,7 @@ contextBridge.exposeInMainWorld("RBStudioDesktop", {
   saveProject: document => ipcRenderer.invoke("project:save:v1", document),
   saveProjectAs: document => ipcRenderer.invoke("project:save-as:v1", document),
   exportRom: document => ipcRenderer.invoke("project:export:v1", document),
+  previewScript: request => ipcRenderer.invoke("project:script:v1", request),
   importItemArtwork: () => ipcRenderer.invoke("project:import-artwork:v1"),
   exportItemArtwork: (id, artwork) => ipcRenderer.invoke("project:export-artwork:v1", { id, artwork }),
   importPokemonArtwork: id => ipcRenderer.invoke("project:import-pokemon-artwork:v1", id),

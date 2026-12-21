@@ -2,6 +2,8 @@ import { mapProfile } from "../profiles/run-bun-map.js"
 import { decodeGameText } from "../text/game-text.js"
 import { createTilesetReader, type Tileset } from "../tileset/tileset.js"
 import { pointer } from "./map-pointer.js"
+import { readEvents, type EventTables } from "../event/events.js"
+import { readConnections, type Connection } from "./connections.js"
 
 export interface MapRegion {
   id: number
@@ -26,6 +28,8 @@ export interface MapEntry {
   headerOffset: number
   layoutOffset: number
   eventsOffset: number
+  events: EventTables
+  connections: Connection[]
   blocksOffset: number
   cells: Uint16Array
   primary: Tileset
@@ -39,10 +43,16 @@ export function mapId(mapGroup: number, mapNum: number): number {
 export class MapIndex {
   readonly byId = new Map<number, MapEntry>()
   readonly byRegion = new Map<number, MapEntry[]>()
+  readonly regions = new Map<number, MapRegion>()
+  readonly layouts = new Map<number, MapEntry[]>()
 
   constructor(entries: readonly MapEntry[]) {
     for (const entry of entries) {
       const regionId = entry.region.id
+      this.regions.set(regionId, entry.region)
+      const shared = this.layouts.get(entry.blocksOffset)
+      if (shared) shared.push(entry)
+      else this.layouts.set(entry.blocksOffset, [entry])
       this.byId.set(entry.id, entry)
       const group = this.byRegion.get(regionId)
       if (group) group.push(entry)
@@ -89,9 +99,10 @@ export function readMaps(base: Uint8Array): MapEntry[] {
       const blocksOffset = pointer(view, layoutOffset + 0x0c, width * height * 2, 2)
       const cells = new Uint16Array(width * height)
       for (let index = 0; index < cells.length; index++) cells[index] = view.getUint16(blocksOffset + index * 2, true)
+      const eventsOffset = pointer(view, headerOffset + 4, 0x14)
       maps.push({
         id: mapId(mapGroup, mapNum), mapGroup, mapNum, region, width, height, headerOffset, layoutOffset,
-        eventsOffset: pointer(view, headerOffset + 4, 0x14),
+        eventsOffset, events: readEvents(view, eventsOffset), connections: readConnections(view, headerOffset),
         blocksOffset, cells,
         primary: readTileset(layoutOffset + 0x10, false),
         secondary: readTileset(layoutOffset + 0x14, true),

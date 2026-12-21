@@ -1,5 +1,11 @@
 export const mapProfile = Object.freeze({
   groupsStart: 0x00552ab4,
+  objectGraphics: 0x5d8658,
+  objectPalettes: 0x5dec70,
+  menuTable: 0x6859d0,
+  menuReferences: [0x100d74, 0x101250],
+  exitText: 0x6efd17,
+  tutorScript: 0x082ff28d,
   behaviorFlags: 0x00553938,
   groupCount: 34,
   regionStart: 0x006a1960,

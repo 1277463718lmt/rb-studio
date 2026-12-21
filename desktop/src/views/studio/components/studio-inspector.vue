@@ -1,6 +1,7 @@
 <template>
   <aside class="inspector">
     <div class="panel-heading">
+      <div id="inspector-tabs"></div>
       <span>属性检查器</span>
       <button
         class="icon-button"
@@ -12,6 +13,7 @@
         <AppIcon name="close" />
       </button>
     </div>
+    <div id="inspector-tools"></div>
     <template v-if="session">
       <div class="studio-project-info">
         <strong>{{ session.name }}</strong>
@@ -58,6 +60,7 @@
         <span>{{ resourceName(change) }} · {{ labels[change.field] }}</span>
         <span v-if="target === undefined">还原</span>
         <span v-else-if="isWildChange(change)">{{ !change.value.length ? '已删除' : session.wild.has(wildKey(change)) ? '已修改' : '已新增' }}</span>
+        <span v-else-if="change.field === 'trainer'">{{ change.value.party.length }} 只</span>
         <span v-else-if="change.field === 'mega'">{{ change.value ? '开启' : '关闭' }}</span>
         <span v-else-if="change.field === 'stock'">{{ change.value.length }} 件</span>
         <span v-else-if="Array.isArray(change.value)">已修改</span>
@@ -87,6 +90,7 @@ import type { ProjectChange } from "@/core/project/document"
 import type { EditorModule } from "@/types"
 import type { WildLocation } from "@/types/wild-location"
 import { mapCode, mapName } from "@/utils/map-name"
+import { isMapChange, mapLabels } from "@/core/map/changes"
 import { isWildChange, wildKey, wildKinds, wildTypes } from "@/core/wild/encounters"
 
 defineOptions({
@@ -104,11 +108,13 @@ const labels: Record<string, string> = {
   ...worldLabels,
   ...Object.fromEntries(wildKinds.map(field => [field, wildTypes[field].label])),
   ...speciesLabels,
+  ...mapLabels,
+  trainer: "训练家",
   multiplier: "倍率",
 }
 
 function changeTitle(change: ProjectChange): string {
-  if (change.field === "artwork" || isArtworkField(change.field) || Array.isArray(change.value)) return labels[change.field]!
+  if (change.field === "trainer" || change.field === "artwork" || isArtworkField(change.field) || Array.isArray(change.value)) return labels[change.field]!
   return `${props.session!.original(change).value} → ${change.value}`
 }
 
@@ -120,6 +126,8 @@ function restore(change: ProjectChange): void {
 
 function resourceName(change: ProjectChange): string {
   const { id } = change
+  if (change.field === "trainer") return `${resourceCode(id)} ${change.value.name}`
+  if (isMapChange(change)) return change.field === "regionName" ? `区域 #${props.session!.baseMaps.byId.get(id)!.region.id}` : mapCode(props.session!.maps.byId.get(id)!)
   if (isWildChange(change)) {
     const entry = props.session!.maps.byId.get(id & 65535)!
     return `${mapCode(entry)} ${mapName(entry)}${id >> 16 ? ` · 状态 ${id >> 16}` : ""}`

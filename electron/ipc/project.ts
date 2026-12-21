@@ -12,7 +12,7 @@ export function registerProject(window: BrowserWindow, dialogs: ProjectDialogs =
   showMessageBoxSync: options => dialog.showMessageBoxSync(window, options),
 }, getBase?: typeof loadBase) {
   const run = createProjectFiles(dialogs, getBase)
-  for (const command of [...projectCommands, ...artworkCommands]) {
+  for (const command of [...projectCommands, ...artworkCommands, "script"] as const) {
     const needsInput = command !== "create" && command !== "open" && command !== "import-artwork"
     window.webContents.ipc.handle(`project:${command}:v1`, (event, ...args: unknown[]) => {
       if (event.senderFrame !== window.webContents.mainFrame || args.length !== Number(needsInput)) {

@@ -135,12 +135,13 @@ Node 脚本和 Electron 主进程通过根目录 `package.json` 的 `imports` �
 
 | 通道 | 桥接方法 | 成功结果 |
 | --- | --- | --- |
-| `project:create:v1` | `createProject()` | 新建空工程，返回文件名、物种、道具、技能、属性克制表、世界数据、地图记录、野生遭遇表和工程文档 |
+| `project:create:v1` | `createProject()` | 新建空工程，返回文件名、物种、道具、技能、属性克制表、世界数据、训练家、对象形象、含事件和连接的地图记录、野生遭遇表和工程文档 |
 | `project:open:v1` | `openProject()` | 校验后返回与新建工程相同结构的 `SessionData` |
 | `project:close:v1` | `closeProject(unsaved)` | 已保存时传 `null`，有未保存修改时传工程文档并提示保存、不保存或取消。成功后释放活动工程和底版缓存，返回文件名。取消或保存失败时保留会话 |
 | `project:save:v1` | `saveProject(document)` | 更新活动工程，返回文件名 |
 | `project:save-as:v1` | `saveProjectAs(document)` | 新建副本并切换活动路径，返回文件名 |
 | `project:export:v1` | `exportRom(document)` | 导出到新文件，返回文件名，保留工程状态 |
+| `project:script:v1` | `previewScript(request)` | 仅限活动工程。校验 `document`、`map`、`kind`、`slot`，在内存构建导出结果，解析事件脚本或 `address` 指定的跳转目标。单页最多 128 条指令，不落盘、不执行脚本 |
 | `project:import-artwork:v1` | `importItemArtwork()` | 选择单个 ZIP，校验并返回文件名和 `artwork`，由当前会话记录一次图标编辑 |
 | `project:export-artwork:v1` | `exportItemArtwork(id, artwork)` | 校验道具编号和当前图标，独占创建 ZIP 并返回文件名，保留工程状态 |
 | `project:import-pokemon-artwork:v1` | `importPokemonArtwork(id)` | 校验物种编号，按底版帧数解析 ZIP，返回文件名和五个图片或色板字段 |
@@ -152,9 +153,9 @@ Node 脚本和 Electron 主进程通过根目录 `package.json` 的 `imports` �
 
 宝可梦使用同一套 ZIP 大小限制、索引校验和重复项检查。根目录包含 `front.png`、`back.png`、`icon.png`、`normal.pal`、`shiny.pal`。帧数及色板分组规则见[使用指南](user-guide.md#替换和导出宝可梦图片)。替换和还原按一次操作记录，任一块不合法则整包不生效。
 
-### 工程格式 v12
+### 工程格式 v13
 
-`.rbproj` 为 UTF-8 JSON，读写上限 4 MiB。顶层包含 `format`（`rb-studio`）、`version`（`12`）、`baseSha256`（原版 SHA-256 小写十六进制）、`changes`、`itemChanges`、`moveChanges`、`worldChanges`、`typeChanges`、`speciesChanges` 和 `wildChanges`。七个数组都使用 `{ "id": 1, "field": "price", "value": 300 }` 这样的记录，模块内每个编号的同一字段只能出现一次。还原原值会删除差异。工程不包含整份 ROM、绝对路径和撤销历史。
+`.rbproj` 为 UTF-8 JSON，读写上限 4 MiB。顶层包含 `format`（`rb-studio`）、`version`（`13`）、`baseSha256`（原版 SHA-256 小写十六进制）、`changes`、`itemChanges`、`moveChanges`、`worldChanges`、`typeChanges`、`speciesChanges`、`wildChanges`、`trainerChanges` 和 `mapChanges`。九个数组都使用 `{ "id": 1, "field": "price", "value": 300 }` 这样的记录，模块内每个编号的同一字段只能出现一次。还原原值会删除差异。工程不包含整份 ROM、绝对路径和撤销历史。
 
 - `changes` 沿用 v1 的种族值结构，编号为 1–1233，`hp`、`attack`、`defense`、`speed`、`spAttack`、`spDefense` 接受 1–255 的整数。
 - `itemChanges` 的道具编号为 0–757。`price` 接受 0–65535 的整数，按 16 位小端写入。`flingPower` 接受 0–255 的整数，写入一个字节。
@@ -185,7 +186,12 @@ Node 脚本和 Electron 主进程通过根目录 `package.json` 的 `imports` �
 - v12 的 `wildChanges` 按 `状态 × 65536 + 地图组 × 256 + 组内编号` 定位。仅 `24-106` 支持状态 1–8，其他地图使用状态 0。`field` 取 `land`、`water`、`rock` 或 `fish`。`value` 为空数组表示删除，否则为遭遇率和固定数量的 `[最低等级, 最高等级, 物种]` 三元组依次展开。物种 0 仅允许保留或还原底版的同一空槽。
 - 1.07 的野生遭遇头表起点为 `0x0062863C`，每条 20 字节。导出时通过 `FreeSpace` 分配有变化的槽位和类型记录，保留其他类型指针，重建带终止标记的头表并统一更新 14 处引用。部分清空变化洞窟时保留九个连续头，整图清空后移除整组。写入后解析副本，核对所有类型和值。
 
-主进程首次加载底版时验证指纹、物种名称与图鉴映射、学习技能指针、技能表与道具表范围、属性克制倍率、描述指针、文本终止符、商店指针及遭遇字段。打开时拒绝不兼容数据结构，将 v1–v11 工程归一化为 v12，首次保存时升级格式。后续扩展格式时保留旧版读取器并明确迁移步骤。现有工程保存时先在同目录写临时文件并回读，再校验磁盘快照并替换。新建、另存和导出采用独占创建，避免覆盖其他文件。
+- v13 的 `trainerChanges` 以训练家编号 1–863 为键，`trainer` 保存有变化的资料和队伍。名称最多 11 个编码字节；队伍 1–6 名，等级 1–100，四个技能、六项个体值。成员 `source` 是原始槽号，新增为 -1；移动成员保留未编辑字节，修改队伍时写副本并更新指针。
+- `mapChanges` 以地图编号为键。`weather`、`region` 属于单张地图，`regionName` 以底版同区域的首张地图定位。`cells` 以共用图块表的首张地图定位，值为按位置升序的 `[格子序号, 16 位值, ...]`，位 0–9 为图块、10–11 为碰撞、12–15 为高度。`connections` 最多六条，保留方向、带符号偏移和目标地图编号。
+- `object`、`warp`、`coord`、`bg` 按发生变化的事件表保存。按 `source` 继承原记录的保留字段，新增为 -1。保存和导出检查传送目标。写出独立事件表和表头，避免修改共享数据。直接 `0x5C` 战斗对象改绑训练家时复制战斗指令并跳回原脚本后续部分。
+- 事件模板保存参数，不保存预分配地址。多技能教学师首次使用时校验两个菜单引用，复制原菜单表并追加新项。训练家队伍、事件、连接、区域名、脚本、对话及菜单共享 `FreeSpace`；容量不足或引用异常时取消导出，保留会话供用户撤销或另存。
+
+主进程首次加载底版时验证指纹、物种名称与图鉴映射、学习技能指针、技能表与道具表范围、属性克制倍率、描述指针、文本终止符、商店指针及遭遇字段。打开时拒绝不兼容数据结构，将 v1–v12 工程归一化为 v13，首次保存时升级格式。后续扩展格式时保留旧版读取器并明确迁移步骤。现有工程保存时先在同目录写临时文件并回读，再校验磁盘快照并替换。新建、另存和导出采用独占创建，避免覆盖其他文件。
 
 道具摘要按 ROM 表槽位关联名称、描述、图像和调色板。`name` 位于记录开头的 14 字节内。`description` 由记录偏移 `0x14` 处的小端 GBA 指针定位。原文可能由多条记录共享，导出时通过 `core/rom/free-space.ts` 为每条描述差异独立分配空间并更新对应指针。Run&Bun 1.07 的描述、图块和调色板共用 `[0x018A0000, 0x018F0000)`，按 4 字节对齐，写入前检查边界和 `0xFF` 填充。`icon` 为解压和解码后的 24×24 RGBA 像素，指针或压缩数据无效时返回 `null`，页面提示图标不可用。
 

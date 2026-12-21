@@ -4,8 +4,11 @@ import { profile } from "#core/profiles/run-bun.js"
 import { mapProfile } from "#core/profiles/run-bun-map.js"
 import { MapIndex } from "#core/map/map-repository.js"
 import { renderMap } from "#core/map/map-renderer.js"
+import { validateMapChange } from "#core/map/changes.js"
+import { eventKinds } from "#core/event/events.js"
+import { validateTrainer } from "#core/world/trainers.js"
 
-loadBase().then(({ species, items, moves, typeChart, world, maps, wild }) => {
+loadBase().then(({ species, items, moves, typeChart, world, maps, wild, trainers = [], sprites = [] }) => {
   const locations = new Set(wild.map(table => table.id & 65535))
   if (locations.size !== 123 || new Set(wild.map(table => table.id)).size !== 131 || wild.length !== 227) throw new Error("底版遭遇表数量异常。")
   console.log(`已解析 ${locations.size} 张地图的 ${wild.length} 张野生遭遇类型表。`)
@@ -14,8 +17,18 @@ loadBase().then(({ species, items, moves, typeChart, world, maps, wild }) => {
     throw new Error("地图或区域索引数量异常。")
   }
   console.log(`已读取 ${mapProfile.groupCount} 个地图组，${index.byRegion.size} 个区域，共 ${index.byId.size} 张地图。`)
+  const battles = maps.flatMap(entry => entry.events.object.filter(event => event.trainer))
+  const counts = eventKinds.map(kind => maps.reduce((sum, entry) => sum + entry.events[kind].length, 0))
+  const connections = maps.reduce((sum, entry) => sum + entry.connections.length, 0)
+  const linked = new Set(battles.map(event => event.trainer)).size
+  if (trainers.length !== profile.trainerCount - 1 || battles.length !== 538 || linked !== 452 || sprites.filter(Boolean).length !== 236 ||
+    index.layouts.size !== 407 || counts.join() !== "3012,1301,388,703" || connections !== 148) throw new Error("训练家、形象、布局、事件或连接数量异常。")
+  trainers.forEach((value, index) => validateTrainer({ id: index + 1, field: "trainer", value }, value))
+  console.log(`已读取 ${trainers.length} 位训练家，${battles.length} 个直接战斗事件关联 ${linked} 位训练家，${connections} 条地图连接。`)
   const tilesets = new Set(maps.flatMap(entry => [entry.primary, entry.secondary]))
   for (const entry of maps) {
+    for (const field of eventKinds) validateMapChange(index, { id: entry.id, field, value: entry.events[field] })
+    validateMapChange(index, { id: entry.id, field: "connections", value: entry.connections })
     const { missing } = renderMap(entry)
     if (missing.length) console.warn(`地图 ${entry.mapGroup}-${entry.mapNum} 缺少静态图块 ${missing.join("、")}。`)
   }

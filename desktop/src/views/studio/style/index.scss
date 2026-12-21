@@ -257,6 +257,17 @@
   grid-row: 2;
   border-left: var(--divider);
   overflow: auto;
+
+  > .panel-heading {
+    position: sticky;
+    top: 0;
+    z-index: 1;
+    background: var(--surface-panel);
+  }
+
+  #inspector-tabs:empty, #inspector-tabs:not(:empty) + span { display: none; }
+  #inspector-tools { display: contents; }
+  #inspector-tools:has(> .inspector-exclusive) ~ * { display: none; }
 }
 
 .panel-heading {

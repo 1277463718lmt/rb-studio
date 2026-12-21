@@ -1,6 +1,16 @@
 import type { ProjectDocument } from "../../desktop/src/core/project/document.js"
 import type { PokemonArtwork } from "../../desktop/src/core/pokemon/artwork.js"
 import type { SessionData } from "../../desktop/src/core/project/session.js"
+import type { ScriptPreview } from "../../desktop/src/core/script/analyze.js"
+import type { EventKind } from "../../desktop/src/core/event/events.js"
+
+export interface ScriptRequest {
+  document: ProjectDocument
+  map: number
+  kind: EventKind
+  slot: number
+  address?: number
+}
 
 export type Theme = "dark" | "light"
 
@@ -28,6 +38,7 @@ export interface RBStudioDesktop {
   saveProject(document: ProjectDocument): Promise<ProjectResult<{ name: string }>>
   saveProjectAs(document: ProjectDocument): Promise<ProjectResult<{ name: string }>>
   exportRom(document: ProjectDocument): Promise<ProjectResult<{ name: string }>>
+  previewScript(request: ScriptRequest): Promise<ProjectResult<{ name: string; script: ScriptPreview }>>
   importItemArtwork(): Promise<ProjectResult<{ name: string; artwork: string }>>
   exportItemArtwork(id: number, artwork: string): Promise<ProjectResult<{ name: string }>>
   importPokemonArtwork(id: number): Promise<ProjectResult<{ name: string; artwork: PokemonArtwork }>>

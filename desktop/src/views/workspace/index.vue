@@ -11,7 +11,7 @@
     <div v-if="!session || !activeId" class="workspace" :aria-busy="busy">
       <div class="workspace-start">
         <AppIcon class="workspace-watermark" name="studio" />
-        <p v-if="session" class="workspace-empty">{{ module.id === 'trainer' ? '当前模块待接入' : '从资源管理器选择资源，双击可保留标签' }}</p>
+        <p v-if="session" class="workspace-empty">从资源管理器选择资源，双击可保留标签</p>
         <template v-else>
           <button
             v-for="action in actions.slice(0, 2)"
@@ -42,6 +42,7 @@
         :session="session"
         :selected-id="selectedId"
         :busy="busy"
+        @show-inspector="$emit('showInspector')"
         @locate="$emit('locate', $event)"
         @edit="$emit('edit', $event)"
         @fill-moves="$emit('fillMoves')"
@@ -78,6 +79,7 @@ const panels = useTemplateRef<InstanceType<typeof WorkspacePanel>[]>("panels")
 watch(() => props.activeId, () => panels.value?.forEach(panel => panel.saveScroll()))
 
 defineEmits<{
+  showInspector: []
   command: [action: ProjectAction]
   edit: [change: ProjectEdit]
   fillMoves: []

@@ -103,10 +103,13 @@ export function useProject(onSelect: (moduleId: string, change?: ProjectChange) 
         markRaw(data.typeChart)
         markRaw(data.world)
         markRaw(data.maps)
+        if (data.trainers) markRaw(data.trainers)
+        if (data.sprites) markRaw(data.sprites)
         if (data.wild) markRaw(data.wild)
         session.value = new ProjectSession(data)
         const first = data.document.itemChanges[0] ?? data.document.moveChanges[0] ?? data.document.worldChanges[0] ??
-          data.document.typeChanges[0] ?? data.document.speciesChanges[0] ?? data.document.changes[0] ?? data.document.wildChanges[0]
+          data.document.typeChanges[0] ?? data.document.speciesChanges[0] ?? data.document.changes[0] ?? data.document.wildChanges[0] ??
+          data.document.trainerChanges[0] ?? data.document.mapChanges[0]
         onSelect(first ? changeModule(first) : "pokemon", first)
       } else if (command === "close") {
         session.value = null

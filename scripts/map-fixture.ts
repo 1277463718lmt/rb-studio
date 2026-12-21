@@ -1,8 +1,39 @@
 import { mapProfile } from "#core/profiles/run-bun-map.js"
+import { profile } from "#core/profiles/run-bun.js"
 import { romPointerBase } from "#core/rom/free-space.js"
 import { literalBlock } from "#core/rom/graphics.js"
 import { encodeGameText } from "#core/text/game-text.js"
 import { wildPointers } from "#core/wild/encounters.js"
+
+export function setTestTrainer(base: Uint8Array): void {
+  const view = new DataView(base.buffer)
+  const start = profile.trainerStart + profile.trainerStride
+  base.fill(0, start, start + profile.trainerStride)
+  base.set(encodeGameText("Alice"), start + 4)
+  base[start + 32] = 1
+  view.setUint32(start + 36, romPointerBase + 0x30000, true)
+  base.fill(0, 0x30000, 0x30000 + profile.memberStride)
+  base[0x30000] = 88
+  base.set([25, 1, 0], 0x30000 + 25)
+  base[0x30000 + 40] = 3
+}
+
+export function createEditorFixture(): Uint8Array {
+  const base = new Uint8Array(profile.size)
+  base.set(createMapFixture())
+  base.fill(255, profile.freeStart, profile.freeEnd)
+  setTestTrainer(base)
+  const view = new DataView(base.buffer)
+  for (const address of mapProfile.menuReferences) view.setUint32(address, romPointerBase + mapProfile.menuTable, true)
+  view.setUint32(0x1004, romPointerBase + 0x220, true)
+  base[0x220] = 1
+  view.setUint32(0x224, romPointerBase + 0x240, true)
+  base.set([1, 11, 77], 0x240)
+  view.setUint32(0x250, romPointerBase + 0x31000, true)
+  base.set([92, 3, 1, 0, 1, 0, 0, 17, 3, 8, 2], 0x31000)
+  base.set(encodeGameText("Well done!"), 0x31100)
+  return base
+}
 
 export function setTestWild(base: Uint8Array): void {
   const { groupsStart, groupCount } = mapProfile

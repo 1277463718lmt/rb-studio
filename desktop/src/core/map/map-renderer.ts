@@ -4,14 +4,15 @@ import type { MapEntry } from "./map-repository.js"
 
 export const cellSize = 16
 export type MapLayer = "both" | "lower" | "upper"
+type MapSurface = Pick<MapEntry, "primary" | "secondary" | "cells" | "width" | "height">
 
-export function mapPalette(entry: MapEntry, id: number) {
+export function mapPalette(entry: MapSurface, id: number) {
   if (id < 0 || id >= mapProfile.fieldPalettes) return []
   const source = id < mapProfile.primaryPalettes ? entry.primary : entry.secondary
   return source.palettes.slice(id * 16, (id + 1) * 16)
 }
 
-export function mapCell(entry: MapEntry, index: number) {
+export function mapCell(entry: MapSurface, index: number) {
   const value = entry.cells[index]
   if (value === undefined) throw new RangeError("地图坐标超出范围。")
   const block = value & 0x3ff
@@ -28,10 +29,10 @@ export function mapCell(entry: MapEntry, index: number) {
       available: offset + tileBytes <= asset.tiles.length && palette < mapProfile.fieldPalettes,
     }
   })
-  return { block, parts, collision: value >> 10 & 3, elevation: value >>> 12 }
+  return { block, parts, behavior: source.behaviors[block % mapProfile.blocksPerSet], collision: value >> 10 & 3, elevation: value >>> 12 }
 }
 
-export function renderMap(entry: MapEntry, layer: MapLayer = "both") {
+export function renderMap(entry: MapSurface, layer: MapLayer = "both") {
   const width = entry.width * cellSize
   const height = entry.height * cellSize
   const pixels = new Uint8ClampedArray(width * height * 4)

@@ -38,6 +38,10 @@ export const profile = Object.freeze({
   moveStart: 0x003b0c5c,
   moveStride: 0x14,
   moveCount: 778,
+  trainerStart: 0x398880,
+  trainerStride: 0x28,
+  trainerCount: 864,
+  memberStride: 0x2c,
   typeChartStart: 0x003adee2,
   typeCount: 19,
   itemStart: 0x00678d60, // 第一条道具记录相对于 ROM 文件起点的字节偏移。

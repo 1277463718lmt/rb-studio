@@ -8,7 +8,10 @@ import { isBerryField, readBerry, validateYield, type BerryValues } from "../ite
 import { artworkBytes, readItemArtwork, writeItemArtwork } from "../item/icon.js"
 import { FreeSpace } from "../rom/free-space.js"
 import { isWildChange, normalizeWildChanges, writeWild, type WildChange } from "../wild/encounters.js"
-import { isWorldChange, normalizeWorldChanges, worldModules, writeWorldChange, type WorldChange, type WorldModule } from "../world/records.js"
+import { isWorldChange, normalizeWorldChanges, sameValue, worldModules, writeWorldChange, type WorldChange, type WorldModule } from "../world/records.js"
+import { readTrainer, validateTrainer, writeTrainer, type TrainerChange } from "../world/trainers.js"
+import { isMapChange, normalizeMapChanges, writeMaps, type MapChange } from "../map/changes.js"
+import { checkKeys } from "../rom/fields.js"
 
 export interface PokemonStatChange {
   id: number
@@ -16,13 +19,15 @@ export interface PokemonStatChange {
   value: number
 }
 
-export type ProjectChange = PokemonStatChange | SpeciesChange | ItemChange | MoveChange | WorldChange | TypeChange | WildChange
+export type ProjectChange = PokemonStatChange | SpeciesChange | ItemChange | MoveChange | WorldChange | TypeChange | WildChange | TrainerChange | MapChange
 
 export function isMoveChange(change: ProjectChange): change is MoveChange {
   return change.field === moveNameField.key || moveFields.some(field => field.key === change.field)
 }
 
-export function changeModule(change: ProjectChange): "move" | "item" | "pokemon" | "type-chart" | "wild" | WorldModule {
+export function changeModule(change: ProjectChange): "move" | "item" | "pokemon" | "type-chart" | "wild" | "trainer" | "map" | WorldModule {
+  if (isMapChange(change)) return "map"
+  if (change.field === "trainer") return "trainer"
   if (isWildChange(change)) return "wild"
   if (change.field === "multiplier") return "type-chart"
   if (isWorldChange(change)) return worldModules[change.field]
@@ -49,13 +54,15 @@ export interface ProjectDocument {
   typeChanges: TypeChange[]
   speciesChanges: SpeciesChange[]
   wildChanges: WildChange[]
+  trainerChanges: TrainerChange[]
+  mapChanges: MapChange[]
 }
 
-export const formatVersion = 12
+export const formatVersion = 13
 
 /** 创建绑定当前 ROM 指纹的差异工程文档。 */
 export function createDocument(changes: PokemonStatChange[] = [], itemChanges: ItemChange[] = [], moveChanges: MoveChange[] = []): ProjectDocument {
-  return { format: "rb-studio", version: formatVersion, baseSha256: profile.sha256, changes, itemChanges, moveChanges, worldChanges: [], typeChanges: [], speciesChanges: [], wildChanges: [] }
+  return { format: "rb-studio", version: formatVersion, baseSha256: profile.sha256, changes, itemChanges, moveChanges, worldChanges: [], typeChanges: [], speciesChanges: [], wildChanges: [], trainerChanges: [], mapChanges: [] }
 }
 
 /** 校验一条种族值修改（有效值为 1–255），返回其在 ROM 文件中的绝对字节偏移。 */
@@ -109,7 +116,7 @@ export function validateDocument(value: unknown, base: Uint8Array): ProjectDocum
   }
   const itemChanges = input.version === 1 ? [] : input.itemChanges
   const moveChanges = input.version < 6 ? [] : input.moveChanges
-  const fieldCount = 4 + [2, 6, 7, 8, 9, 12].filter(version => input.version! >= version).length
+  const fieldCount = 4 + [2, 6, 7, 8, 9, 12, 13, 13].filter(version => input.version! >= version).length
   if (Object.keys(value).length !== fieldCount || !Array.isArray(input.changes) ||
     !Array.isArray(moveChanges) || moveChanges.length > profile.moveCount * (moveFields.length + 1) ||
     input.changes.length > profile.speciesCount * stats.length || !Array.isArray(itemChanges) ||
@@ -168,6 +175,19 @@ export function validateDocument(value: unknown, base: Uint8Array): ProjectDocum
   if (input.version >= 8) document.typeChanges = normalizeTypeChanges(input.typeChanges, view, offsets)
   if (input.version >= 9) document.speciesChanges = normalizeSpeciesChanges(input.speciesChanges, view, offsets, input.version)
   if (input.version >= 12) document.wildChanges = normalizeWildChanges(input.wildChanges, view)
+  if (input.version >= 13) {
+    document.mapChanges = normalizeMapChanges(input.mapChanges, base)
+    if (!Array.isArray(input.trainerChanges) || input.trainerChanges.length >= profile.trainerCount) throw new Error("训练家修改数量异常。")
+    const seen = new Set<number>()
+    for (const entry of input.trainerChanges) {
+      checkKeys(entry, ["id", "field", "value"])
+      if (entry.field !== "trainer" || seen.has(entry.id)) throw new Error("训练家记录重复或字段错误。")
+      seen.add(entry.id)
+      const original = readTrainer(view, entry.id)
+      validateTrainer(entry, original)
+      if (!sameValue(original, entry.value)) document.trainerChanges.push(entry)
+    }
+  }
   return document
 }
 
@@ -176,7 +196,7 @@ export function validateDocument(value: unknown, base: Uint8Array): ProjectDocum
  * 原始底版保持不变，调用者负责将结果写入用户选择的新文件。
  */
 export function buildRom(input: unknown, base: Uint8Array): Uint8Array {
-  const { changes, itemChanges, moveChanges, worldChanges, typeChanges, speciesChanges, wildChanges } = validateDocument(input, base)
+  const { changes, itemChanges, moveChanges, worldChanges, typeChanges, speciesChanges, wildChanges, mapChanges, trainerChanges } = validateDocument(input, base)
   const output = new Uint8Array(base)
   const view = new DataView(output.buffer)
   const space = new FreeSpace(output)
@@ -198,5 +218,7 @@ export function buildRom(input: unknown, base: Uint8Array): Uint8Array {
   for (const change of typeChanges) writeTypeChange(view, change)
   for (const change of speciesChanges) writeSpeciesChange(view, space, change)
   writeWild(view, space, wildChanges)
+  for (const change of trainerChanges) writeTrainer(view, space, change)
+  writeMaps(base, view, space, mapChanges)
   return output
 }

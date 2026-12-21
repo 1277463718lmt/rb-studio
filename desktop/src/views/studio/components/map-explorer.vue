@@ -45,7 +45,7 @@
       <span v-if="row.entry" class="resource-id">{{ mapCode(row.entry) }}</span>
       <AppIcon v-else :name="expanded.has(row.group.id) ? 'chevron-down' : 'chevron-right'" />
       <span class="resource-name">{{ row.label }}</span>
-      <span v-if="row.entry && changed.has(row.entry.id)" class="wild-modified" title="遭遇已修改">●</span>
+      <span v-if="row.entry && changed.has(row.entry.id)" class="wild-modified" title="已修改">●</span>
       <AppIcon v-if="row.entry && tables.get(row.entry.id)?.length" name="wild" title="有野生遭遇" />
       <span v-if="!row.entry" class="resource-id">{{ row.group.entries.length }}</span>
     </button>
@@ -56,6 +56,7 @@
 <script setup lang="ts">
 import { computed, nextTick, ref, watch } from "vue"
 import type { MapEntry, MapIndex } from "@/core/map/map-repository"
+import { isMapChange } from "@/core/map/changes"
 import type { ProjectSession } from "@/core/project/session"
 import { isWildChange, wildKinds, wildTypes, type WildKind } from "@/core/wild/encounters"
 import type { WildLocation } from "@/types/wild-location"
@@ -73,7 +74,8 @@ const selected = computed(() => props.maps.byId.get(props.selectedId))
 const scope = ref("existing")
 const kind = ref<WildKind | "">("")
 const tables = computed(() => new Map(Array.from(props.maps.byId.keys(), id => [id, props.session.wildTables(id)])))
-const changed = computed(() => new Set(Array.from(props.session.changes.values()).filter(isWildChange).map(change => change.id & 65535)))
+const changed = computed(() => new Set(Array.from(props.session.changes.values()).flatMap(change =>
+  isWildChange(change) ? [change.id & 65535] : !props.wild && isMapChange(change) ? props.session.mapTargets(change) : [])))
 const species = computed(() => new Set(props.session.species.filter(({ id, name }) =>
   `${pokemonLabel(props.session, id)} ${name} ${translatedPokemonName(name, id)}`.toLowerCase().includes(keyword.value) || `@${id}` === keyword.value,
 ).map(entry => entry.id)))
@@ -163,7 +165,7 @@ watch(keyword, async text => {
 })
 
 watch(() => props.wild, () => { query.value = "" })
-watch([selected, () => props.visible, () => props.wild], async ([entry, visible]) => {
+watch([selected, () => props.visible, () => props.wild, () => selected.value?.region.id], async ([entry, visible]) => {
   if (!entry || !visible) return
   if (!visibleEntry(entry)) query.value = ""
   if (props.wild && !visibleEntry(entry)) {

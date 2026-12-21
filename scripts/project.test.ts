@@ -11,6 +11,12 @@ import { profile } from "#core/profiles/run-bun.js"
 import { mapProfile } from "#core/profiles/run-bun-map.js"
 import { mapId, MapIndex, readMaps } from "#core/map/map-repository.js"
 import { mapCell, renderMap } from "#core/map/map-renderer.js"
+import { paintedCells } from "#core/map/changes.js"
+import { newEvent } from "#core/event/events.js"
+import { analyzeScript } from "#core/script/analyze.js"
+import { newTemplate, templateOptions, templates, type TemplateKind } from "#core/script/templates.js"
+import { romPointerBase } from "#core/rom/free-space.js"
+import { finalStat, hiddenPower, newMember, readTrainer } from "#core/world/trainers.js"
 import { readTypeChart, typeCells } from "#core/pokemon/type-chart.js"
 import { encodeMoveName, moveFields, readMoves, type Move } from "#core/move/moves.js"
 import { encodeItemText, itemFields, itemOffset, readItems, type Item, type ItemValues } from "#core/item/items.js"
@@ -20,7 +26,7 @@ import { createProjectFiles } from "#electron/services/project-files.js"
 import { setTestDescriptions, setTestItemIcon } from "./item-fixture.js"
 import { readWorld } from "#core/world/records.js"
 import { setTestWorld } from "./world-fixture.js"
-import { createMapFixture, setTestWild } from "./map-fixture.js"
+import { createEditorFixture, createMapFixture, setTestWild } from "./map-fixture.js"
 import { readWild, replaceWild, wildIds, wildPointers, type WildChange } from "#core/wild/encounters.js"
 import { readSpecies } from "#core/pokemon/stats.js"
 import type { SpeciesChange } from "#core/pokemon/details.js"
@@ -45,6 +51,156 @@ function speciesDocument(version: number) {
   const { format, baseSha256, changes, itemChanges, moveChanges, worldChanges, typeChanges, speciesChanges } = createDocument()
   return { format, version, baseSha256, changes, itemChanges, moveChanges, worldChanges, typeChanges, speciesChanges }
 }
+
+function editorFixture() {
+  const base = createEditorFixture()
+  const trainers = [readTrainer(new DataView(base.buffer), 1)]
+  const data = { name: "editor", maps: readMaps(base), species: [], items: [], moves: [], typeChart, world, trainers }
+  const document = validateDocument({ ...speciesDocument(12), wildChanges: [] }, base)
+  return { base, data, session: new ProjectSession({ ...data, document }) }
+}
+
+test("trainer party changes keep per-member bytes and can be undone and reopened", () => {
+  const { base, data, session } = editorFixture()
+  assert.equal(session.trainerLinks.get(1)?.[0]?.entry.id, 0)
+  const original = session.trainer(1)
+  assert.equal(original.name, "Alice")
+  const member = { ...original.party[0]!, nature: 3, item: 17, ability: 2, moves: [1, 2, 3, 4], ivs: [31, 30, 29, 28, 27, 26] }
+  const value = { ...original, name: "Bob", double: true, ai: 7, category: 4, portrait: 3, party: [newMember(), member] }
+  assert.equal(hiddenPower(newMember()), "恶")
+  assert.equal(finalStat(member, 1, 100), 68)
+  session.edit({ id: 1, field: "trainer", value })
+  session.undo()
+  assert.equal(session.dirty, false)
+  session.redo()
+  const document = validateDocument(JSON.parse(JSON.stringify(session.serialize())), base)
+  const reopened = new ProjectSession({ ...data, document })
+  assert.deepEqual(reopened.trainer(1), value)
+  const output = buildRom(document, base)
+  const view = new DataView(output.buffer)
+  const start = view.getUint32(profile.trainerStart + profile.trainerStride + 36, true) - romPointerBase
+  assert.equal(output[start + profile.memberStride], 88)
+  assert.equal(output[start + profile.memberStride + 40], 15)
+  assert.deepEqual(readTrainer(view, 1), { ...value, party: value.party.map((record, source) => ({ ...record, source })) })
+  assert.deepEqual(readTrainer(new DataView(base.buffer), 1), original)
+  for (const party of [[], [member, member], [{ ...member, level: 0 }], Array(7).fill(newMember())]) {
+    assert.throws(() => session.edit({ id: 1, field: "trainer", value: { ...value, party } }))
+  }
+  session.edit({ id: 1, field: "trainer", value: original })
+  assert.equal(session.dirty, false)
+})
+
+test("maps share painted cells, isolate event tables and round-trip metadata, links and scripts", () => {
+  const { base, data, session } = editorFixture()
+  const current = session.maps.byId.get(0)!
+  const original = data.maps[0]!
+  const target = mapId(1, 0)
+  const connections = [{ direction: 2, displacement: -4, target }]
+  session.edit({ id: 0, field: "weather", value: 3 })
+  session.edit({ id: 0, field: "regionName", value: "New City" })
+  session.edit({ id: target, field: "region", value: 7 })
+  session.edit({ id: 0, field: "connections", value: connections })
+  session.edit(paintedCells(original, current, new Set([0, 1]), "paint", 512))
+  session.edit(paintedCells(original, current, new Set([0]), "collision", 0xf400))
+  assert.equal(session.maps.byId.get(target)?.cells[0], 0xf600)
+  session.edit(paintedCells(original, current, new Set([0]), "restore", 0))
+  assert.equal(current.cells[0], 0)
+  session.undo()
+  const event = { ...newEvent(), row: 1, column: 2, elevation: 3 }
+  session.edit({ id: 0, field: "object", value: [{ ...current.events.object[0]!, trainer: 2, rangeX: 4, rangeY: 7 }] })
+  assert.equal(session.trainerLinks.get(2)?.length, 1)
+  session.edit({ id: 0, field: "warp", value: [{ ...event, target }] })
+  assert.throws(() => validateDocument(session.serialize(), base), /目标传送点/)
+  session.edit({ id: target, field: "warp", value: [event] })
+  session.edit({ id: 0, field: "coord", value: [{ ...event, variable: 0x4000, trigger: 1, script: 0x08031000 }] })
+  session.edit({ id: 0, field: "bg", value: [{ ...event, kind: 7, script: 1234 }] })
+  const document = validateDocument(JSON.parse(JSON.stringify(session.serialize())), base)
+  const output = buildRom(document, base)
+  const index = new MapIndex(readMaps(output))
+  const first = index.byId.get(0)!
+  assert.equal(first.weather, 3)
+  assert.equal(first.region.name, "New City")
+  assert.equal(index.byId.get(target)?.region.id, 7)
+  assert.equal(first.cells[0], 0xf600)
+  assert.equal(first.cells[1], 0x7a00)
+  assert.equal(original.cells[0], 0)
+  assert.deepEqual(first.connections, connections)
+  assert.equal(first.events.warp[0]?.target, target)
+  assert.equal(first.events.coord[0]?.variable, 0x4000)
+  assert.equal(first.events.bg[0]?.script, 1234)
+  assert.equal(index.byId.get(target)?.events.bg.length, 0)
+  const battle = first.events.object[0]!
+  assert.equal(battle.rangeY, 7)
+  assert.equal(battle.trainer, 2)
+  assert.equal(output[new DataView(output.buffer).getUint32(first.eventsOffset + 4, true) - romPointerBase + 2], 77)
+  assert.equal(analyzeScript(output, battle.script).lines[1]?.links[0], 0x0803100a)
+  assert.equal(base[0x31002], 1)
+  session.edit({ id: 0, field: "object", value: [] })
+  assert.equal(readMaps(buildRom(session.serialize(), base))[0]?.events.object.length, 0)
+  assert.throws(() => session.edit({ id: 0, field: "cells", value: [0, 1] }))
+  assert.throws(() => session.edit({ id: 0, field: "object", value: [{ ...event, column: 30, local: 1 }] }))
+  assert.throws(() => session.edit({ id: 0, field: "object", value: [{ ...event, local: 1 }, { ...event, local: 1 }] }))
+  assert.throws(() => validateDocument({ ...document, mapChanges: [...document.mapChanges, ...document.mapChanges] }, base))
+})
+
+test("all nine templates compile, link and decode without writing the base or replacing original menus", () => {
+  const { base, session } = editorFixture()
+  const rows = (Object.keys(templates) as TemplateKind[]).map((kind, index) => ({
+    ...newEvent(), local: index + 1, trainer: templateOptions(kind).battle ? 1 : 0, flag: index + 10,
+    template: { ...newTemplate(kind), flag: index + 20 },
+  }))
+  session.edit({ id: 0, field: "object", value: rows })
+  const output = buildRom(session.serialize(), base)
+  const events = readMaps(output)[0]!.events.object
+  assert.equal(events.length, 9)
+  for (const [index, event] of events.entries()) {
+    assert.equal(event.trainer, rows[index]!.trainer)
+    const preview = analyzeScript(output, event.script)
+    assert.equal(preview.warning, "")
+    for (const link of preview.lines.flatMap(line => line.links)) {
+      if (link !== mapProfile.tutorScript) assert.equal(analyzeScript(output, link).warning, "")
+    }
+    if (event.trainer) assert.ok(preview.texts.some(record => record.text === "Well done!"))
+  }
+  const view = new DataView(output.buffer)
+  const targets = mapProfile.menuReferences.map(offset => view.getUint32(offset, true) - romPointerBase)
+  assert.equal(new Set(targets).size, 1)
+  assert.equal(output[targets[0]! + 127 * 8 + 4], 3)
+  assert.deepEqual(output.subarray(targets[0]!, targets[0]! + 127 * 8), base.subarray(mapProfile.menuTable, mapProfile.menuTable + 127 * 8))
+  assert.throws(() => analyzeScript(output, 0))
+  base[profile.freeStart] = 0
+  assert.throws(() => buildRom(session.serialize(), base), /预留空间/)
+})
+
+test("script preview follows unsaved templates without persisting them and rejects invalid sources", async context => {
+  const directory = await fs.mkdtemp(path.join(os.tmpdir(), "rb-studio-script-"))
+  const filename = path.join(directory, "preview.rbproj")
+  context.after(async () => {
+    await fs.rm(filename, { force: true })
+    await fs.rmdir(directory)
+  })
+  const { base, data, session } = editorFixture()
+  const run = createProjectFiles({
+    showSaveDialog: async () => ({ filePath: filename }),
+    showOpenDialog: async () => ({ filePaths: [filename] }),
+    showMessageBoxSync: () => 1,
+  }, async () => ({ base, ...data, wild: [] }))
+  const template = { ...newTemplate("battle"), defeat: "Try again!" }
+  session.edit({ id: 0, field: "object", value: [{ ...newEvent(), local: 1, trainer: 1, template }] })
+  const request = { document: session.serialize(), map: 0, kind: "object", slot: 0 }
+  assert.equal((await run("script", request)).code, "NO_PROJECT")
+  assert.equal((await run("create")).code, "OK")
+  const result = await run("script", request)
+  assert.equal(result.code, "OK")
+  assert.ok("script" in result.data)
+  const output = buildRom(request.document, base)
+  assert.deepEqual(result.data.script, analyzeScript(output, readMaps(output)[0]!.events.object[0]!.script))
+  assert.match(JSON.stringify(result.data.script), /Try again!/)
+  for (const patch of [{ map: -1 }, { slot: 2 }, { kind: "warp" }, { address: -1 }, { document: null }]) {
+    assert.equal((await run("script", { ...request, ...patch })).code, "INVALID_REQUEST")
+  }
+  assert.deepEqual(JSON.parse(await fs.readFile(filename, "utf8")), createDocument())
+})
 
 test("wild changes add and delete map headers, undo together and survive export", () => {
   const base = new Uint8Array(profile.size).fill(255)
@@ -700,7 +856,7 @@ test("switching national dex keeps shared edits on their dex and preserves other
   setTestPokemon(base)
   const data = { name: "forms", species: readSpecies(base), items: [], moves: [], typeChart, world, maps: [] }
   const document = validateDocument(speciesDocument(10), base)
-  assert.equal(document.version, 12)
+  assert.equal(document.version, 13)
   const session = new ProjectSession({ ...data, document })
   const shared = { id: 25, field: "height", value: 12 } as const
   session.edit(shared)
@@ -790,7 +946,7 @@ test("pokemon ZIP keeps frames, shared icon palette and per-block project differ
   assert.equal(session.dirty, false)
   session.redo()
   const document = validateDocument(JSON.parse(JSON.stringify(session.serialize())), base)
-  assert.equal(document.version, 12)
+  assert.equal(document.version, 13)
   assert.throws(() => validateDocument({ ...document, version: 9 }, base))
   assert.throws(() => validateDocument({ ...document, speciesChanges: [{ id: 1, field: "frontSprite", value: original.backSprite }] }, base))
   const reopened = new ProjectSession({ ...data, document })
@@ -877,7 +1033,7 @@ test("invalid changes and incompatible projects are rejected before export", () 
   assert.throws(() => buildRom({ ...input, itemChanges: [price, price] }, base))
   assert.throws(() => buildRom({ ...input, version: 1 }, base))
   assert.throws(() => buildRom({ ...input, baseSha256: "other" }, base))
-  assert.throws(() => buildRom({ ...input, version: 13 }, base))
+  assert.throws(() => buildRom({ ...input, version: 14 }, base))
   assert.throws(() => buildRom(input, base.subarray(1)))
   assert.equal(base[profile.speciesStart], 0)
 })

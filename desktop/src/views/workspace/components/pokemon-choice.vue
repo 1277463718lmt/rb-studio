@@ -1,5 +1,8 @@
 <template>
-  <button v-if="!dialogOnly" class="pokemon-choice editor-control" :disabled="busy" :aria-label="title" @click="open">
+  <button
+    v-if="!dialogOnly" class="pokemon-choice editor-control" type="button" :disabled="busy" :aria-label="title"
+    @click="open"
+  >
     <slot />
     <TypeIcon v-if="selectedType !== undefined" :type-id="selectedType" />
     <span>{{ selectedLabel }}</span>

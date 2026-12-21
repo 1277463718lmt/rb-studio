@@ -89,8 +89,11 @@ function readEncounter(view: DataView, id: number, field: EncounterField): numbe
 }
 
 export function sameValue(left: unknown, right: unknown): boolean {
-  return left === right || (Array.isArray(left) && Array.isArray(right) && left.length === right.length &&
-    left.every((value, index) => value === right[index]))
+  if (left === right) return true
+  if (Array.isArray(left)) return Array.isArray(right) && left.length === right.length && left.every((value, index) => sameValue(value, right[index]))
+  if (!left || !right || typeof left !== "object" || typeof right !== "object" || Array.isArray(right)) return false
+  return Object.keys(left).length === Object.keys(right).length && Object.entries(left).every(([key, value]) =>
+    Object.hasOwn(right, key) && sameValue(value, Reflect.get(right, key)))
 }
 
 export function normalizeWorldChanges(input: unknown, view: DataView, offsets: Set<number>): WorldChange[] {

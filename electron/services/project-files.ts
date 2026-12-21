@@ -10,12 +10,17 @@ import { readMoves, type Move } from "#core/move/moves.js"
 import { readTypeChart, type Multiplier } from "#core/pokemon/type-chart.js"
 import { readWorld, type WorldData } from "#core/world/records.js"
 import { readWild, type WildChange } from "#core/wild/encounters.js"
+import { readTrainers, type Trainer } from "#core/world/trainers.js"
+import { readSprites, type ObjectSprite } from "#core/event/sprites.js"
 import { readMaps, type MapEntry } from "#core/map/map-repository.js"
 import { exportArtworkArchive, importArtworkArchive } from "#core/item/artwork-archive.js"
 import { exportPokemonArchive, importPokemonArchive } from "#core/pokemon/artwork-archive.js"
 import { maxArchiveSize } from "#core/rom/artwork-archive.js"
 import type { SessionData } from "#core/project/session.js"
-import type { ArtworkCommand, ProjectCommand, ProjectErrorCode, ProjectResult } from "#shared/ipc/desktop.js"
+import type { ArtworkCommand, ProjectCommand, ProjectErrorCode, ProjectResult, ScriptRequest } from "#shared/ipc/desktop.js"
+import { analyzeScript, type ScriptPreview } from "#core/script/analyze.js"
+import { eventKinds, readEvents } from "#core/event/events.js"
+import { pointer } from "#core/map/map-pointer.js"
 import { appPaths } from "../paths.js"
 
 const maxProjectSize = 4 * 1024 * 1024
@@ -34,6 +39,8 @@ interface ProjectBase {
   typeChart: Multiplier[]
   world: WorldData
   maps: MapEntry[]
+  trainers?: Trainer[]
+  sprites?: (ObjectSprite | null)[]
   wild: WildChange[]
 }
 
@@ -67,7 +74,8 @@ export async function loadBase(): Promise<ProjectBase> {
   }
   try {
     const species = readSpecies(base)
-    return { base, species, items: readItems(base), moves: readMoves(base), typeChart: readTypeChart(base), world: readWorld(base), maps: readMaps(base), wild: readWild(new DataView(base.buffer, base.byteOffset, base.byteLength)) }
+    const view = new DataView(base.buffer, base.byteOffset, base.byteLength)
+    return { base, species, items: readItems(base), moves: readMoves(base), typeChart: readTypeChart(base), world: readWorld(base), maps: readMaps(base), wild: readWild(view), trainers: readTrainers(view), sprites: readSprites(view) }
   } catch (cause) {
     throw failure("BASE_UNAVAILABLE", "无法解析底版中的宝可梦、道具、技能、属性克制、商店、地图或遭遇数据。", cause)
   }
@@ -199,10 +207,10 @@ export function createProjectFiles(dialog: ProjectDialogs, getBase: typeof loadB
     return { name: path.basename(result.filePath) }
   }
 
-  async function run(command: ProjectCommand | ArtworkCommand, input?: unknown): Promise<SessionData | { name: string } | null> {
+  async function run(command: ProjectCommand | ArtworkCommand | "script", input?: unknown): Promise<SessionData | { name: string; script?: ScriptPreview } | null> {
     if (command === "create" || command === "open") resources ??= await getBase()
     if (!resources) throw failure("NO_PROJECT", "请先新建或打开工程。")
-    const { base, species, items, moves, typeChart, world, maps, wild } = resources
+    const { base, species, items, moves, typeChart, world, maps, wild, trainers, sprites } = resources
     function validate(document: unknown): ProjectDocument {
       try {
         return validateDocument(document, base)
@@ -227,7 +235,7 @@ export function createProjectFiles(dialog: ProjectDialogs, getBase: typeof loadB
       }
       const document = validate(parsed)
       active = { filename, text }
-      return { name: path.basename(filename), species, items, moves, typeChart, world, maps, wild, document }
+      return { name: path.basename(filename), species, items, moves, typeChart, world, maps, wild, trainers, sprites, document }
     }
 
     if (command === "create") {
@@ -237,9 +245,23 @@ export function createProjectFiles(dialog: ProjectDialogs, getBase: typeof loadB
       const text = projectText(document)
       await writeNew(filename, text)
       active = { filename, text }
-      return { name: path.basename(filename), species, items, moves, typeChart, world, maps, wild, document }
+      return { name: path.basename(filename), species, items, moves, typeChart, world, maps, wild, trainers, sprites, document }
     }
     if (!active) throw failure("NO_PROJECT", "请先新建或打开工程。")
+    if (command === "script") {
+      const request = input as ScriptRequest
+      const entry = maps.find(map => map.id === request?.map)
+      if (!entry || !eventKinds.includes(request.kind) || request.kind === "warp" || !Number.isInteger(request.slot)) throw failure("INVALID_REQUEST", "无效的脚本来源。")
+      try {
+        const preview = buildRom(request.document, base)
+        const view = new DataView(preview.buffer)
+        const event = readEvents(view, pointer(view, entry.headerOffset + 4, 20))[request.kind][request.slot]
+        if (!event?.script || (request.kind === "bg" && event.kind >= 7)) throw new Error("当前事件没有脚本。")
+        return { name: path.basename(active.filename), script: analyzeScript(preview, request.address ?? event.script) }
+      } catch (cause) {
+        throw failure("INVALID_REQUEST", cause instanceof Error ? cause.message : "脚本预览失败。", cause)
+      }
+    }
     if (command === "close") {
       const name = path.basename(active.filename)
       if (input !== null) {
@@ -277,7 +299,7 @@ export function createProjectFiles(dialog: ProjectDialogs, getBase: typeof loadB
   }
 
   let busy = false
-  return async (command: ProjectCommand | ArtworkCommand, input?: unknown): Promise<ProjectResult> => {
+  return async (command: ProjectCommand | ArtworkCommand | "script", input?: unknown): Promise<ProjectResult> => {
     if (busy) return { code: "BUSY", message: "工程操作进行中，请稍后再试。" }
     busy = true
     try {

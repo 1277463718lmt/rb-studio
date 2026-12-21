@@ -26,7 +26,6 @@
       @select="emit('select', $event)"
       @keep="emit('keep', $event)"
     />
-    <p v-else-if="!isWorldModule(module.id) && !['pokemon', 'item', 'move', 'type-chart'].includes(module.id)" class="explorer-empty">当前模块待接入</p>
     <template v-else>
       <label class="search-box editor-control">
         <AppIcon name="search" />
@@ -42,6 +41,17 @@
         <kbd>Ctrl+K</kbd>
       </label>
       <ResourceFilters v-if="resourceKind" :filters="filters" :kind="resourceKind" :counts="filtered" @change="updateFilters" />
+      <div v-if="module.id === 'trainer'" class="wild-filters">
+        <select v-model="stage" aria-label="训练家进度">
+          <option value="">全部进度</option>
+          <option v-for="name in Object.keys(trainerStages)" :key="name">{{ name }}</option>
+          <option>未分组</option>
+        </select>
+        <select v-model="region" aria-label="训练家区域">
+          <option :value="-1">全部区域</option><option :value="-2">未直接关联</option>
+          <option v-for="entry in linkedRegions" :key="entry.id" :value="entry.id">{{ regionName(entry) }}</option>
+        </select>
+      </div>
       <div class="tree-heading">
         <span>{{ query ? '搜索结果' : hasFilters ? '筛选结果' : module.id === 'pokemon' ? '全部物种' : `${module.short}列表` }}</span>
         <small>{{ results.length }}</small>
@@ -89,6 +99,8 @@ import { isDexField, isSpeciesChange } from "@/core/pokemon/details"
 import { pokemonIconSize } from "@/core/pokemon/artwork"
 import { typeCells } from "@/core/pokemon/type-chart"
 import { fixedGroups } from "@/core/profiles/run-bun-world"
+import { categories, trainerGroups, trainerStages } from "@/core/profiles/trainer-groups"
+import { mapCode, mapName, regionName } from "@/utils/map-name"
 import { isWorldModule, worldResources } from "@/core/world/records"
 import { translatedMoveName } from "@/utils/move-name"
 import { resourceCode } from "@/utils/resource-code"
@@ -130,6 +142,11 @@ function explorerId(id: number): number {
 }
 
 const selectedEntryId = computed(() => explorerId(props.selectedId))
+const stage = ref("")
+const region = ref(-1)
+const links = computed(() => props.session?.trainerLinks)
+const linkedRegions = computed(() => Array.from(props.session!.maps.byRegion.values()).filter(group => group.some(entry =>
+  entry.events.object.some(event => event.trainer))).map(group => group[0]!.region))
 const resourceKind = computed(() => {
   const { id } = props.module
   return id === "pokemon" || id === "move" || id === "item" ? id : null
@@ -162,6 +179,19 @@ const entries = computed<ExplorerEntry[]>(() => {
   if (!session) return []
   const module = props.module.id
   if (module === "map" || module === "wild") return []
+  if (module === "trainer") {
+    return session.trainers.flatMap((original, index) => {
+      const id = index + 1
+      const group = trainerGroups.get(id)
+      const locations = links.value?.get(id) ?? []
+      if (stage.value && (group?.stage ?? "未分组") !== stage.value) return []
+      if (region.value === -2 ? locations.length : region.value >= 0 && !locations.some(({ entry }) => entry.region.id === region.value)) return []
+      const trainer = session.trainer(id)
+      const label = `${trainer.name} · ${categories[trainer.category]}`
+      const searchText = [label, original.name, group?.stage, group?.area, ...locations.map(({ entry }) => `${mapCode(entry)} ${mapName(entry)}`)].filter(Boolean).join(" · ")
+      return [{ id, label, searchText, keywords: normalizeSearch(`${resourceCode(id)} ${searchText}`) }]
+    })
+  }
   if (module === "type-chart") {
     return typeCells.map(({ id, attack, defense, label }) => ({
       id, label, searchText: `${attack} 攻击 ${defense}`,
@@ -207,7 +237,11 @@ const { searchQuery, query, filters, hasFilters, filtered, results, updateFilter
 const selectedIndex = computed(() => results.value.findIndex(item => item.id === selectedEntryId.value))
 const focusIndex = computed(() => Math.max(0, selectedIndex.value))
 
-watch([() => props.session, () => props.module.id], resetFilters)
+watch([() => props.session, () => props.module.id], () => {
+  resetFilters()
+  stage.value = ""
+  region.value = -1
+})
 watch([() => props.selectedId, () => props.session], revealSelection, { flush: "post" })
 watch([() => props.visible, () => props.module.id, query, filters], () => {
   if (list.value && (query.value || hasFilters.value)) list.value.scrollTop = 0
@@ -221,6 +255,10 @@ function scrollToSelection() {
 async function revealSelection() {
   if (props.selectedId < 0) return
   const entry = entries.value.find(item => item.id === selectedEntryId.value)
+  if (!entry && props.module.id === "trainer") {
+    stage.value = ""
+    region.value = -1
+  }
   if (filters.value.pocket && entry?.pocket !== filters.value.pocket) filters.value.pocket = 0
   if (entry) {
     if (filters.value.type !== null && !entry.types?.includes(filters.value.type)) filters.value.type = null

@@ -9,6 +9,9 @@ import { isDexField, isSpeciesChange, validateSpeciesChange, type SpeciesDetails
 import { validateTypeChange, type Multiplier } from "../pokemon/type-chart.js"
 import { isWorldChange, sameValue, validateWorldChange, worldFields, worldModules, type EncounterField, type WorldData } from "../world/records.js"
 import { MapIndex, type MapEntry } from "../map/map-repository.js"
+import { applyMapChange, isMapChange, mapOriginal, validateMapChange } from "../map/changes.js"
+import { validateTrainer, type Trainer } from "../world/trainers.js"
+import type { ObjectSprite } from "../event/sprites.js"
 import { isWildChange, validateWildBatch, wildIds, wildKey, wildKinds, type WildChange, type WildKind } from "../wild/encounters.js"
 
 export interface SessionData {
@@ -19,6 +22,8 @@ export interface SessionData {
   typeChart: Multiplier[]
   world: WorldData
   maps: MapEntry[]
+  trainers?: Trainer[]
+  sprites?: (ObjectSprite | null)[]
   wild?: WildChange[]
   document: ProjectDocument
 }
@@ -31,6 +36,7 @@ interface EditOperation {
 }
 
 function copyChange(change: ProjectChange): ProjectChange {
+  if (change.field === "trainer" || isMapChange(change)) return JSON.parse(JSON.stringify(change))
   if (isWildChange(change)) return { ...change, value: [...change.value] }
   if (change.field === "stock") return { ...change, value: [...change.value] }
   if (isSpeciesChange(change) && Array.isArray(change.value)) return { ...change, value: [...change.value] }
@@ -46,25 +52,33 @@ export class ProjectSession {
   typeChart: Multiplier[]
   world: WorldData
   readonly maps: MapIndex
+  readonly baseMaps: MapIndex
+  readonly trainers: Trainer[]
+  readonly sprites: (ObjectSprite | null)[]
   readonly wild: Map<string, number[]>
   changes: Map<string, ProjectChange>
   undoStack: EditOperation[]
   redoStack: EditOperation[]
   saved = new Map<string, ProjectChange>()
 
-  constructor({ name, species, items, moves, typeChart, world, maps, wild = [], document }: SessionData) {
+  constructor({ name, species, items, moves, typeChart, world, maps, trainers = [], sprites = [], wild = [], document }: SessionData) {
     this.name = name
     this.species = species
     this.items = items
     this.moves = moves
     this.typeChart = typeChart
     this.world = world
-    this.maps = new MapIndex(maps)
+    this.trainers = trainers
+    this.sprites = sprites
+    this.baseMaps = new MapIndex(maps)
+    const regions = new Map(Array.from(this.baseMaps.regions, ([id, region]) => [id, { ...region }]))
+    this.maps = new MapIndex(maps.map(entry => ({ ...entry, region: regions.get(entry.region.id)!, events: { ...entry.events } })))
     this.wild = new Map(wild.map(record => [wildKey(record), record.value]))
     this.changes = new Map()
     this.undoStack = []
     this.redoStack = []
     for (const change of [...document.changes, ...document.speciesChanges, ...document.itemChanges, ...document.moveChanges, ...document.worldChanges, ...document.typeChanges, ...document.wildChanges]) this.apply(change)
+    for (const change of [...document.trainerChanges, ...document.mapChanges]) this.apply(change)
     this.markSaved(name)
   }
 
@@ -88,7 +102,9 @@ export class ProjectSession {
     const document = createDocument()
     for (const entry of this.changes.values()) {
       const change = copyChange(entry)
-      if (isWildChange(change)) document.wildChanges.push(change)
+      if (isMapChange(change)) document.mapChanges.push(change)
+      else if (change.field === "trainer") document.trainerChanges.push(change)
+      else if (isWildChange(change)) document.wildChanges.push(change)
       else if (isSpeciesChange(change)) document.speciesChanges.push(change)
       else if (isItemChange(change)) document.itemChanges.push(change)
       else if (isMoveChange(change)) document.moveChanges.push(change)
@@ -126,10 +142,41 @@ export class ProjectSession {
   }
 
   changeTarget(change: ProjectChange, preferred?: number): number | undefined {
+    if (isMapChange(change)) {
+      const targets = this.mapTargets(change)
+      return preferred !== undefined && targets.includes(preferred) ? preferred : targets[0] ?? change.id
+    }
     if (isWildChange(change)) return change.id & 65535
     if (!isSpeciesChange(change) || !isDexField(change.field)) return change.id
     if (preferred && this.species[preferred - 1] && this.nationalId(preferred) === change.id) return preferred
     return this.species.find(entry => this.nationalId(entry.id) === change.id)?.id
+  }
+
+  mapTargets(change: ProjectChange): number[] {
+    if (change.field === "regionName") {
+      const region = this.baseMaps.byId.get(change.id)!.region.id
+      return (this.maps.byRegion.get(region) ?? []).map(entry => entry.id)
+    }
+    if (change.field === "cells") return this.maps.layouts.get(this.maps.byId.get(change.id)!.blocksOffset)!.map(entry => entry.id)
+    return [change.id]
+  }
+
+  trainer(id: number): Trainer {
+    const change = this.changes.get(`trainer:${id}:trainer`)
+    return change?.field === "trainer" ? change.value : this.trainers[id - 1]!
+  }
+
+  get trainerLinks() {
+    const links = new Map<number, { entry: MapEntry; slot: number }[]>()
+    for (const entry of this.maps.byId.values()) {
+      entry.events.object.forEach((event, slot) => {
+        if (!event.trainer) return
+        const locations = links.get(event.trainer) ?? []
+        locations.push({ entry, slot })
+        links.set(event.trainer, locations)
+      })
+    }
+    return links
   }
 
   pokemonArtwork(id: number): PokemonArtwork {
@@ -264,6 +311,8 @@ export class ProjectSession {
 
   original(change: ProjectChange): ProjectChange {
     const { id } = change
+    if (isMapChange(change)) return mapOriginal(this.baseMaps, change)
+    if (change.field === "trainer") return { ...change, value: this.trainers[id - 1]! }
     if (isWildChange(change)) return { ...change, value: this.wild.get(wildKey(change)) ?? [] }
     if (isSpeciesChange(change)) return { ...change, value: this.getSpecies(id).details[change.field] }
     if (change.field === "multiplier") return { ...change, value: this.typeChart[id - 1]! }
@@ -287,6 +336,7 @@ export class ProjectSession {
   apply(change: ProjectChange): void {
     const { id, field, value } = change
     const key = `${changeModule(change)}:${id}:${field}`
+    if (isMapChange(change)) applyMapChange(this.maps, this.baseMaps, change)
     if (sameValue(this.original(change).value, value)) this.changes.delete(key)
     else this.changes.set(key, copyChange(change))
   }
@@ -298,7 +348,9 @@ export class ProjectSession {
     if (change.field === "pokemonArtwork") return this.replacePokemonArtwork(change.id, change.value)
     const key = `${changeModule(change)}:${change.id}:${change.field}`
     const original = this.original(change)
-    if (isSpeciesChange(change)) validateSpeciesChange(change, original.value)
+    if (isMapChange(change)) validateMapChange(this.baseMaps, change)
+    else if (change.field === "trainer") validateTrainer(change, this.trainers[change.id - 1]!)
+    else if (isSpeciesChange(change)) validateSpeciesChange(change, original.value)
     else if (change.field === "multiplier") validateTypeChange(change)
     else if (isWorldChange(change)) validateWorldChange(change)
     else if (change.value !== original.value) {

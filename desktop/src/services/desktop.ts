@@ -1,9 +1,16 @@
-import type { ProjectCommand, ProjectResult, Theme } from "@shared/ipc/desktop"
+import type { ProjectCommand, ProjectResult, ScriptRequest, Theme } from "@shared/ipc/desktop"
 import type { ProjectSession } from "@/core/project/session"
 import type { PokemonArtwork } from "@/core/pokemon/artwork"
 
 export function getElectronVersion(): string | undefined {
   return window.RBStudioDesktop?.versions?.electron
+}
+
+export async function previewScript(request: ScriptRequest) {
+  const result = await window.RBStudioDesktop?.previewScript(request)
+  if (!result || result.code === "CANCELED") throw new Error("脚本预览不可用。")
+  if (result.code !== "OK") throw new Error(result.message)
+  return result.data.script
 }
 
 export async function importItemArtwork() {

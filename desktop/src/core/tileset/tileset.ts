@@ -14,6 +14,7 @@ export interface Tileset {
   tiles: Uint8Array
   palettes: number[][]
   blocks: Uint16Array
+  behaviors: Uint8Array
   encounterFlags: Uint8Array
 }
 
@@ -45,11 +46,9 @@ export function createTilesetReader(view: DataView) {
     }
     const blocks = new Uint16Array(count * 8)
     for (let index = 0; index < blocks.length; index++) blocks[index] = view.getUint16(blocksOffset + index * 2, true)
-    const encounterFlags = Uint8Array.from({ length: count }, (_, index) => {
-      const behavior = view.getUint8(attributesOffset + index * 2)
-      return view.getUint8(mapProfile.behaviorFlags + behavior) & 3
-    })
-    const asset = { offset, tilesOffset, palettesOffset, blocksOffset, compressed, tiles, palettes, blocks, encounterFlags }
+    const behaviors = Uint8Array.from({ length: count }, (_, index) => view.getUint8(attributesOffset + index * 2))
+    const encounterFlags = behaviors.map(behavior => view.getUint8(mapProfile.behaviorFlags + behavior) & 3)
+    const asset = { offset, tilesOffset, palettesOffset, blocksOffset, compressed, tiles, palettes, blocks, behaviors, encounterFlags }
     cache.set(offset, asset)
     return asset
   }

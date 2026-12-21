@@ -6,6 +6,7 @@ import { isWorldModule, sameValue, worldResources } from "@/core/world/records"
 import type { EditorModule, EditorResource } from "@/types"
 import type { WildLocation } from "@/types/wild-location"
 import { isWildChange } from "@/core/wild/encounters"
+import { isMapChange } from "@/core/map/changes"
 import { mapCode, mapName, regionName } from "@/utils/map-name"
 import { moveLabel } from "@/utils/move-name"
 import { pokemonLabel } from "@/utils/pokemon-name"
@@ -28,6 +29,7 @@ function resourceKey(moduleId: string, id: number, project: ProjectSession): str
 
 function resourceLabel(project: ProjectSession, tab: OpenTab): string {
   const { module, selectedId } = tab
+  if (module.id === "trainer") return `${project.trainer(selectedId).name} · ${resourceCode(selectedId)}`
   if (module.id === "wild") return `${regionName(project.maps.byId.get(selectedId)!.region)} · 遭遇`
   if (module.id === "map") {
     const entry = project.maps.byId.get(selectedId)!
@@ -58,6 +60,7 @@ export function useWorkspaceTabs(session: Ref<ProjectSession | null>, modules: [
     const keys = new Set<string>()
     if (!project) return keys
     function mark(change: ProjectChange) {
+      if (isMapChange(change)) for (const id of project!.mapTargets(change)) keys.add(`map:${id}`)
       if (isSpeciesChange(change) && isDexField(change.field)) keys.add(`dex:${change.id}`)
       else keys.add(resourceKey(changeModule(change), change.id, project!))
       if (isWildChange(change)) keys.add(`map:${change.id & 65535}`)
@@ -119,7 +122,7 @@ export function useWorkspaceTabs(session: Ref<ProjectSession | null>, modules: [
     const module = modules.find(entry => entry.id === moduleId)
     if (!module) return
     activeModuleId.value = moduleId
-    if (!session.value || (!isWorldModule(moduleId) && !["map", "wild", "pokemon", "item", "move", "type-chart"].includes(moduleId))) {
+    if (!session.value || (moduleId === "trainer" && !session.value.trainers.length) || (!isWorldModule(moduleId) && !["map", "wild", "trainer", "pokemon", "item", "move", "type-chart"].includes(moduleId))) {
       activeId.value = ""
       return
     }
@@ -147,11 +150,31 @@ export function useWorkspaceTabs(session: Ref<ProjectSession | null>, modules: [
   }
 
   function locate(target: WildLocation): void {
+    if (target.module === "trainer") {
+      if (!session.value?.trainers[target.id - 1]) return
+      keep(activeId.value)
+      open("trainer", target.id, true)
+      return
+    }
     if (!session.value?.maps.byId.has(target.id & 65535)) return
     keep(activeId.value)
     open(target.module, target.id & 65535, true)
     if (active.value) active.value.location = { ...target }
   }
+
+  watch(() => opened.value.filter(tab => tab.module.id === "wild").map(tab => session.value?.maps.byId.get(tab.selectedId)?.region.id), () => {
+    for (const tab of [...opened.value]) {
+      if (tab.module.id !== "wild" || !session.value) continue
+      const key = resourceKey("wild", tab.selectedId, session.value)
+      if (key === tab.id) continue
+      if (opened.value.some(other => other.id === key)) close(tab.id)
+      else {
+        recent.value = recent.value.map(id => id === tab.id ? key : id)
+        if (activeId.value === tab.id) activeId.value = key
+        tab.id = key
+      }
+    }
+  })
 
   function switchModule(moduleId: string, change?: ProjectChange): void {
     if (change && isWildChange(change)) {

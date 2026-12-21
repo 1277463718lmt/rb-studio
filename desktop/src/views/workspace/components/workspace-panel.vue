@@ -7,9 +7,14 @@
       :busy="busy"
       :location="location"
       :siblings="session.maps.byRegion.get(currentMap.region.id) ?? []"
+      @show-inspector="$emit('showInspector')"
       @edit="$emit('edit', $event)"
       @locate="$emit('locate', $event)"
       @select="$emit('select', $event)"
+    />
+    <TrainerEditor
+      v-else-if="module.id === 'trainer'" :session="session" :selected-id="selectedId" :busy="busy"
+      @edit="$emit('edit', $event)" @locate="$emit('locate', $event)"
     />
     <WildEditor
       v-else-if="module.id === 'wild'"
@@ -67,6 +72,7 @@ import type { WildLocation } from "@/types/wild-location"
 import type { ProjectEdit, ProjectSession } from "@/core/project/session"
 import { isWorldModule } from "@/core/world/records"
 import MapDetails from "./map-details.vue"
+import TrainerEditor from "./trainer-editor.vue"
 import WildEditor from "./wild-editor.vue"
 import PokemonEditor from "./pokemon-editor.vue"
 import ItemEditor from "./item-editor.vue"
@@ -82,7 +88,7 @@ const props = defineProps<{
   location?: WildLocation
 }>()
 
-defineEmits<{ edit: [change: ProjectEdit]; fillMoves: []; randomize: [module: "fixed" | "trade"]; select: [id: number]; locate: [target: WildLocation] }>()
+defineEmits<{ edit: [change: ProjectEdit]; fillMoves: []; randomize: [module: "fixed" | "trade"]; select: [id: number]; locate: [target: WildLocation]; showInspector: [] }>()
 
 const currentMap = computed(() => props.module.id === "map" ? props.session.maps.byId.get(props.selectedId) : undefined)
 const panel = ref<HTMLElement>()

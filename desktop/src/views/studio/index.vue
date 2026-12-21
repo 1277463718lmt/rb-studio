@@ -49,6 +49,7 @@
       :selected-id="selectedId"
       :busy="busy"
       :actions="actions"
+      @show-inspector="showInspector = true"
       @locate="locate"
       @command="execute"
       @edit="edit"
@@ -174,7 +175,7 @@ const moduleChanges = computed(() => changes.value.filter(change =>
 
 const searchUnavailable = computed(() => {
   if (!session.value) return "请先新建或打开工程"
-  return isWorldModule(activeModuleId.value) || ["map", "wild", "pokemon", "item", "move", "type-chart"].includes(activeModuleId.value) ? "" : "当前模块暂无可搜索的资源"
+  return isWorldModule(activeModuleId.value) || ["map", "wild", "trainer", "pokemon", "item", "move", "type-chart"].includes(activeModuleId.value) ? "" : "当前模块暂无可搜索的资源"
 })
 
 const electronVersion = getElectronVersion()

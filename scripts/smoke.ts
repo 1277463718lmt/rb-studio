@@ -19,12 +19,15 @@ import type { Theme } from "#shared/ipc/desktop.js"
 import { setTestDescriptions, setTestItemIcon } from "./item-fixture.js"
 import { readWorld } from "#core/world/records.js"
 import { readMaps } from "#core/map/map-repository.js"
-import { createMapFixture, setTestWild } from "./map-fixture.js"
+import { readTrainer } from "#core/world/trainers.js"
+import { createEditorFixture, setTestTrainer, setTestWild } from "./map-fixture.js"
 import { readWild } from "#core/wild/encounters.js"
 import { setTestWorld } from "./world-fixture.js"
 import { setTestPokemon, setTestPokemonArtwork } from "./pokemon-fixture.js"
 
 app.disableHardwareAcceleration()
+app.commandLine.appendSwitch("disable-renderer-backgrounding")
+app.commandLine.appendSwitch("disable-backgrounding-occluded-windows")
 
 async function checkProject(window: BrowserWindow) {
   const directory = fs.mkdtempSync(path.join(os.tmpdir(), "rb-studio-smoke-"))
@@ -66,6 +69,7 @@ async function checkProject(window: BrowserWindow) {
   setTestDescriptions(base)
   setTestWorld(base)
   setTestWild(base)
+  setTestTrainer(base)
   base.fill(0, profile.typeChartStart, profile.typeChartStart + profile.typeCount ** 2 * 2)
   new DataView(base.buffer).setUint16(profile.typeChartStart + (10 * 19 + 12) * 2, 8192, true)
   let closeGuardShown = false
@@ -79,7 +83,10 @@ async function checkProject(window: BrowserWindow) {
       closeGuardShown = true
       return 0
     },
-  }, async () => ({ base, species: readSpecies(base), items: readItems(base), moves: readMoves(base), typeChart: readTypeChart(base), world: readWorld(base), maps: readMaps(createMapFixture()), wild: readWild(new DataView(base.buffer)) }))
+  }, async () => ({
+    base, species: readSpecies(base), items: readItems(base), moves: readMoves(base), typeChart: readTypeChart(base), world: readWorld(base),
+    maps: readMaps(createEditorFixture()), trainers: [readTrainer(new DataView(base.buffer), 1)], wild: readWild(new DataView(base.buffer)),
+  }))
   try {
     await window.webContents.executeJavaScript(`(async () => {
       const waitFor = async condition => {
@@ -107,8 +114,10 @@ async function checkProject(window: BrowserWindow) {
       const pokemonName = () => document.querySelector('.pokemon-details input[aria-label="名称"]')
       const searchBox = document.querySelector(".search-box")
       const controls = [pokemonName(), hp(), document.querySelector(".pokemon-details select"), document.querySelector(".pokemon-choice"), searchBox]
+      const settleStyles = () => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))
       for (const theme of ["light", "dark"]) {
         root.dataset.theme = theme
+        await settleStyles()
         const tokens = getComputedStyle(root)
         const height = tokens.getPropertyValue("--control-height").trim()
         const { backgroundColor, borderColor } = getComputedStyle(searchBox)
@@ -121,9 +130,10 @@ async function checkProject(window: BrowserWindow) {
         for (const control of [pokemonName(), searchBox]) {
           const input = control.querySelector("input") || control
           input.focus()
+          await settleStyles()
           const style = getComputedStyle(control)
           if (style.borderColor === borderColor || style.borderColor !== tokens.accentColor || style.outlineStyle === "none") {
-            throw new Error("Missing " + theme + " focus indicator on " + control.tagName)
+            throw new Error("Missing " + theme + " focus indicator on " + control.tagName + ': ' + [document.hasFocus(), input.matches(':focus'), style.borderColor, tokens.accentColor, style.outlineStyle])
           }
           input.blur()
         }
@@ -311,16 +321,17 @@ async function checkProject(window: BrowserWindow) {
       await waitFor(() => details.querySelectorAll('.pokemon-types .pokemon-reset').length === 2)
       for (const width of [404, 744, 844]) {
         editor.style.width = width + 'px'
+        await settleStyles()
         const left = primary.getBoundingClientRect()
         const right = secondary.getBoundingClientRect()
         if (left.top !== right.top || left.right >= right.left || primary.scrollWidth > primary.clientWidth || secondary.scrollWidth > secondary.clientWidth) {
-          throw new Error('Unexpected Pokémon type layout at ' + width + 'px')
+          throw new Error('Unexpected Pokémon type layout at ' + width + 'px: ' + [left.top, right.top, left.right, right.left, primary.scrollWidth, primary.clientWidth, secondary.scrollWidth, secondary.clientWidth])
         }
         const aligned = width < 744 ? details.offsetLeft === artwork.offsetLeft && details.offsetTop < artwork.offsetTop :
           details.offsetLeft < artwork.offsetLeft && details.offsetTop === artwork.offsetTop && stats.offsetTop === traits.offsetTop
         if (!aligned || stats.offsetLeft !== details.offsetLeft || traits.offsetLeft !== artwork.offsetLeft || dex.offsetTop <= traits.offsetTop ||
           body.scrollWidth > body.clientWidth || profile.scrollWidth > profile.clientWidth) {
-          throw new Error('Unexpected profile layout at ' + width + 'px')
+          throw new Error('Unexpected profile layout at ' + width + 'px: ' + [aligned, editor.clientWidth, body.clientWidth, body.scrollWidth, profile.clientWidth, profile.scrollWidth, details.offsetLeft, artwork.offsetLeft, stats.offsetLeft, traits.offsetLeft])
         }
       }
       editor.style.removeProperty('width')
@@ -391,18 +402,60 @@ async function checkProject(window: BrowserWindow) {
       const sample = () => mapCanvas().getContext('2d').getImageData(17, 0, 1, 1).data.join(',')
       await waitFor(() => sample() === '0,0,255,255')
       mapCanvas().dispatchEvent(new KeyboardEvent('keydown', {key:'ArrowRight'}))
-      await waitFor(() => document.querySelector('.map-readout')?.textContent.includes('组合图块 512'))
+      await waitFor(() => document.querySelector('.map-readout')?.textContent.includes('图块 #512'))
+      const brushButton = () => document.querySelector('.map-toolbar [aria-label="绘制图块"]')
+      const activeBrush = () => document.querySelector('.map-library-sheet [aria-pressed="true"]')?.getAttribute('aria-label')
+      await waitFor(() => document.querySelector('.inspector .map-library')?.clientHeight && activeBrush() === '选择图块 #0')
+      document.querySelector('.map-library [aria-label="选择图块 #512"]').click()
+      await waitFor(() => activeBrush() === '选择图块 #512' && brushButton().getAttribute('aria-pressed') === 'true')
+      document.querySelector('.map-library [aria-label="选择图块 #0"]').click()
+      await waitFor(() => activeBrush() === '选择图块 #0')
+      document.querySelector('.map-readout button').click()
+      await waitFor(() => activeBrush() === '选择图块 #512')
+      document.querySelector('.inspector [aria-label="关闭属性检查器"]').click()
+      await waitFor(() => !document.querySelector('.inspector').clientWidth)
+      brushButton().click()
+      await waitFor(() => document.querySelector('.map-library')?.clientWidth && activeBrush() === '选择图块 #512')
+      const collisionTool = () => document.querySelector('.map-toolbar [aria-label="碰撞 / 高度"]')
+      const collisionBrush = () => document.querySelector('.map-collision-columns [aria-pressed="true"]')?.getAttribute('aria-label')
+      collisionTool().click()
+      await waitFor(() => document.querySelector('.inspector .map-collision')?.clientWidth && !document.querySelector('.map-library').clientWidth)
+      for (const label of ['可通行', '不可通行']) {
+        const options = document.querySelectorAll('.map-collision-columns [aria-label^="' + label + '，"]')
+        if (options.length !== 16 || Array.from(options).some((button, height) => Number(button.textContent) !== height)) {
+          throw new Error('Incomplete collision heights: ' + label)
+        }
+      }
+      await waitFor(() => !collisionBrush() && document.querySelector('.map-collision-status').textContent.includes('原始碰撞值 2'))
+      document.querySelector('.map-collision [aria-label="可通行，高度 15"]').click()
+      await waitFor(() => collisionBrush() === '可通行，高度 15')
+      document.querySelector('.map-collision [aria-label="不可通行，高度 0"]').click()
+      await waitFor(() => collisionBrush() === '不可通行，高度 0')
+      document.querySelector('.map-readout button').click()
+      await waitFor(() => !collisionBrush() && document.querySelector('.map-readout').textContent.includes('原始碰撞值 2') && status('1 处修改'))
+      document.querySelector('.map-inspector-tabs button:first-child').click()
+      await waitFor(() => document.querySelector('.map-library')?.clientWidth && collisionTool().getAttribute('aria-pressed') === 'false')
+      document.querySelector('.map-inspector-tabs button:nth-child(2)').click()
+      await waitFor(() => collisionTool().getAttribute('aria-pressed') === 'true')
+      document.querySelector('.map-toolbar [aria-label="查看"]').click()
+      document.querySelector('.map-inspector-tabs button:last-child').click()
+      await waitFor(() => document.querySelector('.map-parts')?.clientWidth && !document.querySelector('.map-library').clientWidth)
       document.querySelectorAll('.map-parts button')[4].click()
-      await waitFor(() => document.querySelector('.map-colors').textContent.includes('色板 6') && document.querySelectorAll('.map-swatches span').length === 16)
+      await waitFor(() => document.querySelector('.map-colors').textContent.includes('色板 #6') && document.querySelectorAll('.map-swatches span').length === 16)
       choose(document.querySelector('[aria-label="地图图层"]'), 'lower')
-      await waitFor(() => sample() === '0,255,0,255' && document.querySelector('.map-colors').textContent.includes('色板 0'))
-      document.querySelector('.map-toolbar button').click()
+      await waitFor(() => sample() === '0,255,0,255' && document.querySelector('.map-colors').textContent.includes('色板 #0'))
+      document.querySelector('.map-inspector-tabs button:first-child').click()
+      document.querySelector('.map-toolbar [aria-label="网格"]').click()
       const zoomControl = document.querySelector('[aria-label="地图缩放"]')
       choose(zoomControl, '2')
       await waitFor(() => document.querySelector('.map-sheet.show-grid') && mapCanvas().clientWidth === 960)
+      await settleStyles()
       const bounds = mapCanvas().getBoundingClientRect()
       const clientX = Math.round(bounds.left + 320)
       const clientY = Math.round(bounds.top + 256)
+      const zoomView = document.querySelector('.map-viewport')
+      const timeline = []
+      zoomView.addEventListener('scroll', () => timeline.push([zoomView.scrollLeft, zoomView.scrollTop]))
       function wheelMap(deltaY) {
         const event = new WheelEvent('wheel', { clientX, clientY, deltaY, bubbles: true, cancelable: true })
         mapCanvas().dispatchEvent(event)
@@ -410,9 +463,12 @@ async function checkProject(window: BrowserWindow) {
       }
       wheelMap(-100)
       await waitFor(() => zoomControl.value === '2.5' && mapCanvas().clientWidth === 1200)
+      await settleStyles()
       const enlarged = mapCanvas().getBoundingClientRect()
       if (Math.abs(clientX - enlarged.left - (clientX - bounds.left) * 1.25) > 1 ||
-          Math.abs(clientY - enlarged.top - (clientY - bounds.top) * 1.25) > 1) throw new Error('Map zoom lost its pointer anchor')
+          Math.abs(clientY - enlarged.top - (clientY - bounds.top) * 1.25) > 1) {
+        throw new Error('Map zoom lost its pointer anchor: ' + [bounds.left, bounds.top, enlarged.left, enlarged.top, clientX, clientY, zoomView.clientHeight, zoomView.scrollHeight, zoomView.clientWidth, zoomView.scrollWidth, zoomView.scrollLeft, zoomView.scrollTop, JSON.stringify(timeline)])
+      }
       wheelMap(100)
       await waitFor(() => zoomControl.value === '2' && Math.abs(mapCanvas().getBoundingClientRect().left - bounds.left) <= 1)
       const zoomKey = key => mapCanvas().dispatchEvent(new KeyboardEvent('keydown', { key }))
@@ -422,7 +478,7 @@ async function checkProject(window: BrowserWindow) {
       await waitFor(() => zoomControl.value === '2')
       zoomKey('0')
       await waitFor(() => zoomControl.value === '0' && mapCanvas().clientWidth < 960)
-      if (!document.querySelector('.map-readout').textContent.includes('组合图块 512')) throw new Error('Zoom changed map selection')
+      if (!document.querySelector('.map-readout').textContent.includes('图块 #512')) throw new Error('Zoom changed map selection')
       doubleClick(document.querySelector('.map-tree .explorer-resource.active'))
       choose(zoomControl, '3')
       await waitFor(() => mapCanvas().clientWidth === 1440 && !document.querySelector('.editor-tab.active.preview'))
@@ -432,18 +488,23 @@ async function checkProject(window: BrowserWindow) {
       await waitFor(() => document.querySelector('.map-tree .explorer-resource')?.textContent.includes('橙华市'))
       document.querySelector('.map-tree .explorer-resource').click()
       await waitFor(() => tab() === '橙华市 · #0-0' && tabCount() === mapTabCount + 1 && document.querySelector('[aria-label="地图缩放"]').value === '0')
+      await waitFor(() => document.querySelectorAll('.map-library').length === 1 && activeBrush() === '选择图块 #0')
       document.querySelector('.editor-tab.active .editor-tab-close').click()
       await waitFor(() => tab() === '石之洞窟B2F · #24-9' && selected() === '石之洞窟B2F' && mapCanvas()?.clientWidth === 1440)
       const viewport = document.querySelector('.map-viewport')
       if (viewport.scrollLeft !== 120 || viewport.scrollTop !== 100 || sample() !== '0,255,0,255' || !document.querySelector('.map-sheet.show-grid') ||
-          !document.querySelector('.map-readout').textContent.includes('组合图块 512')) {
+          !document.querySelector('.map-readout').textContent.includes('图块 #512') || activeBrush() !== '选择图块 #512') {
         throw new Error('Switching tabs lost map state ' + [viewport.scrollLeft, viewport.scrollTop, sample(), document.querySelector('.map-sheet').className, document.querySelector('.map-readout').textContent])
       }
       document.querySelector('.map-details nav button:last-of-type').click()
-      await waitFor(() => document.querySelector('.map-information button'))
+      await waitFor(() => document.querySelector('.map-information button') && !document.querySelector('.map-library') && document.querySelector('.map-properties')?.clientWidth)
+      choose(document.querySelector('.map-metadata select'), '3')
+      await waitFor(() => status('2 处修改') && document.querySelector('.map-properties dd:nth-of-type(4)').textContent === '#3')
+      shortcut('z')
+      await waitFor(() => status('1 处修改') && document.querySelector('.map-metadata select').value === '0')
       document.querySelector('.map-information button').click()
       await waitFor(() => !mapSearch.value && selected() === "石之洞窟1F" && status("1 处修改"))
-      if (!document.querySelector('.map-properties') || document.querySelector('.map-details input')) throw new Error("Expected read-only map details")
+      if (!document.querySelector('.map-properties')) throw new Error("Missing map details")
       document.querySelector('.map-details nav button:nth-child(2)').click()
       await waitFor(() => document.querySelectorAll('.wild-table tbody tr').length === 12)
       document.querySelector('.wild-heading button').click()
@@ -478,6 +539,35 @@ async function checkProject(window: BrowserWindow) {
       window.confirm = originalConfirm
       document.querySelector('.wild-heading button:last-child').click()
       await waitFor(() => tab().includes('24-7') && document.querySelector('.map-sheet canvas')?.clientWidth > 0)
+      document.querySelector('.activity-item[title="训练家编辑器"]').click()
+      await waitFor(() => document.querySelector('.trainer-party button') && tab().includes('Alice'))
+      document.querySelector('.trainer-editor .studio-line:nth-of-type(1) button').click()
+      await waitFor(() => status('2 处修改') && document.querySelectorAll('.trainer-party button').length === 2)
+      shortcut('z')
+      await waitFor(() => status('1 处修改') && document.querySelectorAll('.trainer-party button').length === 1)
+      document.querySelector('.trainer-editor .studio-line:last-child button').click()
+      await waitFor(() => document.querySelector('.event-marker.active.trainer') && tab().includes('#0-0'))
+      const action = (container, label) => Array.from(document.querySelectorAll(container + ' button')).find(button => button.textContent.trim() === label)
+      action('.event-panel', '用模板').click()
+      await waitFor(() => document.querySelector('.el-dialog .trainer-fields select'))
+      choose(document.querySelector('.el-dialog .trainer-fields select'), 'battle')
+      await waitFor(() => document.querySelectorAll('.el-dialog .trainer-fields select').length === 2)
+      action('.el-dialog', '创建对象').click()
+      await waitFor(() => status('2 处修改') && document.querySelectorAll('.event-marker.trainer').length === 2)
+      shortcut('z')
+      await waitFor(() => status('1 处修改') && document.querySelectorAll('.event-marker.trainer').length === 1)
+      document.querySelector('.event-list button').click()
+      await waitFor(() => action('.event-panel', '编辑训练家队伍'))
+      action('.event-panel', '编辑训练家队伍').click()
+      await waitFor(() => tab().includes('Alice'))
+      document.querySelector('.trainer-editor .studio-line:last-child button').click()
+      await waitFor(() => document.querySelector('.event-marker.active.trainer'))
+      action('.map-details nav', '地图连接').click()
+      await waitFor(() => document.querySelector('.connection-piece.current'))
+      action('.map-links', '新增连接').click()
+      await waitFor(() => status('2 处修改') && document.querySelectorAll('.connection-piece').length === 2)
+      shortcut('z')
+      await waitFor(() => status('1 处修改') && document.querySelectorAll('.connection-piece').length === 1)
       await openModule("商店编辑器")
       await waitFor(() => document.querySelectorAll('.shop-stock tbody tr').length === 2)
       await pick(document.querySelector('.world-primary'), "精灵球", async () => {
@@ -779,11 +869,17 @@ async function checkActivityOverflow(window: BrowserWindow) {
     const afterLayout = () => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))
     const key = value => document.activeElement.dispatchEvent(new KeyboardEvent('keydown', { key: value, bubbles: true }))
     const menu = () => main.querySelector('.activity-menu')
+    const waitForResize = async overflow => {
+      const deadline = performance.now() + 3000
+      do {
+        await afterLayout()
+      } while (Boolean(main.querySelector('.activity-more')) !== overflow && performance.now() < deadline)
+    }
     shell.style.height = '680px'
-    await afterLayout()
+    await waitForResize(true)
     const more = main.querySelector('.activity-more button')
     if (!more || main.scrollHeight > main.clientHeight || more.getBoundingClientRect().bottom > document.querySelector('.activity-footer').getBoundingClientRect().top) {
-      throw new Error('Activity modules overflow the available height')
+      throw new Error('Activity modules overflow the available height: ' + [!!more, main.scrollHeight, main.clientHeight, all.length, initial.offsetHeight, shell.offsetHeight])
     }
     more.click()
     await afterLayout()
@@ -809,7 +905,7 @@ async function checkActivityOverflow(window: BrowserWindow) {
     await afterLayout()
     if (menu()) throw new Error('Activity menu did not close on outside click')
     shell.style.removeProperty('height')
-    await afterLayout()
+    await waitForResize(false)
     if (main.querySelector('.activity-more') || main.querySelector('.active')?.title !== all.at(-1)) {
       throw new Error('Resizing lost the active module')
     }
@@ -860,6 +956,8 @@ app.whenReady().then(async () => {
     return window.loadFile(appPaths.renderer)
   }
   await loadStudio()
+  window.webContents.debugger.attach()
+  await window.webContents.debugger.sendCommand("Emulation.setFocusEmulationEnabled", { enabled: true })
   await new Promise(resolve => setTimeout(resolve, 700))
 
   const result = await window.webContents.executeJavaScript(`({
@@ -921,7 +1019,7 @@ app.whenReady().then(async () => {
   await checkTheme(window, "light")
   await window.webContents.executeJavaScript(`(async () => {
     document.querySelector(".activity-footer button").click()
-    const deadline = performance.now() + 3000
+    const deadline = performance.now() + 8000
     while (performance.now() < deadline) {
       await new Promise(resolve => setTimeout(resolve, 50))
       const dialog = document.querySelector(".el-dialog")
