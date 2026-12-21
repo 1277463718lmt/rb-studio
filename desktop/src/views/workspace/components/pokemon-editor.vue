@@ -44,6 +44,10 @@
               {{ mega ? '开启' : '关闭' }}
             </label>
           </PokemonField>
+          <details>
+            <summary>属性与形态填写说明</summary>
+            <p>单属性请将两个属性设为相同。Mega 形态只标记当前物种，触发条件在原物种的「进化」中设置。</p>
+          </details>
         </section>
         <PokemonArtworkPanel
           :species="species" :artwork="artwork" :busy="busy"
@@ -63,8 +67,30 @@
             </PokemonField>
           </section>
         </div>
-        <section class="pokemon-dex">
-          <h2>图鉴资料<small>同一全国图鉴编号共享分类、身高和体重</small></h2>
+        <section v-for="group in growthGroups" :key="group.title" class="pokemon-growth">
+          <h2>{{ group.title }}</h2>
+          <PokemonField
+            v-for="row in group.rows" :key="row.key" :label="row.label" :value="row.value" :original="row.original"
+            :original-label="row.choices?.get(row.original)" :busy="busy" @restore="update(row.key, row.original)"
+          >
+            <select
+              v-if="row.choices" :aria-label="row.label" :value="row.value" :disabled="busy"
+              :title="row.key === 'growthRate' ? '成长类型 · 满级所需累计经验值' : undefined"
+              @change="update(row.key, Number(($event.target as HTMLSelectElement).value))"
+            >
+              <option v-for="[id, label] in row.choices" :key="id" :value="id">{{ label }}</option>
+            </select>
+            <input
+              v-else type="number" min="0" :max="row.maximum" required
+              :aria-label="row.label" :value="row.value" :disabled="busy"
+              @change="commitNumber(row.key, $event)" @keydown.enter="($event.target as HTMLInputElement).blur()"
+            />
+          </PokemonField>
+        </section>
+      </div>
+      <div v-else-if="active === '图鉴资料'" class="pokemon-profile pokemon-dex">
+        <section>
+          <h2>图鉴编号<small>仅修改当前物种的关联</small></h2>
           <div class="pokemon-dex-fields">
             <PokemonField
               :label="speciesLabels.nationalId" :original="species.dex" :value="nationalId" :busy="busy"
@@ -86,8 +112,23 @@
               />
               <small v-if="!hoennId">未收录</small>
             </PokemonField>
+          </div>
+        </section>
+        <section :key="nationalId">
+          <h2>图鉴条目 <small>全国图鉴 {{ resourceCode(nationalId) }}</small></h2>
+          <details v-if="linkedSpecies.length > 1" class="pokemon-dex-links">
+            <summary>共用此条目的 {{ linkedSpecies.length }} 个物种将同步修改分类、身高、体重和描述</summary>
+            <ul>
+              <li v-for="entry in linkedSpecies" :key="entry.id" :aria-current="entry.id === selectedId">
+                <PixelImage :pixels="session.pokemonIcon(entry.id)" :size="pokemonIconSize" aria-hidden="true" />
+                <code>{{ resourceCode(entry.id) }}</code> {{ pokemonLabel(session, entry.id) }}
+              </li>
+            </ul>
+          </details>
+          <p v-else class="pokemon-dex-single">仅当前物种使用此条目</p>
+          <div class="pokemon-dex-fields">
             <PokemonField
-              :key="nationalId" :label="categoryField.label" :original="dexOriginal.category" :value="category" :busy="busy"
+              :label="categoryField.label" :original="dexOriginal.category" :value="category" :busy="busy"
               @restore="update('category', dexOriginal.category)"
             >
               <GameTextInput :field="categoryField" :value="category" :busy="busy" @update="update('category', $event)" />
@@ -106,11 +147,12 @@
               </PokemonField>
             </div>
           </div>
-          <details>
-            <summary>属性与图鉴填写说明</summary>
-            <p>单属性请将两个属性设为相同。丰缘编号为 0 表示未收录。Mega 形态只标记当前物种，触发条件在原物种的「进化」中设置。</p>
-            <p>切换全国图鉴编号会显示对应图鉴资料，已编辑的资料保留在原编号下。</p>
-          </details>
+          <PokemonField
+            class="pokemon-dex-description" :label="speciesLabels.dexDescription" :original="dexOriginal.dexDescription"
+            :value="description" :busy="busy" @restore="update('dexDescription', dexOriginal.dexDescription)"
+          >
+            <GameTextInput :field="speciesTextFields.dexDescription" :value="description" :busy="busy" @update="update('dexDescription', $event)" />
+          </PokemonField>
         </section>
       </div>
       <PokemonEvolutions
@@ -139,8 +181,8 @@ import { computed, ref } from "vue"
 import PixelImage from "@/components/pixel-image/index.vue"
 import TypeIcon from "@/components/type-icon/index.vue"
 import { itemIconSize } from "@/core/item/icon"
-import { renderFrame, spriteSize } from "@/core/pokemon/artwork"
-import { speciesLabels, speciesTextFields, type SpeciesChange, type SpeciesField } from "@/core/pokemon/details"
+import { pokemonIconSize, renderFrame, spriteSize } from "@/core/pokemon/artwork"
+import { growthFields, speciesLabels, speciesTextFields, type GrowthField, type SpeciesChange, type SpeciesField } from "@/core/pokemon/details"
 import { profile } from "@/core/profiles/run-bun"
 import type { ProjectEdit, ProjectSession } from "@/core/project/session"
 import { pokemonLabel, translatedPokemonName } from "@/utils/pokemon-name"
@@ -159,17 +201,18 @@ import TypeSelect from "./type-select.vue"
 
 const props = defineProps<{ session: ProjectSession; selectedId: number; busy: boolean }>()
 const emit = defineEmits<{ edit: [change: ProjectEdit]; fillMoves: []; locate: [target: WildLocation] }>()
-const tabs = ["基础资料", "升级技能", "可学习技能", "进化", "分布地点"] as const
+const tabs = ["基础资料", "图鉴资料", "升级技能", "可学习技能", "进化", "分布地点"] as const
 const active = ref<typeof tabs[number]>("基础资料")
 const species = computed(() => props.session.getSpecies(props.selectedId))
 const artwork = computed(() => props.session.pokemonArtwork(props.selectedId))
 const sprite = computed(() => renderFrame(artwork.value.frontSprite, artwork.value.normalPalette))
 const { types: typeOptions, ability, items, nationalDex } = usePokemonOptions(props)
-const nameField = speciesTextFields[0]!
-const categoryField = speciesTextFields[1]!
+const { speciesName: nameField, category: categoryField } = speciesTextFields
 const name = computed(() => props.session.speciesValue(props.selectedId, "speciesName"))
 const category = computed(() => props.session.speciesValue(props.selectedId, "category"))
 const nationalId = computed(() => props.session.nationalId(props.selectedId))
+const linkedSpecies = computed(() => props.session.species.filter(entry => props.session.nationalId(entry.id) === nationalId.value))
+const description = computed(() => props.session.speciesValue(props.selectedId, "dexDescription"))
 const dexOriginal = computed(() => props.session.getSpecies(nationalId.value).details)
 const hoennId = computed(() => props.session.speciesValue(props.selectedId, "hoennId"))
 const mega = computed(() => props.session.speciesValue(props.selectedId, "mega"))
@@ -178,25 +221,40 @@ const traits = computed(() => [
   { title: "特性", rows: rows(["ability1", "ability2", "abilityHidden"]), options: ability, withIcon: false },
   { title: "携带道具", rows: rows(["itemCommon", "itemRare"]), options: items.value, withIcon: true },
 ])
+const growthGroups = computed(() => [
+  { title: "成长资料", rows: growthRows(["catchRate", "expYield", "friendship", "growthRate"]) },
+  { title: "繁育资料", rows: growthRows(["genderRatio", "eggGroup1", "eggGroup2", "eggCycles"]) },
+])
 const metrics = computed(() => (["height", "weight"] as const).map(key => ({
   key, original: dexOriginal.value[key], value: props.session.speciesValue(props.selectedId, key),
   label: speciesLabels[key], unit: key === "height" ? "m" : "kg",
 })))
 const types = computed(() => [...new Set(attributes.value.map(row => row.value))])
 
-function rows(keys: ("type1" | "type2" | "ability1" | "ability2" | "abilityHidden" | "itemCommon" | "itemRare")[]) {
+function rows<Key extends "type1" | "type2" | "ability1" | "ability2" | "abilityHidden" | "itemCommon" | "itemRare" | GrowthField>(keys: Key[]) {
   return keys.map(key => ({
     key, label: speciesLabels[key], original: species.value.details[key], value: props.session.speciesValue(props.selectedId, key),
   }))
+}
+
+function growthRows(keys: GrowthField[]) {
+  return rows(keys).map(row => {
+    const definition = growthFields[row.key]
+    return {
+      ...row,
+      choices: "choices" in definition ? definition.choices : undefined,
+      maximum: "maximum" in definition ? definition.maximum : undefined,
+    }
+  })
 }
 
 function update(field: SpeciesField, value: SpeciesChange["value"]): void {
   emit("edit", { id: props.session.speciesKey(props.selectedId, field), field, value })
 }
 
-function commitNumber(field: "hoennId" | "height" | "weight", event: Event): void {
+function commitNumber(field: "hoennId" | "height" | "weight" | GrowthField, event: Event): void {
   const input = event.target as HTMLInputElement
-  const scale = field === "hoennId" ? 1 : 10
+  const scale = field === "height" || field === "weight" ? 10 : 1
   update(field, input.valueAsNumber * scale)
   input.value = String(props.session.speciesValue(props.selectedId, field) / scale)
 }

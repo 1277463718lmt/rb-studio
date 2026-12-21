@@ -15,6 +15,12 @@
   border-bottom: var(--divider);
 }
 
+.menu-popover.tab-context-menu {
+  position: fixed;
+  max-height: 100vh;
+  overflow-y: auto;
+}
+
 .editor-tab {
   flex: none;
   display: flex;
@@ -30,7 +36,7 @@
     background: var(--surface-canvas);
     color: var(--text-active);
   }
-  &.preview .editor-tab-label span { font-style: italic; }
+  &.preview .editor-tab-label > span:last-child { font-style: italic; }
   &:not(.active, .dirty, :hover, :focus-within) .editor-tab-close { opacity: 0; }
   &.dirty .editor-tab-close:not(:hover, :focus-visible) {
     .app-icon { display: none; }
@@ -52,7 +58,15 @@
   gap: var(--space-2);
   padding: 0 var(--space-2) 0 var(--space-3);
   .app-icon { flex: none; color: var(--accent); font-size: var(--icon-default); }
-  span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  > span:last-child {
+    min-width: 0;
+    margin-inline: calc(-1 * var(--space-1));
+    padding-inline: var(--space-1);
+    line-height: var(--control-small);
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
 }
 
 .editor-tab-close {
@@ -938,7 +952,7 @@
   gap: var(--space-2);
   min-width: 0;
 
-  > input, > .pokemon-choice { width: 100%; min-width: 0; }
+  > input, > select, > .pokemon-choice { width: 100%; min-width: 0; }
   > small { white-space: nowrap; }
   &:has([aria-invalid="true"]) {
     flex-wrap: wrap;
@@ -968,7 +982,48 @@
 }
 
 .pokemon-traits section + section { margin-top: var(--space-2); }
-.pokemon-dex { grid-column: 1 / -1; }
+.pokemon-profile.pokemon-dex {
+  grid-template-columns: minmax(0, 1fr);
+  .pokemon-dex-links, .pokemon-dex-single { margin: 0 0 var(--space-2); }
+}
+
+.pokemon-dex-links {
+  summary { color: var(--accent); }
+  ul {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
+    margin: var(--space-2) 0;
+    padding: var(--space-1) var(--space-2);
+    background: var(--surface-panel);
+    max-height: 9rem;
+    overflow: auto;
+  }
+  li { display: flex; align-items: center; gap: var(--space-2); }
+  li[aria-current="true"] { color: var(--text-active); font-weight: var(--weight-semibold); }
+  canvas { image-rendering: pixelated; }
+}
+
+.pokemon-dex-description {
+  margin-top: var(--space-2);
+  grid-template-columns: minmax(0, 1fr) var(--control-small);
+  > span, .pokemon-reset { grid-row: 1; }
+  .pokemon-reset { grid-column: 2; }
+  .pokemon-control {
+    grid-column: 1 / -1;
+    flex-direction: column;
+    align-items: end;
+    gap: var(--space-1);
+  }
+  textarea {
+    width: 100%;
+    height: auto;
+    min-height: 8em;
+    padding: var(--space-2);
+    font-family: var(--font-mono);
+    resize: vertical;
+  }
+  &.changed textarea { color: var(--accent); }
+}
 .pokemon-metrics {
   --label-width: 2.4em;
   display: grid;

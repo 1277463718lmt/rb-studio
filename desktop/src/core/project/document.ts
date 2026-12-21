@@ -58,7 +58,7 @@ export interface ProjectDocument {
   mapChanges: MapChange[]
 }
 
-export const formatVersion = 13
+export const formatVersion = 15
 
 /** 创建绑定当前 ROM 指纹的差异工程文档。 */
 export function createDocument(changes: PokemonStatChange[] = [], itemChanges: ItemChange[] = [], moveChanges: MoveChange[] = []): ProjectDocument {

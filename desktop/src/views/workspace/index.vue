@@ -88,6 +88,6 @@ defineEmits<{
   locate: [target: WildLocation]
   activate: [id: string]
   keep: [id: string]
-  close: [id: string]
+  close: [ids: string | string[]]
 }>()
 </script>

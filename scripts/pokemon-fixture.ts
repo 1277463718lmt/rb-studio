@@ -9,6 +9,8 @@ export function setTestPokemon(base: Uint8Array): void {
   base.fill(0, profile.evolutionStart, profile.evolutionStart + profile.evolutionSlots * profile.evolutionStride * profile.speciesCount)
   base.set([1, 0, 1, 0, 2, 0, 3, 0, 255, 255, 0, 0], 0x900)
   base.set([15, 0, 255, 255], 0x920)
+  base.set(encodeGameText("A seed.\nIt grows."), 0x70000)
+  base.set(encodeGameText("An electric mouse."), 0x70020)
   for (let index = 0; index < profile.speciesCount; index++) {
     const id = index + 1
     const name = id === 1 ? "Bulbasaur" : id === 25 || id === 1020 ? "Pikachu" : `Test${id}`
@@ -20,8 +22,12 @@ export function setTestPokemon(base: Uint8Array): void {
     base.set(encodeGameText(dex === 25 ? "Mouse" : "Seed"), dexStart)
     view.setUint16(dexStart + 14, dex === 25 ? 4 : 7, true)
     view.setUint16(dexStart + 16, dex === 25 ? 60 : 69, true)
+    view.setUint32(dexStart + 0x14, romPointerBase + (dex === 25 ? 0x70020 : 0x70000), true)
     const start = profile.speciesStart + index * profile.speciesStride
     base.fill(0, start + 6, start + 30)
+    base[start + 8] = 45
+    view.setUint16(start + 10, 64, true)
+    base.set([31, 20, 70, 3, 1, 7], start + 18)
     base[start + profile.speciesFlagsOffset] = id === 2 ? 0xa7 : 0xa3
     view.setUint32(levelUpPointers + index * 4, romPointerBase + 0x900, true)
     view.setUint32(profile.teachPointers + index * 4, romPointerBase + 0x920, true)

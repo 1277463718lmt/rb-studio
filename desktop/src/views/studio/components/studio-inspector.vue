@@ -62,6 +62,7 @@
         <span v-else-if="isWildChange(change)">{{ !change.value.length ? '已删除' : session.wild.has(wildKey(change)) ? '已修改' : '已新增' }}</span>
         <span v-else-if="change.field === 'trainer'">{{ change.value.party.length }} 只</span>
         <span v-else-if="change.field === 'mega'">{{ change.value ? '开启' : '关闭' }}</span>
+        <span v-else-if="isGrowthField(change.field)" class="studio-growth-change">{{ changeTitle(change) }}</span>
         <span v-else-if="change.field === 'stock'">{{ change.value.length }} 件</span>
         <span v-else-if="Array.isArray(change.value)">已修改</span>
         <span v-else-if="change.field === 'roamingRate'">{{ roamingRates.get(change.value) }}</span>
@@ -77,7 +78,7 @@
 import { computed } from "vue"
 import { profile } from "@/core/profiles/run-bun.js"
 import { stats } from "@/core/pokemon/stats.js"
-import { isDexField, isSpeciesChange, speciesLabels } from "@/core/pokemon/details"
+import { growthFields, isDexField, isGrowthField, isSpeciesChange, speciesLabels } from "@/core/pokemon/details"
 import { isArtworkField } from "@/core/pokemon/artwork"
 import { pokemonLabel } from "@/utils/pokemon-name"
 import { resourceCode } from "@/utils/resource-code"
@@ -115,7 +116,12 @@ const labels: Record<string, string> = {
 
 function changeTitle(change: ProjectChange): string {
   if (change.field === "trainer" || change.field === "artwork" || isArtworkField(change.field) || Array.isArray(change.value)) return labels[change.field]!
-  return `${props.session!.original(change).value} → ${change.value}`
+  const original = props.session!.original(change).value
+  if (isGrowthField(change.field)) {
+    const definition = growthFields[change.field]
+    if ("choices" in definition) return `${definition.choices.get(Number(original))} → ${definition.choices.get(Number(change.value))}`
+  }
+  return `${original} → ${change.value}`
 }
 
 function restore(change: ProjectChange): void {

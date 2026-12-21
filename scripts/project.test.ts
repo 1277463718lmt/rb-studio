@@ -6,7 +6,7 @@ import { test } from "node:test"
 import { decode, encode } from "fast-png"
 import { strToU8, unzipSync, zipSync } from "fflate"
 import { ProjectSession } from "#core/project/session.js"
-import { createDocument, buildRom, validateDocument, type PokemonStatChange } from "#core/project/document.js"
+import { createDocument, buildRom, formatVersion, validateDocument, type PokemonStatChange } from "#core/project/document.js"
 import { profile } from "#core/profiles/run-bun.js"
 import { mapProfile } from "#core/profiles/run-bun-map.js"
 import { mapId, MapIndex, readMaps } from "#core/map/map-repository.js"
@@ -21,7 +21,7 @@ import { readTypeChart, typeCells } from "#core/pokemon/type-chart.js"
 import { encodeMoveName, moveFields, readMoves, type Move } from "#core/move/moves.js"
 import { encodeItemText, itemFields, itemOffset, readItems, type Item, type ItemValues } from "#core/item/items.js"
 import { exportArtworkArchive, importArtworkArchive } from "#core/item/artwork-archive.js"
-import { normalizeGameText } from "#core/text/game-text.js"
+import { encodeGameText, normalizeGameText } from "#core/text/game-text.js"
 import { createProjectFiles } from "#electron/services/project-files.js"
 import { setTestDescriptions, setTestItemIcon } from "./item-fixture.js"
 import { readWorld } from "#core/world/records.js"
@@ -851,12 +851,124 @@ test("species data preserves raw names, shared dex entries and independent move 
   assert.equal(base[profile.freeStart], 255)
 })
 
+test("growth and breeding fields round-trip per species without touching adjacent bytes or shared dex forms", () => {
+  const base = Buffer.alloc(profile.size)
+  setTestPokemon(base)
+  const start = profile.speciesStart + 24 * profile.speciesStride
+  base[start + 9] = 0xa5
+  base.set([0xde, 0xad], start + 12)
+  base[start + 24] = 65
+  const data = { name: "growth", species: readSpecies(base), items: [], moves: [], typeChart, world, maps: [] }
+  const document = validateDocument({ ...createDocument(), version: 13 }, base)
+  assert.equal(document.version, formatVersion)
+  const session = new ProjectSession({ ...data, document })
+  const edits = [
+    ["catchRate", 45, 255], ["expYield", 64, 608], ["friendship", 70, 0], ["growthRate", 3, 5],
+    ["genderRatio", 31, 255], ["eggGroup1", 1, 9], ["eggGroup2", 7, 12], ["eggCycles", 20, 120],
+  ] as const
+  for (const [field, original, value] of edits) {
+    assert.equal(session.speciesValue(25, field), original)
+    session.edit({ id: 25, field, value })
+    assert.equal(session.speciesValue(1020, field), original)
+    session.undo()
+    assert.equal(session.speciesValue(25, field), original)
+    session.redo()
+    assert.equal(session.speciesValue(25, field), value)
+  }
+  const saved = validateDocument(JSON.parse(JSON.stringify(session.serialize())), base)
+  assert.equal(saved.speciesChanges.length, 8)
+  const reopened = new ProjectSession({ ...data, document: saved })
+  assert.equal(reopened.dirty, false)
+  const output = buildRom(reopened.serialize(), base)
+  const record = new Uint8Array(base.subarray(start, start + profile.speciesStride))
+  record.set([255, 0xa5, 0x60, 0x02], 8)
+  record.set([255, 120, 0, 5, 9, 12], 18)
+  assert.deepEqual(output.subarray(start, start + profile.speciesStride), record)
+  assert.equal(base[start + 8], 45)
+  const result = readSpecies(output)
+  for (const [field, original, value] of edits) {
+    assert.equal(result[24]!.details[field], value)
+    reopened.edit({ id: 25, field, value: original })
+  }
+  assert.deepEqual(reopened.serialize().speciesChanges, [])
+})
+
+test("growth values reject unsupported enum codes, out-of-range numbers and pre-v14 documents", () => {
+  const base = Buffer.alloc(profile.size)
+  setTestPokemon(base)
+  const document = createDocument()
+  for (const [field, value] of [["catchRate", 256], ["expYield", 65536], ["expYield", 0.5], ["friendship", -1],
+    ["eggCycles", "20"], ["eggCycles", 256], ["genderRatio", 32], ["growthRate", 6], ["eggGroup1", 0], ["eggGroup2", 16]]) {
+    assert.throws(() => validateDocument({ ...document, speciesChanges: [{ id: 1, field, value }] }, base), /无效/)
+  }
+  const speciesChanges = [{ id: 1, field: "expYield", value: 65535 }]
+  assert.throws(() => validateDocument({ ...document, version: 13, speciesChanges }, base), /版本/)
+  assert.equal(validateDocument({ ...document, speciesChanges }, base).speciesChanges[0]!.value, 65535)
+})
+
+test("dex descriptions follow the current mapping, survive reopening and only repoint edited entries", () => {
+  const base = Buffer.alloc(profile.size)
+  setTestPokemon(base)
+  base.fill(255, profile.freeStart, profile.freeEnd)
+  const data = { name: "dex", species: readSpecies(base), items: [], moves: [], typeChart, world, maps: [] }
+  const document = validateDocument({ ...createDocument(), version: 14 }, base)
+  assert.equal(document.version, 15)
+  const session = new ProjectSession({ ...data, document })
+  const field = "dexDescription"
+  const value = "A new entry.\nLine two.\nLine three.\nLine four."
+  const original = session.speciesValue(1, field)
+  assert.equal(original, "A seed.\nIt grows.")
+  session.edit({ id: session.speciesKey(906, field), field, value })
+  assert.equal(session.speciesValue(1, field), value)
+  session.undo()
+  assert.equal(session.dirty, false)
+  session.redo()
+  session.edit({ id: 1, field: "nationalId", value: 25 })
+  assert.equal(session.speciesValue(1, field), "An electric mouse.")
+  assert.equal(session.speciesValue(906, field), value)
+  assert.equal(session.changeTarget({ id: 1, field, value }, 1), 906)
+  const saved = validateDocument(JSON.parse(JSON.stringify(session.serialize())), base)
+  assert.deepEqual(saved.speciesChanges[0], { id: 1, field, value })
+  const reopened = new ProjectSession({ ...data, document: saved })
+  assert.equal(reopened.speciesValue(906, field), value)
+  const output = buildRom(reopened.serialize(), base)
+  const pointerOffset = profile.dexStart + profile.dexStride + 0x14
+  assert.equal(new DataView(output.buffer).getUint32(pointerOffset, true), romPointerBase + profile.freeStart)
+  assert.equal(base.readUInt32LE(pointerOffset), romPointerBase + 0x70000)
+  assert.deepEqual(output.subarray(profile.freeStart, profile.freeStart + value.length + 1), encodeGameText(value))
+  const result = readSpecies(output)
+  assert.equal(result[905]!.details.dexDescription, value)
+  assert.equal(result[0]!.details.dexDescription, "An electric mouse.")
+  assert.equal(result[1]!.details.dexDescription, original)
+  reopened.edit({ id: 1, field, value: original })
+  assert.equal(reopened.serialize().speciesChanges.some(change => change.field === field), false)
+})
+
+test("dex description limits, versions, pointers and export space are checked", () => {
+  const base = Buffer.alloc(profile.size)
+  setTestPokemon(base)
+  const entry = { id: 1, field: "dexDescription", value: "a".repeat(170) }
+  const document = { ...createDocument(), speciesChanges: [entry] }
+  assert.equal(validateDocument(document, base).speciesChanges.length, 1)
+  assert.throws(() => buildRom(document, base), /预留空间/)
+  assert.throws(() => validateDocument({ ...document, version: 14 }, base), /版本/)
+  for (const value of [1, "未知", "1\n2\n3\n4\n5", "a".repeat(171)]) {
+    assert.throws(() => validateDocument({ ...document, speciesChanges: [{ ...entry, value }] }, base))
+  }
+  assert.throws(() => validateDocument({ ...document, speciesChanges: [{ ...entry, id: 906 }] }, base), /编号/)
+  const pointerOffset = profile.dexStart + profile.dexStride + 0x14
+  base.writeUInt32LE(romPointerBase + base.length, pointerOffset)
+  assert.throws(() => readSpecies(base), /图鉴描述指针/)
+  base.writeUInt32LE(romPointerBase + base.length - 1, pointerOffset)
+  assert.throws(() => readSpecies(base), /终止符/)
+})
+
 test("switching national dex keeps shared edits on their dex and preserves other species flags", () => {
   const base = Buffer.alloc(profile.size)
   setTestPokemon(base)
   const data = { name: "forms", species: readSpecies(base), items: [], moves: [], typeChart, world, maps: [] }
   const document = validateDocument(speciesDocument(10), base)
-  assert.equal(document.version, 13)
+  assert.equal(document.version, formatVersion)
   const session = new ProjectSession({ ...data, document })
   const shared = { id: 25, field: "height", value: 12 } as const
   session.edit(shared)
@@ -946,7 +1058,7 @@ test("pokemon ZIP keeps frames, shared icon palette and per-block project differ
   assert.equal(session.dirty, false)
   session.redo()
   const document = validateDocument(JSON.parse(JSON.stringify(session.serialize())), base)
-  assert.equal(document.version, 13)
+  assert.equal(document.version, formatVersion)
   assert.throws(() => validateDocument({ ...document, version: 9 }, base))
   assert.throws(() => validateDocument({ ...document, speciesChanges: [{ id: 1, field: "frontSprite", value: original.backSprite }] }, base))
   const reopened = new ProjectSession({ ...data, document })
@@ -1033,7 +1145,7 @@ test("invalid changes and incompatible projects are rejected before export", () 
   assert.throws(() => buildRom({ ...input, itemChanges: [price, price] }, base))
   assert.throws(() => buildRom({ ...input, version: 1 }, base))
   assert.throws(() => buildRom({ ...input, baseSha256: "other" }, base))
-  assert.throws(() => buildRom({ ...input, version: 14 }, base))
+  assert.throws(() => buildRom({ ...input, version: formatVersion + 1 }, base))
   assert.throws(() => buildRom(input, base.subarray(1)))
   assert.equal(base[profile.speciesStart], 0)
 })

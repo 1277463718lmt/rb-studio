@@ -110,10 +110,11 @@ export function useWorkspaceTabs(session: Ref<ProjectSession | null>, modules: [
     recent.value = [id, ...recent.value.filter(key => key !== id)]
   }
 
-  function close(id: string): void {
-    opened.value = opened.value.filter(entry => entry.id !== id)
-    recent.value = recent.value.filter(key => key !== id)
-    if (activeId.value !== id) return
+  function close(ids: string | string[]): void {
+    const closed = new Set(typeof ids === "string" ? [ids] : ids)
+    opened.value = opened.value.filter(entry => !closed.has(entry.id))
+    recent.value = recent.value.filter(key => !closed.has(key))
+    if (!closed.has(activeId.value)) return
     activeId.value = ""
     if (recent.value[0]) activate(recent.value[0])
   }

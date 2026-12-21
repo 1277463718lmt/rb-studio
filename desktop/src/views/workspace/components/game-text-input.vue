@@ -14,7 +14,7 @@
   />
   <small :id="`text-${field.key}-hint`" aria-live="polite">
     {{ hint.error || `${hint.length} / ${field.maximum} 字节` }}
-    <template v-if="field.rows > 1 && !hint.error"> · 最多 {{ field.rows }} 行</template>
+    <template v-if="field.rows > 1 && !hint.error"> · {{ draft.split("\n").length }} / {{ field.rows }} 行</template>
   </small>
 </template>
 
@@ -26,7 +26,7 @@ import { normalizeGameText } from "@/core/text/game-text"
 import { encodeSpeciesText, type speciesTextFields } from "@/core/pokemon/details"
 
 const props = defineProps<{
-  field: typeof itemTextFields[number] | typeof moveNameField | typeof speciesTextFields[number]
+  field: typeof itemTextFields[number] | typeof moveNameField | typeof speciesTextFields[keyof typeof speciesTextFields]
   value: string
   busy: boolean
 }>()
@@ -37,7 +37,7 @@ const hint = computed(() => {
   try {
     const text = normalizeGameText(draft.value)
     const key = props.field.key
-    const encoded = key === "moveName" ? encodeMoveName(text) : key === "speciesName" || key === "category"
+    const encoded = key === "moveName" ? encodeMoveName(text) : key === "speciesName" || key === "category" || key === "dexDescription"
       ? encodeSpeciesText(key, text) : encodeItemText(key, text)
     return { length: encoded.length - 1, error: "" }
   } catch (error) {

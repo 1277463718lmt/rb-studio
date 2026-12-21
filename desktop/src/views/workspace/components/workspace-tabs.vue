@@ -1,16 +1,22 @@
 <template>
-  <nav ref="strip" class="tab-strip" aria-label="打开的标签" @wheel="scrollTabs">
+  <nav
+    ref="strip" class="tab-strip" aria-label="打开的标签"
+    @wheel="scrollTabs" @scroll="dismiss" @contextmenu.self.prevent="showMenu($event)"
+  >
     <div
       v-for="tab in tabs"
       :key="tab.id"
       class="editor-tab"
       :class="{ active: activeId === tab.id, preview: tab.preview, dirty: tab.dirty }"
+      @contextmenu.prevent="showMenu($event, tab.id)"
       @mousedown.middle.prevent
       @auxclick.middle.prevent="$emit('close', tab.id)"
     >
       <button
         type="button"
         class="editor-tab-label"
+        aria-haspopup="menu"
+        :aria-expanded="context?.id === tab.id"
         :aria-current="activeId === tab.id"
         :title="tab.label + (tab.preview ? ' · 预览，双击保留' : '') + (tab.dirty ? ' · 未保存' : '')"
         @click="$emit('activate', tab.id)"
@@ -30,18 +36,134 @@
       </button>
     </div>
   </nav>
+  <div
+    v-if="context" ref="menu" class="menu-popover tab-context-menu" role="menu" aria-label="标签操作"
+    :style="{ left: `${context.left}px`, top: `${context.top}px` }"
+    @contextmenu.prevent @keydown="handleMenuKey" @focusout="onFocusOut"
+  >
+    <template v-for="action in actions" :key="action.label">
+      <div v-if="action.separator" class="menu-separator" role="separator"></div>
+      <button
+        class="menu-action" type="button" role="menuitem" tabindex="-1"
+        :disabled="!action.ids.length" :title="action.ids.length ? undefined : action.reason"
+        @click="runAction(action)"
+      >
+        {{ action.label }}
+        <span v-if="action.shortcut" class="menu-shortcut">{{ action.shortcut }}</span>
+      </button>
+    </template>
+  </div>
 </template>
 
 <script setup lang="ts">
-import { ref, watchPostEffect } from "vue"
+import { computed, nextTick, ref, watch, watchEffect, watchPostEffect } from "vue"
 import type { EditorResource } from "@/types"
 defineOptions({
   name: "WorkspaceTabs",
 })
 
 const props = defineProps<{ tabs: EditorResource[]; activeId: string }>()
-defineEmits<{ activate: [id: string]; keep: [id: string]; close: [id: string] }>()
+const emit = defineEmits<{ activate: [id: string]; keep: [id: string]; close: [ids: string | string[]] }>()
 const strip = ref<HTMLElement>()
+const menu = ref<HTMLElement>()
+const context = ref<{ id?: string; left: number; top: number }>()
+
+interface TabAction {
+  label: string
+  ids: string[]
+  reason?: string
+  shortcut?: string
+  separator?: boolean
+  keep?: boolean
+}
+
+const actions = computed(() => {
+  const items: TabAction[] = []
+  if (!context.value) return items
+  const ids = props.tabs.map(tab => tab.id)
+  const index = props.tabs.findIndex(tab => tab.id === context.value?.id)
+  const target = props.tabs[index]
+  if (target) {
+    if (target.preview) items.push({ label: "保留标签", ids: [target.id], keep: true })
+    items.push(
+      { label: "关闭标签", ids: [target.id], shortcut: target.id === props.activeId ? "Ctrl+W" : undefined, separator: target.preview },
+      { label: "关闭其他标签", ids: ids.filter(id => id !== target.id), reason: "没有其他标签" },
+      { label: "关闭左侧标签", ids: ids.slice(0, index), reason: "左侧没有标签" },
+      { label: "关闭右侧标签", ids: ids.slice(index + 1), reason: "右侧没有标签" },
+    )
+  }
+  items.push(
+    { label: "关闭已保存的标签", ids: props.tabs.filter(tab => !tab.dirty).map(tab => tab.id), separator: Boolean(target), reason: "所有标签均有未保存修改" },
+    { label: "关闭所有标签", ids },
+  )
+  return items
+})
+
+function dismiss(): void {
+  context.value = undefined
+}
+
+function outside(event: PointerEvent): void {
+  if (event.target instanceof Node && !menu.value?.contains(event.target)) dismiss()
+}
+
+function onFocusOut(event: FocusEvent): void {
+  if (event.relatedTarget instanceof Node && !menu.value?.contains(event.relatedTarget)) dismiss()
+}
+
+watch(() => props.activeId, dismiss)
+watchEffect(onCleanup => {
+  if (!context.value) return
+  const controller = new AbortController()
+  const { signal } = controller
+  window.addEventListener("pointerdown", outside, { capture: true, signal })
+  window.addEventListener("blur", dismiss, { signal })
+  window.addEventListener("resize", dismiss, { signal })
+  onCleanup(() => controller.abort())
+})
+
+async function showMenu(event: MouseEvent, id?: string): Promise<void> {
+  const bounds = (event.currentTarget as HTMLElement).getBoundingClientRect()
+  const keyboard = !event.clientX && !event.clientY
+  context.value = { id, left: keyboard ? bounds.left : event.clientX, top: keyboard ? bounds.bottom : event.clientY }
+  await nextTick()
+  const element = menu.value
+  if (!element || !context.value) return
+  context.value.left = Math.max(0, Math.min(context.value.left, window.innerWidth - element.offsetWidth))
+  context.value.top = Math.max(0, Math.min(context.value.top, window.innerHeight - element.offsetHeight))
+  element.querySelector<HTMLButtonElement>("button:enabled")?.focus({ preventScroll: true })
+}
+
+function focusTab(id: string): void {
+  const index = props.tabs.findIndex(tab => tab.id === id)
+  strip.value?.children.item(index)?.querySelector<HTMLButtonElement>(".editor-tab-label")?.focus({ preventScroll: true })
+}
+
+function handleMenuKey(event: KeyboardEvent): void {
+  if (event.key === "Escape" || event.key === "Tab") {
+    const id = context.value?.id ?? props.activeId
+    dismiss()
+    focusTab(id)
+    if (event.key === "Escape") event.preventDefault()
+    return
+  }
+  if (!menu.value || !["ArrowDown", "ArrowUp", "Home", "End"].includes(event.key)) return
+  event.preventDefault()
+  const buttons = Array.from(menu.value.querySelectorAll<HTMLButtonElement>("button:enabled"))
+  const index = buttons.findIndex(button => button === document.activeElement)
+  const step = event.key === "ArrowDown" ? 1 : -1
+  const next = event.key === "Home" ? 0 : event.key === "End" ? buttons.length - 1 : (index + step + buttons.length) % buttons.length
+  buttons[next]?.focus()
+}
+
+async function runAction(action: TabAction): Promise<void> {
+  const target = context.value?.id
+  dismiss()
+  if (action.keep && target) emit("keep", target)
+  else emit("close", action.ids)
+  await nextTick()
+  focusTab(props.activeId)
+}
 
 watchPostEffect(() => {
   const index = props.tabs.findIndex(tab => tab.id === props.activeId)

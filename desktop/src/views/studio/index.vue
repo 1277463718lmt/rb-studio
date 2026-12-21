@@ -106,14 +106,14 @@ const modules: [EditorModule, ...EditorModule[]] = [
   { id: "map", label: "地图编辑器", short: "地图", icon: "map" },
   { id: "pokemon", label: "宝可梦编辑器", short: "宝可梦", icon: "pokemon" },
   { id: "move", label: "技能编辑器", short: "技能", icon: "move" },
-  { id: "type-chart", label: "属性克制编辑器", short: "克制", icon: "type-chart" },
+  { id: "trainer", label: "训练家编辑器", short: "训练家", icon: "trainer" },
+  { id: "wild", label: "遭遇编辑器", short: "遭遇", icon: "wild" },
   { id: "item", label: "道具编辑器", short: "道具", icon: "item" },
   { id: "shop", label: "商店编辑器", short: "商店", icon: "shop" },
   { id: "fixed", label: "定点宝可梦编辑器", short: "定点", icon: "fixed" },
   { id: "roaming", label: "游走宝可梦编辑器", short: "游走", icon: "roaming" },
   { id: "trade", label: "NPC 交换编辑器", short: "交换", icon: "trade" },
-  { id: "trainer", label: "训练家编辑器", short: "训练家", icon: "trainer" },
-  { id: "wild", label: "遭遇编辑器", short: "遭遇", icon: "wild" },
+  { id: "type-chart", label: "属性克制编辑器", short: "克制", icon: "type-chart" },
 ]
 
 const { theme, toggleTheme } = useTheme()
@@ -191,9 +191,10 @@ function selectModule(moduleId: string): void {
   openMenu.value = ""
 }
 
-function closeTab(id: string): void {
-  if (id === activeId.value && document.activeElement instanceof HTMLElement) document.activeElement.blur()
-  close(id)
+function closeTab(ids: string | string[]): void {
+  const closesActive = typeof ids === "string" ? ids === activeId.value : ids.includes(activeId.value)
+  if (closesActive && document.activeElement instanceof HTMLElement) document.activeElement.blur()
+  close(ids)
 }
 
 async function locateResource(id: number): Promise<void> {

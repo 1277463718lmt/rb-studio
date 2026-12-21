@@ -141,6 +141,16 @@ async function checkProject(window: BrowserWindow) {
       root.dataset.theme = originalTheme
       const tab = () => document.querySelector(".editor-tab.active")?.textContent.trim()
       const tabCount = () => document.querySelectorAll('.editor-tab').length
+      const tabMenu = () => document.querySelector('.tab-context-menu')
+      const tabAction = label => Array.from(tabMenu().querySelectorAll('button')).find(button => button.firstChild.textContent.trim() === label)
+      async function openTabMenu(target) {
+        target.dispatchEvent(new MouseEvent('contextmenu', {
+          bubbles: true, cancelable: true, button: 2, clientX: innerWidth - 1, clientY: innerHeight - 1,
+        }))
+        await waitFor(() => tabMenu()?.contains(document.activeElement))
+        const bounds = tabMenu().getBoundingClientRect()
+        if (bounds.right > innerWidth || bounds.bottom > innerHeight) throw new Error('Tab menu extends outside the window')
+      }
       const doubleClick = element => element.dispatchEvent(new MouseEvent('dblclick', { bubbles: true }))
       const selected = () => document.querySelector(".explorer-resource.active .resource-name")?.textContent
       if (selected() !== "妙蛙种子" || tab() !== selected() || document.querySelector(".workspace input[type=search]")) {
@@ -165,7 +175,8 @@ async function checkProject(window: BrowserWindow) {
       if (tabCount() !== 1 || !document.querySelector('.editor-tab.preview')) throw new Error('Preview tab was not reused')
       doubleClick(document.querySelector('.explorer-resource.active'))
       await waitFor(() => !document.querySelector('.editor-tab.preview'))
-      document.querySelector('.pokemon-tabs button:nth-child(2)').click()
+      const pokemonTab = label => Array.from(document.querySelectorAll('.pokemon-tabs button')).find(button => button.textContent === label).click()
+      pokemonTab('升级技能')
       await waitFor(() => document.querySelector('.pokemon-levels'))
       filter("#0001")
       await waitFor(() => document.querySelector(".resource-name")?.textContent === "妙蛙种子" && document.querySelector('.resource-id')?.textContent === '#0001')
@@ -178,6 +189,13 @@ async function checkProject(window: BrowserWindow) {
       await waitFor(() => document.querySelector('.pokemon-levels'))
       document.querySelector('.editor-tab.preview .editor-tab-label').click()
       await waitFor(() => tab() === '妙蛙种子' && hp())
+      const backgroundLabel = document.querySelector('.editor-tab:not(.active) .editor-tab-label')
+      await openTabMenu(backgroundLabel)
+      if (tab() !== '妙蛙种子' || !tabAction('关闭左侧标签').disabled || tabAction('关闭右侧标签').disabled) {
+        throw new Error('Tab menu did not target the background tab')
+      }
+      document.activeElement.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }))
+      await waitFor(() => !tabMenu() && document.activeElement === backgroundLabel)
       document.querySelector('.editor-tab:not(.active)').dispatchEvent(new MouseEvent('auxclick', { button: 1, bubbles: true }))
       await waitFor(() => tabCount() === 1 && tab() === '妙蛙种子')
       hp().focus()
@@ -195,6 +213,20 @@ async function checkProject(window: BrowserWindow) {
       await waitFor(() => document.querySelector(".resource-name")?.textContent === "Test1233")
       document.querySelector(".explorer-resource").click()
       await waitFor(() => tab() === "Test1233")
+      await openTabMenu(document.querySelector('.editor-tab.preview'))
+      tabAction('保留标签').click()
+      await waitFor(() => !tabMenu() && !document.querySelector('.editor-tab.preview'))
+      filter('0025')
+      await waitFor(() => document.querySelector('.resource-name')?.textContent === '皮卡丘')
+      document.querySelector('.explorer-resource').click()
+      await waitFor(() => tabCount() === 3 && tab() === '皮卡丘')
+      await openTabMenu(document.querySelector('.tab-strip'))
+      tabAction('关闭已保存的标签').click()
+      await waitFor(() => tabCount() === 1 && tab() === '妙蛙种子' && hp()?.value === '88' && status('未保存'))
+      await openTabMenu(document.querySelector('.editor-tab'))
+      if (!tabAction('关闭已保存的标签').disabled) throw new Error('Unsaved tab treated as saved')
+      tabAction('关闭所有标签').click()
+      await waitFor(() => !tabCount() && status('未保存'))
       document.querySelector(".studio-change").click()
       await waitFor(() => selected() === "妙蛙种子" && !search().value && hp()?.value === "88")
       const rowHeight = document.querySelector(".explorer-resource").offsetHeight
@@ -212,7 +244,6 @@ async function checkProject(window: BrowserWindow) {
         document.querySelector('.world-options button').click()
         await waitFor(() => !document.querySelector('.world-picker input'))
       }
-      const pokemonTab = label => Array.from(document.querySelectorAll('.pokemon-tabs button')).find(button => button.textContent === label).click()
       if (pokemonName()?.value !== "Bulbasaur") throw new Error("Translated name replaced the ROM text")
       const icons = selector => Array.from(document.querySelectorAll(selector), icon => icon.dataset.icon).join(',')
       const resourceTypes = () => icons('.explorer-resource.active .type-icon')
@@ -239,8 +270,48 @@ async function checkProject(window: BrowserWindow) {
       await waitFor(() => resourceTypes() === 'type-normal' && status('1 处修改'))
       const dexCategory = () => document.querySelector('.pokemon-dex input[aria-label="图鉴分类"]')
       const resetField = input => input.closest('.pokemon-field').querySelector('.pokemon-reset').click()
+      const growthControl = label => document.querySelector('.pokemon-growth [aria-label="' + label + '"]')
+      const growthValues = [
+        ['捕获率', '45', '255'], ['基础经验值', '64', '608'], ['初始亲密度', '70', '0'], ['经验成长类型', '3', '0'],
+        ['性别比例', '31', '255'], ['第一蛋组', '1', '9'], ['第二蛋组', '7', '12'], ['孵化周期', '20', '120'],
+      ]
+      if (!growthValues.every(([label, original]) => growthControl(label)?.value === original)) throw new Error('Unexpected growth defaults')
+      enterText(growthControl('基础经验值'), '65536')
+      await waitFor(() => growthControl('基础经验值').value === '64' && status('65535'))
+      for (const [label, , value] of growthValues) {
+        const control = growthControl(label)
+        if (control.tagName === 'SELECT') choose(control, value)
+        else enterText(control, value)
+      }
+      await waitFor(() => status('9 处修改') && document.querySelectorAll('.pokemon-growth .pokemon-reset').length === 8)
+      if (growthControl('第一蛋组').selectedOptions[0].textContent !== '水中 3' || growthControl('第二蛋组').selectedOptions[0].textContent !== '水中 2') {
+        throw new Error('Unexpected water egg group mapping')
+      }
+      for (const [label] of growthValues) resetField(growthControl(label))
+      await waitFor(() => status('1 处修改') && growthValues.every(([label, original]) => growthControl(label).value === original))
+      const mega = document.querySelector('.pokemon-details input[aria-label="Mega 形态"]')
+      mega.click()
+      await waitFor(() => status("2 处修改") && mega.checked && mega.closest('.pokemon-field').title === '原值：关闭')
+      resetField(mega)
+      await waitFor(() => !mega.checked && status('1 处修改'))
+      if (dexCategory()) throw new Error('Dex fields duplicated in the profile')
+      pokemonTab('图鉴资料')
+      const dexDescription = () => document.querySelector('.pokemon-dex textarea[aria-label="图鉴描述"]')
+      const linked = () => document.querySelectorAll('.pokemon-dex-links li')
+      await waitFor(() => dexDescription()?.value === 'A seed.\\nIt grows.' && linked().length === 2)
+      document.querySelector('.pokemon-dex-links summary').click()
+      await waitFor(() => linked()[1].clientHeight && linked()[1].textContent.includes('#0906'))
       await pick(document.querySelector('.pokemon-choice[aria-label="全国图鉴编号"]'), "皮卡丘")
-      await waitFor(() => dexCategory()?.value === "Mouse" && document.querySelector('.pokemon-choice[aria-label="全国图鉴编号"]').textContent.includes("#0025 皮卡丘"))
+      await waitFor(() => dexCategory()?.value === "Mouse" && document.querySelector('.pokemon-choice[aria-label="全国图鉴编号"]').textContent.includes("#0025 皮卡丘") && linked().length === 4)
+      if (dexDescription().value !== 'An electric mouse.') throw new Error('Dex text did not follow the mapping')
+      enterText(dexDescription(), 'One\\nTwo')
+      await waitFor(() => status('3 处修改') && document.querySelector('#text-dexDescription-hint').textContent.includes('2 / 4 行'))
+      shortcut('z')
+      await waitFor(() => dexDescription()?.value === 'An electric mouse.')
+      shortcut('y')
+      await waitFor(() => dexDescription()?.value === 'One\\nTwo')
+      resetField(dexDescription())
+      await waitFor(() => status('2 处修改') && dexDescription()?.value === 'An electric mouse.')
       enterText(dexCategory(), "Spark")
       await waitFor(() => document.querySelector('.studio-change:last-child')?.textContent.includes("全国图鉴 #0025"))
       shortcut("z")
@@ -248,15 +319,13 @@ async function checkProject(window: BrowserWindow) {
       const hoenn = document.querySelector('.pokemon-dex input[aria-label="丰缘图鉴编号"]')
       hoenn.value = "149"
       hoenn.dispatchEvent(new Event("change"))
-      const mega = document.querySelector('.pokemon-details input[aria-label="Mega 形态"]')
-      mega.click()
-      await waitFor(() => status("4 处修改") && mega.checked && mega.closest('.pokemon-field').title === '原值：关闭')
-      resetField(mega)
-      await waitFor(() => !mega.checked)
+      await waitFor(() => status('3 处修改') && hoenn.value === '149')
       resetField(hoenn)
       await waitFor(() => hoenn.value === "0")
       resetField(document.querySelector('.pokemon-choice[aria-label="全国图鉴编号"]'))
       await waitFor(() => status("1 处修改") && dexCategory()?.value === "Seed")
+      pokemonTab('基础资料')
+      await waitFor(() => pokemonName() && !dexDescription())
       enterText(pokemonName(), "Leaf")
       await waitFor(() => selected() === "Leaf" && tab() === "Leaf" && document.querySelector('.pokemon-details strong').textContent === '妙蛙种子')
       await openModule("定点宝可梦编辑器")
@@ -314,7 +383,7 @@ async function checkProject(window: BrowserWindow) {
       const details = editor.querySelector('.pokemon-details')
       const stats = editor.querySelector('.species-stats')
       const traits = editor.querySelector('.pokemon-traits')
-      const dex = editor.querySelector('.pokemon-dex')
+      const growth = editor.querySelector('.pokemon-growth')
       const [primary, secondary] = details.querySelectorAll('.pokemon-types select')
       choose(primary, '13')
       choose(secondary, '14')
@@ -329,7 +398,7 @@ async function checkProject(window: BrowserWindow) {
         }
         const aligned = width < 744 ? details.offsetLeft === artwork.offsetLeft && details.offsetTop < artwork.offsetTop :
           details.offsetLeft < artwork.offsetLeft && details.offsetTop === artwork.offsetTop && stats.offsetTop === traits.offsetTop
-        if (!aligned || stats.offsetLeft !== details.offsetLeft || traits.offsetLeft !== artwork.offsetLeft || dex.offsetTop <= traits.offsetTop ||
+        if (!aligned || stats.offsetLeft !== details.offsetLeft || traits.offsetLeft !== artwork.offsetLeft || growth.offsetTop <= traits.offsetTop ||
           body.scrollWidth > body.clientWidth || profile.scrollWidth > profile.clientWidth) {
           throw new Error('Unexpected profile layout at ' + width + 'px: ' + [aligned, editor.clientWidth, body.clientWidth, body.scrollWidth, profile.clientWidth, profile.scrollWidth, details.offsetLeft, artwork.offsetLeft, stats.offsetLeft, traits.offsetLeft])
         }
