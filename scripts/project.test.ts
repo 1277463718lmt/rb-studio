@@ -76,6 +76,24 @@ test("trainer areas group current maps once per region and prefer events over lo
   assert.deepEqual(session.trainerAreas(269, links).map(area => area.region.id), [7, 55])
 })
 
+test("trainer distribution follows first visits before other regions and unlinked trainers", () => {
+  const { data } = editorFixture()
+  const template = data.maps[0]!
+  const maps = [7, 87, 21, 17, 19, 17, 15].map((regionId, index) => ({
+    ...template, id: index, mapNum: index, region: { ...template.region, id: regionId },
+    events: { ...template.events, object: [{ ...template.events.object[0]!, trainer: index + 1 }] },
+  }))
+  const trainers = Array.from({ length: 8 }, () => data.trainers[0]!)
+  const session = new ProjectSession({ ...data, maps, trainers, document: createDocument() })
+  const order = () => session.trainerDistribution.map(group => group.id)
+  assert.deepEqual(order(), [17, 19, 21, 7, 15, 87, -1])
+  assert.deepEqual(session.trainerDistribution[0]?.entries.map(entry => entry.id), [4, 6])
+  session.edit({ id: 4, field: "region", value: 7 })
+  assert.deepEqual(order(), [17, 21, 7, 15, 87, -1])
+  session.undo()
+  assert.deepEqual(order(), [17, 19, 21, 7, 15, 87, -1])
+})
+
 test("trainer party changes keep per-member bytes and can be undone and reopened", () => {
   const { base, data, session } = editorFixture()
   assert.equal(session.trainerLinks.get(1)?.[0]?.entry.id, 0)

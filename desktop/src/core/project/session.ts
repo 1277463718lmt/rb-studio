@@ -9,7 +9,7 @@ import { isDexField, isSpeciesChange, validateSpeciesChange, type SpeciesDetails
 import { validateTypeChange, type Multiplier } from "../pokemon/type-chart.js"
 import { isWorldChange, sameValue, validateWorldChange, worldFields, worldModules, type EncounterField, type WorldData } from "../world/records.js"
 import { MapIndex, type MapEntry, type MapRegion } from "../map/map-repository.js"
-import { trainerAreaHints } from "../profiles/trainer-groups.js"
+import { trainerAreaHints, trainerRegionOrder } from "../profiles/trainer-groups.js"
 import { applyMapChange, isMapChange, mapOriginal, validateMapChange } from "../map/changes.js"
 import { validateTrainer, type Trainer } from "../world/trainers.js"
 import type { ObjectSprite } from "../event/sprites.js"
@@ -200,6 +200,20 @@ export class ProjectSession {
       areas.set(region.id, area)
     }
     return [...areas.values()]
+  }
+
+  get trainerDistribution() {
+    const links = this.trainerLinks
+    const groups = new Map<number, { id: number; maps: MapEntry[]; hint?: string }[]>()
+    const regionIds = new Set([...trainerRegionOrder, ...this.maps.regions.keys(), -1])
+    for (const regionId of regionIds) groups.set(regionId, [])
+    for (let id = 1; id <= this.trainers.length; id++) {
+      const areas = this.trainerAreas(id, links.get(id) ?? [])
+      if (!areas.length) groups.get(-1)!.push({ id, maps: [] })
+      for (const { region, maps, hint } of areas) groups.get(region.id)!.push({ id, maps, hint })
+    }
+    return Array.from(groups, ([id, entries]) => ({ id, region: this.maps.regions.get(id), entries }))
+      .filter(group => group.entries.length)
   }
 
   pokemonArtwork(id: number): PokemonArtwork {

@@ -177,6 +177,12 @@ export function useWorkspaceTabs(session: Ref<ProjectSession | null>, modules: [
     }
   })
 
+  function firstResource(moduleId: string): number {
+    if (moduleId === "trainer") return session.value?.trainerDistribution[0]?.entries[0]?.id ?? 1
+    if (moduleId === "wild") return Array.from(session.value?.maps.byId.keys() ?? []).find(id => session.value!.wildTables(id).length) ?? 0
+    return moduleId === "map" || moduleId === "item" ? 0 : 1
+  }
+
   function switchModule(moduleId: string, change?: ProjectChange): void {
     if (change && isWildChange(change)) {
       if (activeModuleId.value === "map" && selectedId.value === (change.id & 65535)) return
@@ -186,9 +192,7 @@ export function useWorkspaceTabs(session: Ref<ProjectSession | null>, modules: [
     const previousId = recent.value.find(id => id === moduleId || id.startsWith(`${moduleId}:`))
     const previous = opened.value.find(tab => tab.id === previousId)
     const target = change && session.value?.changeTarget(change, previous?.selectedId)
-    const first = moduleId === "wild" ? Array.from(session.value?.maps.byId.keys() ?? []).find(id => session.value!.wildTables(id).length) ?? 0
-      : moduleId === "map" || moduleId === "item" ? 0 : 1
-    open(moduleId, target ?? previous?.selectedId ?? first, Boolean(change))
+    open(moduleId, target ?? previous?.selectedId ?? firstResource(moduleId), Boolean(change))
   }
 
   function switchRecent(): void {

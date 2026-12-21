@@ -70,33 +70,21 @@ const query = ref("")
 const keyword = computed(() => normalizeSearch(query.value.trim()))
 const expanded = ref(new Set<number>())
 const preferredRegion = ref<number>()
-const links = computed(() => props.session.trainerLinks)
-const areas = computed(() => {
-  const { session } = props
-  const groups = new Map<number, AreaGroup>()
-  for (const [id, region] of session.maps.regions) {
-    groups.set(id, { id, label: regionName(region), title: `区域 #${id} · ${region.name || "无原名"}`, entries: [] })
-  }
-  const unknown: AreaGroup = { id: -1, label: "未关联区域", title: "未发现直接战斗事件或参考地点", entries: [] }
-  session.trainers.forEach((original, index) => {
-    const id = index + 1
-    const trainer = session.trainer(id)
-    const label = `${trainer.name} · ${categories[trainer.category]}`
-    const base = `${resourceCode(id)} ${label} ${original.name}`
-    const locations = session.trainerAreas(id, links.value.get(id) ?? [])
-    if (!locations.length) {
-      unknown.entries.push({ id, label, title: label, keywords: normalizeSearch(`${base} ${unknown.label}`) })
-    }
-    for (const { region, maps, hint } of locations) {
-      const group = groups.get(region.id)!
-      const location = hint ? `参考地点：${hint}` : maps.map(entry => `${mapCode(entry)} ${mapName(entry)}`).join("、")
-      const title = `${label} · ${group.label} · ${location}`
-      const keywords = normalizeSearch(`${base} ${group.label} ${region.name} ${location}`)
-      group.entries.push({ id, label, title, keywords, hint })
-    }
+const distribution = computed(() => props.session.trainerDistribution)
+const areas = computed<AreaGroup[]>(() => distribution.value.map(group => {
+  const { id, region } = group
+  const label = region ? regionName(region) : "未关联区域"
+  const title = region ? `区域 #${id} · ${region.name || "无原名"}` : "未发现直接战斗事件或参考地点"
+  const entries = group.entries.map(({ id, maps, hint }) => {
+    const trainer = props.session.trainer(id)
+    const name = `${trainer.name} · ${categories[trainer.category]}`
+    const location = hint ? `参考地点：${hint}` : maps.map(entry => `${mapCode(entry)} ${mapName(entry)}`).join("、")
+    const details = [name, label, location].filter(Boolean).join(" · ")
+    const keywords = normalizeSearch(`${resourceCode(id)} ${details} ${props.session.trainers[id - 1]!.name} ${region?.name ?? ""}`)
+    return { id, label: name, title: details, keywords, hint }
   })
-  return [...groups.values(), unknown].filter(group => group.entries.length)
-})
+  return { id, label, title, entries }
+}))
 
 const results = computed(() => {
   const text = keyword.value
@@ -172,7 +160,7 @@ watch(() => props.session, () => {
   preferredRegion.value = undefined
   query.value = ""
 })
-watch([() => props.visible, links], revealSelection, { immediate: true })
+watch([() => props.visible, distribution], revealSelection, { immediate: true })
 
 defineExpose({ focusSearch, revealSelection })
 </script>

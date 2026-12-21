@@ -1,3 +1,18 @@
+const firstVisitByMilestone = {
+  藤树: [17, 19, 21, 24, 25, 8, 2],
+  杜娟: [59, 31, 10],
+  铁旋: [60, 32, 26, 9],
+  千里: [18, 7],
+  亚莎: [28, 4, 29, 30, 27, 56, 76, 3],
+  娜琪: [20, 22, 23, 61, 33, 34, 35, 11],
+  枫与南: [36, 12, 65, 198, 197, 39, 40, 13],
+  亚当: [41, 42, 43, 68, 44, 45, 46, 47, 48, 49, 14],
+  冠军之路: [70, 38, 63],
+  联盟: [15],
+}
+
+export const trainerRegionOrder = Object.values(firstVisitByMilestone).flat()
+
 const referenceAreas: [number, string, number[]][] = [
   [2, "武斗道馆", [266]],
   [3, "釜炎道馆", [268]],
