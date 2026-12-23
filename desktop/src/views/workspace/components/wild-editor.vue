@@ -21,7 +21,12 @@
         skip-zero @choose="destination = $event"
       />
       <button type="button" class="editor-action" :disabled="busy || !replacement.count" @click="replace">替换 {{ replacement.count }} 个槽位</button>
-      <button type="button" class="editor-action" :disabled="busy || !scope.length || !session.world.randomPool.length" @click="randomize">随机化非空槽位</button>
+      <button
+        v-if="encounterRandomizationEnabled" type="button" class="editor-action"
+        :disabled="busy || !scope.length || !session.world.randomPool.length" @click="randomize"
+      >
+        随机化非空槽位
+      </button>
     </div>
     <div v-if="!embedded && siblings.length > 1" class="wild-siblings">
       <button v-for="item in populated" :key="item.id" type="button" :aria-pressed="item.id === selectedId" @click="emit('select', item.id)">
@@ -32,7 +37,7 @@
         <option v-for="item in empty" :key="item.id" :value="item.id">{{ mapCode(item) }} · {{ mapName(item) }}</option>
       </select>
     </div>
-    <div class="wild-controls">
+    <div class="wild-controls wild-context-bar">
       <code>{{ mapCode(entry) }}</code><strong>{{ mapName(entry) }}</strong>
       <select v-if="ids.length > 1" v-model="id" aria-label="变化洞窟状态" @change="selectFirst">
         <option v-for="(option, index) in ids" :key="option" :value="option">状态 {{ index }}</option>
@@ -40,7 +45,7 @@
       <button v-if="modified" type="button" class="wild-link" :disabled="busy" @click="restoreMap">还原地图</button>
       <button v-if="tables.length" type="button" class="wild-delete" :disabled="busy" @click="removeMap">删除全部遭遇</button>
     </div>
-    <div class="wild-kinds">
+    <div class="wild-kinds wild-section-tabs">
       <button v-for="kind in wildKinds" :key="kind" type="button" :aria-pressed="field === kind" @click="chooseKind(kind)">
         {{ wildTypes[kind].label }} <small>{{ session.wildValue(id, kind).length ? wildTypes[kind].slots : '＋' }}</small>
       </button>
@@ -70,6 +75,7 @@
 
 <script setup lang="ts">
 import { computed, ref, watch } from "vue"
+import { encounterRandomizationEnabled } from "@/constants/editor-features"
 import type { ProjectEdit, ProjectSession } from "@/core/project/session"
 import { replaceWild, wildIds, wildKinds, wildTypes, type WildChange, type WildKind } from "@/core/wild/encounters"
 import type { WildLocation } from "@/types/wild-location"

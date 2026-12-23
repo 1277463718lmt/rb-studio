@@ -29,7 +29,7 @@
         class="editor-tab-close"
         type="button"
         :aria-label="`关闭 ${tab.label}`"
-        :title="tab.dirty ? '关闭标签，保留工程修改' : '关闭标签'"
+        :title="tab.dirty ? '关闭标签（有未保存修改）' : '关闭标签'"
         @click="$emit('close', tab.id)"
       >
         <AppIcon name="close" />

@@ -19,6 +19,9 @@ import { romPointerBase } from "#core/rom/free-space.js"
 import { finalStat, hiddenPower, newMember, readTrainer } from "#core/world/trainers.js"
 import { readTypeChart, typeCells } from "#core/pokemon/type-chart.js"
 import { encodeMoveName, moveFields, readMoves, type Move } from "#core/move/moves.js"
+import {
+  formatMoveFlags, hasMoveFlag, moveFlagDefinitions, moveFlagMaximum, setMoveFlag,
+} from "#core/move/move-flags.js"
 import { encodeItemText, itemFields, itemOffset, readItems, type Item, type ItemValues } from "#core/item/items.js"
 import { exportArtworkArchive, importArtworkArchive } from "#core/item/artwork-archive.js"
 import { encodeGameText, normalizeGameText } from "#core/text/game-text.js"
@@ -694,6 +697,25 @@ test("invalid move changes are rejected before export", () => {
   assert.throws(() => buildRom({ ...document, version: 5, moveChanges: [power] }, base))
   assert.equal(encodeMoveName("A".repeat(12)).length, 13)
   assert.throws(() => encodeMoveName("A".repeat(13)), /12/)
+})
+
+test("move flags map all 28 documented bits and preserve unsigned masks", () => {
+  assert.deepEqual(moveFlagDefinitions.map(flag => flag.bit), Array.from({ length: 28 }, (_, bit) => bit))
+  assert.equal(new Set(moveFlagDefinitions.map(flag => flag.key)).size, 28)
+  assert.equal(moveFlagDefinitions[8]?.label, "拳类 · 铁拳强化")
+  assert.equal(moveFlagDefinitions[10]?.label, "牙类 · 强壮之颚强化")
+  assert.equal(moveFlagDefinitions[27]?.label, "连续攻击两次")
+  assert.equal(moveFlagMaximum, 0xffffffff)
+  assert.equal(setMoveFlag(0x33, 8, true), 0x133)
+  assert.equal(setMoveFlag(0x133, 8, false), 0x33)
+  assert.equal(setMoveFlag(0x80000000, 0, true), 0x80000001)
+  assert.equal(setMoveFlag(0x80000001, 31, false), 1)
+  assert.equal(hasMoveFlag(0xffffffff, 31), true)
+  assert.equal(hasMoveFlag(0x33, 8), false)
+  assert.equal(formatMoveFlags(0x33), "0x00000033")
+  assert.equal(formatMoveFlags(-1), "0xFFFFFFFF")
+  assert.throws(() => hasMoveFlag(0, 32), /31/)
+  assert.throws(() => setMoveFlag(0, -1, true), /31/)
 })
 
 test("shops, fixed encounters, roamers and trades round trip without touching shared data", () => {

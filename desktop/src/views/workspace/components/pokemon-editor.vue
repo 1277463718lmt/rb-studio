@@ -1,7 +1,7 @@
 <template>
   <section class="pokemon-editor" aria-label="宝可梦数据">
     <nav class="pokemon-tabs" aria-label="宝可梦资料">
-      <button v-for="tab in tabs" :key="tab" type="button" :aria-current="active === tab" @click="active = tab">{{ tab }}</button>
+      <button v-for="tab in tabs" :key="tab" type="button" :aria-current="active === tab" @click="selectTab(tab)">{{ tab }}</button>
     </nav>
     <header v-if="active !== '基础资料'" class="pokemon-header">
       <PixelImage v-if="sprite" :size="spriteSize" :pixels="sprite" :aria-label="species.name" />
@@ -12,7 +12,7 @@
         · 全国图鉴 {{ resourceCode(nationalId) }}<template v-if="mega"> · Mega 形态</template>
       </span>
     </header>
-    <div :key="selectedId" class="pokemon-body">
+    <div ref="body" :key="selectedId" class="pokemon-body">
       <div v-if="active === '基础资料'" class="pokemon-profile">
         <section class="pokemon-details">
           <h2 class="editor-group-heading">基本信息</h2>
@@ -203,6 +203,7 @@ const props = defineProps<{ session: ProjectSession; selectedId: number; busy: b
 const emit = defineEmits<{ edit: [change: ProjectEdit]; fillMoves: []; locate: [target: WildLocation] }>()
 const tabs = ["基础资料", "图鉴资料", "升级技能", "可学习技能", "进化", "分布地点"] as const
 const active = ref<typeof tabs[number]>("基础资料")
+const body = ref<HTMLElement>()
 const species = computed(() => props.session.getSpecies(props.selectedId))
 const artwork = computed(() => props.session.pokemonArtwork(props.selectedId))
 const sprite = computed(() => renderFrame(artwork.value.frontSprite, artwork.value.normalPalette))
@@ -230,6 +231,11 @@ const metrics = computed(() => (["height", "weight"] as const).map(key => ({
   label: speciesLabels[key], unit: key === "height" ? "m" : "kg",
 })))
 const types = computed(() => [...new Set(attributes.value.map(row => row.value))])
+
+function selectTab(tab: typeof tabs[number]): void {
+  active.value = tab
+  body.value?.scrollTo(0, 0)
+}
 
 function rows<Key extends "type1" | "type2" | "ability1" | "ability2" | "abilityHidden" | "itemCommon" | "itemRare" | GrowthField>(keys: Key[]) {
   return keys.map(key => ({

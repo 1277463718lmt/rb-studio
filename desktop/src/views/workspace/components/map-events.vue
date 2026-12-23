@@ -20,23 +20,26 @@
       </template>
     </MapPreview>
     <aside class="event-panel">
-      <div class="studio-line">
+      <div class="studio-line event-toolbar">
         <select v-model="filter" aria-label="事件筛选">
           <option value="all">全部事件</option><option value="trainer">训练家</option>
           <option v-for="key in eventKinds" :key="key" :value="key">{{ eventLabels[key] }}</option>
         </select>
         <label><input v-model="range" type="checkbox" /> 移动范围</label>
       </div>
-      <div class="event-list">
-        <button
-          v-for="row in visibleRows" :key="row.key" :aria-pressed="selected === row.event"
-          @click="select(row.kind, row.slot)"
-        >
-          {{ row.label }} <code>{{ row.event.column }}, {{ row.event.row }}</code>
-        </button>
-        <p v-if="!visibleRows.length">无匹配事件</p>
+      <div class="event-navigator">
+        <div class="event-navigator-heading"><strong>事件导航</strong><span>{{ visibleRows.length }} 个</span></div>
+        <div class="event-list">
+          <button
+            v-for="row in visibleRows" :key="row.key" :aria-pressed="selected === row.event"
+            @click="select(row.kind, row.slot)"
+          >
+            {{ row.label }} <code>{{ row.event.column }}, {{ row.event.row }}</code>
+          </button>
+          <p v-if="!visibleRows.length">无匹配事件</p>
+        </div>
       </div>
-      <div class="studio-line">
+      <div class="studio-line event-create">
         <select v-model="addKind" aria-label="新增事件类型">
           <option v-for="key in eventKinds" :key="key" :value="key">{{ eventLabels[key] }}</option>
         </select>
@@ -45,12 +48,12 @@
       </div>
       <small>点击地图选取坐标 · {{ column }}, {{ selectedRow }}</small>
       <template v-if="selected">
-        <div class="studio-line">
+        <div class="studio-line event-selection-heading">
           <strong>{{ eventLabels[kind] }} #{{ slot }}</strong>
           <button class="editor-action" :disabled="busy" @click="patch({ column, row: selectedRow })">移至选中格</button>
           <button class="editor-action" :disabled="busy" @click="remove">删除</button>
         </div>
-        <fieldset :key="`${kind}:${slot}`" class="event-fields" :disabled="busy">
+        <fieldset :key="`${kind}:${slot}`" class="event-fields event-inspector" :disabled="busy">
           <label v-for="field in fields" :key="field.key">{{ field.label }}
             <input type="number" :value="selected[field.key]" @change="setNumber(field.key, $event)" />
           </label>

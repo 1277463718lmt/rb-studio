@@ -1,6 +1,6 @@
 <template>
   <section class="map-details" aria-label="地图资料">
-    <nav aria-label="地图视图">
+    <nav class="map-subnav" aria-label="地图视图">
       <button type="button" :aria-pressed="page === 'map'" @click="page = 'map'">地图画面</button>
       <button type="button" :aria-pressed="page === 'wild'" @click="page = 'wild'">野生遭遇 · {{ session.wildTables(entry.id).length }}</button>
       <button type="button" :aria-pressed="page === 'events'" @click="page = 'events'">地图事件</button>

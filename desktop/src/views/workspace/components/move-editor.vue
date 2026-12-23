@@ -19,37 +19,44 @@
             :busy="busy"
             @update="emit('edit', { id: selectedId, field: 'moveName', value: $event })"
           />
-          <EditorNumberField
-            v-for="field in group.fields" :key="field.key" :field="field" :value="value(field.key)"
-            :original="move.original[field.key]" :options="field.options" :minimum="field.key === 'priority' ? -128 : 0"
-            :compare="compare" :busy="busy" :class="{ 'editor-wide': field.key === 'flags' || field.key === 'effect' }"
-            @update="update(field.key, $event)"
-          >
-            <template v-if="field.key === 'moveType' || field.key === 'split'" #original="{ label }">
-              <span v-if="field.key === 'moveType'" class="type-label"><TypeIcon :type-id="move.original.moveType" />{{ label }}</span>
-              <span v-else class="move-split-label"><MoveSplitIcon :split="move.original.split" />{{ label }}</span>
-            </template>
-            <template v-if="field.key === 'moveType' || field.key === 'split'" #default>
-              <TypeSelect
-                v-if="field.key === 'moveType'" :value="value('moveType')" :label="field.label"
-                :busy="busy" show-code @choose="update('moveType', $event)"
-              />
-              <div v-else class="move-split-select">
-                <MoveSplitIcon :split="value('split')" />
-                <select
-                  :value="value('split')" :aria-label="field.label" :disabled="busy"
-                  @change="update('split', Number(($event.target as HTMLSelectElement).value))"
-                >
-                  <option v-for="[code, label] in field.options" :key="code" :value="code">
-                    <MoveSplitIcon :split="code" />{{ label }}
-                  </option>
-                </select>
-              </div>
-            </template>
-            <template v-if="field.key === 'flags'" #hint>
-              <small class="move-flags">0x{{ value('flags').toString(16).toUpperCase().padStart(8, '0') }}</small>
-            </template>
-          </EditorNumberField>
+          <template v-for="field in group.fields" :key="field.key">
+            <EditorField
+              v-if="field.key === 'flags'"
+              class="editor-wide" :label="field.label" :value="value('flags')" :original="move.original.flags"
+              :original-label="formatMoveFlags(move.original.flags)" :compare="compare" :busy="busy"
+              @restore="update('flags', move.original.flags)"
+            >
+              <MoveFlagsEditor :value="value('flags')" :busy="busy" @update="update('flags', $event)" />
+            </EditorField>
+            <EditorNumberField
+              v-else :field="field" :value="value(field.key)"
+              :original="move.original[field.key]" :options="field.options" :minimum="field.key === 'priority' ? -128 : 0"
+              :compare="compare" :busy="busy" :class="{ 'editor-wide': field.key === 'effect' }"
+              @update="update(field.key, $event)"
+            >
+              <template v-if="field.key === 'moveType' || field.key === 'split'" #original="{ label }">
+                <span v-if="field.key === 'moveType'" class="type-label"><TypeIcon :type-id="move.original.moveType" />{{ label }}</span>
+                <span v-else class="move-split-label"><MoveSplitIcon :split="move.original.split" />{{ label }}</span>
+              </template>
+              <template v-if="field.key === 'moveType' || field.key === 'split'" #default>
+                <TypeSelect
+                  v-if="field.key === 'moveType'" :value="value('moveType')" :label="field.label"
+                  :busy="busy" show-code @choose="update('moveType', $event)"
+                />
+                <div v-else class="move-split-select">
+                  <MoveSplitIcon :split="value('split')" />
+                  <select
+                    :value="value('split')" :aria-label="field.label" :disabled="busy"
+                    @change="update('split', Number(($event.target as HTMLSelectElement).value))"
+                  >
+                    <option v-for="[code, label] in field.options" :key="code" :value="code">
+                      <MoveSplitIcon :split="code" />{{ label }}
+                    </option>
+                  </select>
+                </div>
+              </template>
+            </EditorNumberField>
+          </template>
         </EditorGroup>
       </div>
     </div>
@@ -61,13 +68,16 @@ import { computed, ref } from "vue"
 import effectNames from "@/assets/translations/zh-CN/move-effects.json"
 import MoveSplitIcon from "@/components/move-split-icon/index.vue"
 import TypeIcon from "@/components/type-icon/index.vue"
+import { formatMoveFlags } from "@/core/move/move-flags"
 import { moveFields, moveNameField, moveSplits, moveTypes, type MoveChange, type MoveField } from "@/core/move/moves"
 import type { ProjectSession } from "@/core/project/session"
 import { moveLabel } from "@/utils/move-name"
 import EditorGroup from "./editor-group.vue"
+import EditorField from "./editor-field.vue"
 import EditorHeading from "./editor-heading.vue"
 import EditorNumberField from "./editor-number-field.vue"
 import GameTextRow from "./game-text-row.vue"
+import MoveFlagsEditor from "./move-flags.vue"
 import TypeSelect from "./type-select.vue"
 
 const props = defineProps<{ session: ProjectSession; selectedId: number; busy: boolean }>()

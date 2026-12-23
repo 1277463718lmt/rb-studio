@@ -122,9 +122,9 @@ async function capture(window: BrowserWindow) {
   await shot("item/overview", "await open('道具', '.item-detail'); await select('#0001')")
   await shot("type-chart/overview", "await open('属性克制', '.type-chart'); click('.explorer-resource[title=\"火 攻击 草\"]')")
   await shot("world/shop", "await open('商店', '.shop-stock'); await select('#0015')")
-  await shot("world/fixed", "await open('定点宝可梦', '.encounter-table'); await select('#0002')", ".editor-area")
-  await shot("world/roaming", "await open('游走宝可梦', '.encounter-table')", ".editor-area")
-  await shot("world/trade", "await open('NPC 交换', '.encounter-table')", ".editor-area")
+  await shot("world/fixed", "await open('定点宝可梦', '.world-encounters'); await select('#0002')", ".editor-area")
+  await shot("world/roaming", "await open('游走宝可梦', 'select[aria-label=游走出现概率]')", ".editor-area")
+  await shot("world/trade", "await open('NPC 交换', '.world-trade')", ".editor-area")
   await shot("workspace/layout", `
     click('.editor-tab-label', '喷火龙')
     await wait(() => find('.species-stats input'))

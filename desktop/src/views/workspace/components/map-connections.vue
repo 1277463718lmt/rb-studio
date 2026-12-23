@@ -1,6 +1,6 @@
 <template>
   <section class="map-links">
-    <header class="studio-line">
+    <header class="studio-line connection-toolbar">
       <strong>连接预览</strong><span>{{ entry.connections.length }} / 6</span>
       <label><input v-model="grid" type="checkbox" /> 网格</label>
       <button class="editor-action" :disabled="busy || entry.connections.length >= 6" @click="add">新增连接</button>
@@ -18,7 +18,7 @@
       </div>
     </div>
     <p v-if="!entry.connections.length">此地图没有连接。新增后选择方向、偏移和目标地图。</p>
-    <div v-for="(row, index) in entry.connections" :key="index" class="studio-line">
+    <div v-for="(row, index) in entry.connections" :key="index" class="studio-line connection-row">
       <select :value="row.direction" aria-label="连接方向" :disabled="busy" @change="update(index, { direction: numberValue($event) })">
         <option v-for="id in 6" :key="id" :value="id">{{ directions[id] }}</option>
       </select>

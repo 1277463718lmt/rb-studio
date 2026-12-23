@@ -192,9 +192,18 @@ function selectModule(moduleId: string): void {
 }
 
 function closeTab(ids: string | string[]): void {
-  const closesActive = typeof ids === "string" ? ids === activeId.value : ids.includes(activeId.value)
+  const closing = typeof ids === "string" ? [ids] : ids
+  if (!closing.length) return
+  const dirty = tabs.value.filter(tab => closing.includes(tab.id) && tab.dirty)
+  if (dirty.length) {
+    const message = dirty.length === 1
+      ? `“${dirty[0]!.label}”有未保存的修改。关闭标签后修改仍保留在工程中，确定关闭？`
+      : `所选标签中有 ${dirty.length} 个包含未保存修改。关闭标签后修改仍保留在工程中，确定关闭？`
+    if (!window.confirm(message)) return
+  }
+  const closesActive = closing.includes(activeId.value)
   if (closesActive && document.activeElement instanceof HTMLElement) document.activeElement.blur()
-  close(ids)
+  close(closing)
 }
 
 async function locateResource(id: number): Promise<void> {
@@ -270,7 +279,7 @@ function handleKeyDown(event: KeyboardEvent): void {
       if (document.activeElement instanceof HTMLElement) document.activeElement.blur()
       openMenu.value = ""
       if (event.key === "Tab") switchRecent()
-      else if (activeId.value) close(activeId.value)
+      else if (activeId.value) closeTab(activeId.value)
       return
     }
     const shortcut = `Ctrl+${event.shiftKey ? "Shift+" : ""}${event.key.toUpperCase()}`

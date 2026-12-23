@@ -205,8 +205,33 @@ async function checkProject(window: BrowserWindow) {
       hp().dispatchEvent(new Event("change"))
       await waitFor(() => status("未保存") && status("1 处修改"))
       if (!document.querySelector('.editor-tab.dirty:not(.preview)')) throw new Error('Editing did not keep the preview')
-      shortcut('w')
+      const originalTabConfirm = window.confirm
+      let tabConfirmMessage = ''
+      let confirmTabClose = false
+      window.confirm = message => {
+        tabConfirmMessage = message
+        return confirmTabClose
+      }
+      document.querySelector('.editor-tab.active .editor-tab-close').click()
+      if (tabCount() !== 1 || !tabConfirmMessage.includes('未保存')) throw new Error('Unsaved tab closed without confirmation')
+      confirmTabClose = true
+      document.querySelector('.editor-tab.active .editor-tab-close').click()
       await waitFor(() => !tabCount() && !selected() && document.querySelector('.workspace-empty') && status('未保存'))
+      window.confirm = originalTabConfirm
+      document.querySelector('.studio-change').click()
+      await waitFor(() => hp()?.value === '88' && tabCount() === 1 && document.querySelector('.editor-tab.dirty'))
+      let shortcutConfirmMessage = ''
+      let confirmShortcutClose = false
+      window.confirm = message => {
+        shortcutConfirmMessage = message
+        return confirmShortcutClose
+      }
+      shortcut('w')
+      if (tabCount() !== 1 || !shortcutConfirmMessage.includes('未保存')) throw new Error('Unsaved tab closed by shortcut without confirmation')
+      confirmShortcutClose = true
+      shortcut('w')
+      await waitFor(() => !tabCount() && !selected() && document.querySelector('.workspace-empty'))
+      window.confirm = originalTabConfirm
       document.querySelector('.studio-change').click()
       await waitFor(() => hp()?.value === '88' && tabCount() === 1 && document.querySelector('.editor-tab.dirty'))
       await waitFor(() => document.querySelector('.species-stats h2 strong')?.textContent === '313' && document.querySelector('.species-stats meter')?.value === 88)
@@ -227,8 +252,20 @@ async function checkProject(window: BrowserWindow) {
       await waitFor(() => tabCount() === 1 && tab() === '妙蛙种子' && hp()?.value === '88' && status('未保存'))
       await openTabMenu(document.querySelector('.editor-tab'))
       if (!tabAction('关闭已保存的标签').disabled) throw new Error('Unsaved tab treated as saved')
+      let batchConfirmMessage = ''
+      let confirmBatchClose = false
+      window.confirm = message => {
+        batchConfirmMessage = message
+        return confirmBatchClose
+      }
+      tabAction('关闭所有标签').click()
+      if (tabCount() !== 1 || !batchConfirmMessage.includes('未保存')) throw new Error('Unsaved tabs closed without confirmation')
+      await waitFor(() => !tabMenu())
+      await openTabMenu(document.querySelector('.editor-tab'))
+      confirmBatchClose = true
       tabAction('关闭所有标签').click()
       await waitFor(() => !tabCount() && status('未保存'))
+      window.confirm = originalTabConfirm
       document.querySelector(".studio-change").click()
       await waitFor(() => selected() === "妙蛙种子" && !search().value && hp()?.value === "88")
       const rowHeight = document.querySelector(".explorer-resource").offsetHeight
@@ -580,6 +617,7 @@ async function checkProject(window: BrowserWindow) {
       await waitFor(() => document.querySelectorAll('.wild-table tbody tr').length === 12)
       document.querySelector('.wild-heading button').click()
       await waitFor(() => document.querySelector('.wild-batch'))
+      if (document.querySelector('.wild-batch').textContent.includes('随机化非空槽位')) throw new Error('Wild randomization should be hidden')
       await pick(document.querySelector('.wild-batch [aria-label="原物种"]'), '0001')
       await pick(document.querySelector('.wild-batch [aria-label="目标物种"]'), 'Test1233')
       window.confirm = () => true
@@ -679,6 +717,10 @@ async function checkProject(window: BrowserWindow) {
       await waitFor(() => status('1 处修改') && document.querySelectorAll('.connection-piece').length === 1)
       await openModule("商店编辑器")
       await waitFor(() => document.querySelectorAll('.shop-stock tbody tr').length === 2)
+      const compareWorld = () => document.querySelector('.world-toolbar button[aria-pressed]').click()
+      if (document.querySelector('.shop-stock .editor-original')) throw new Error('Shop comparison should start hidden')
+      compareWorld()
+      await waitFor(() => document.querySelectorAll('.shop-stock .editor-original').length === 2)
       await pick(document.querySelector('.world-primary'), "精灵球", async () => {
         choose(pickerFilter('背包分类'), '5')
         await waitFor(() => document.querySelectorAll('.world-options button').length === 68 && document.querySelector('.world-options canvas'))
@@ -688,18 +730,23 @@ async function checkProject(window: BrowserWindow) {
         await waitFor(() => pickerFilter('背包分类').value === '0' && !document.querySelector('.world-picker input').value)
         choose(pickerFilter('背包分类'), '6')
       })
-      await waitFor(() => status("2 处修改") && document.querySelectorAll('.shop-stock tbody tr').length === 3)
-      document.querySelector('.shop-stock tr:last-child .world-actions button').click()
+      await waitFor(() => status("2 处修改") && document.querySelectorAll('.shop-stock tbody tr').length === 3 && document.querySelector('.world-modified'))
+      document.querySelector('.shop-stock tbody tr:last-child button[aria-label="上移商品"]').click()
       await waitFor(() => document.querySelector('.shop-stock tr:nth-child(2) .world-choice').textContent.includes("精灵球"))
       shortcut("z")
       shortcut("z")
       await waitFor(() => status("1 处修改") && document.querySelectorAll('.shop-stock tbody tr').length === 2)
+      document.querySelector('.shop-stock tbody tr:last-child button[aria-label="删除商品"]').click()
+      await waitFor(() => document.querySelector('.shop-stock .world-base-slot .editor-original'))
+      shortcut('z')
+      await waitFor(() => status('1 处修改') && !document.querySelector('.shop-stock .world-base-slot'))
       await openModule("定点宝可梦编辑器")
+      if (document.querySelector('.world-toolbar').textContent.includes('随机全部定点')) throw new Error('Fixed encounter randomization should be hidden')
       await waitFor(() => resultCount() === 6 && selected() === '初始宝可梦' && tab() === selected())
       filter('右侧')
       await waitFor(() => resultCount() === 1)
       search().dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter' }))
-      await waitFor(() => document.querySelector('.world-selected th')?.textContent.trim() === '右侧' && document.querySelectorAll('.encounter-table tbody').length === 3)
+      await waitFor(() => document.querySelector('.world-selected .editor-field > span')?.textContent.trim() === '右侧' && document.querySelectorAll('.world-encounters .world-record').length === 3)
       await pick(document.querySelector('.world-selected .world-choice'), 'Test1233')
       await waitFor(() => document.querySelector('.explorer-resource.active .resource-modified') && tab() === '初始宝可梦')
       filter('Test1233')
@@ -707,16 +754,16 @@ async function checkProject(window: BrowserWindow) {
       filter('化石复活')
       await waitFor(() => document.querySelector('.resource-name')?.textContent === '化石复活')
       document.querySelector('.explorer-resource').click()
-      await waitFor(() => selected() === '化石复活' && tab() === selected() && document.querySelectorAll('.encounter-table tbody').length === 11)
+      await waitFor(() => selected() === '化石复活' && tab() === selected() && document.querySelectorAll('.world-encounters .world-record').length === 11)
       document.querySelector('.studio-change').click()
-      await waitFor(() => selected() === '初始宝可梦' && document.querySelector('.world-selected th')?.textContent.trim() === '右侧')
+      await waitFor(() => selected() === '初始宝可梦' && document.querySelector('.world-selected .editor-field > span')?.textContent.trim() === '右侧')
       shortcut('z')
       await waitFor(() => status('1 处修改') && !document.querySelector('.resource-modified'))
       filter("#0006")
       await waitFor(() => resultCount() === 1 && document.querySelector('.resource-name')?.textContent === '天气研究所礼物')
       document.querySelector('.explorer-resource').click()
       await waitFor(() => tab() === '天气研究所礼物' && selected() === tab())
-      await pick(document.querySelector('.encounter-table .world-choice'), "Test1233", async () => {
+      await pick(document.querySelector('.world-encounters .world-choice'), "Test1233", async () => {
         choose(pickerFilter('属性'), '12')
         await waitFor(() => document.querySelector('.world-options p'))
         choose(pickerFilter('属性'), '0')
@@ -726,13 +773,18 @@ async function checkProject(window: BrowserWindow) {
       shortcut("z")
       await waitFor(() => status("1 处修改"))
       await openModule("游走宝可梦编辑器")
-      const rate = document.querySelector('.encounter-table select')
+      const rate = document.querySelector('select[aria-label="游走出现概率"]')
+      compareWorld()
       choose(rate, "0")
-      await waitFor(() => rate.value === "0" && selected() === "全局出现概率" && status("2 处修改"))
+      await waitFor(() => rate.value === "0" && selected() === "全局出现概率" && status("2 处修改") &&
+        rate.closest('.editor-field').querySelector('.editor-original')?.textContent === '1/16')
       shortcut("z")
       await waitFor(() => rate.value === "240" && status("1 处修改"))
       await openModule("NPC 交换编辑器")
-      await pick(document.querySelectorAll('.encounter-table .world-choice')[1], "0025")
+      if (document.querySelector('.world-toolbar').textContent.includes('随机全部交换')) throw new Error('Trade randomization should be hidden')
+      const trade = document.querySelector('.world-trade')
+      if (trade.querySelectorAll('.world-choice').length !== 2) throw new Error('Trade should group both parties by location')
+      await pick(trade.querySelectorAll('.world-choice')[1], "0025")
       await waitFor(() => document.querySelector('.studio-change')?.textContent.includes("玩家获得"))
       shortcut("z")
       await waitFor(() => status("1 处修改"))
@@ -770,6 +822,9 @@ async function checkProject(window: BrowserWindow) {
       if (advanced.open) throw new Error('Advanced move fields should start collapsed')
       advanced.querySelector('summary').click()
       const flags = advanced.querySelector('input[aria-label="标志位"]')
+      if (advanced.querySelectorAll('.move-flags-options input[type="checkbox"]').length !== 28) throw new Error('Move flags should expose 28 bits')
+      const punchFlag = advanced.querySelector('input[aria-label="拳类 · 铁拳强化"]')
+      if (!punchFlag || punchFlag.checked) throw new Error('Pound should not have the Iron Fist flag')
       const baseFlags = flags.value
       enterText(flags, baseFlags === '255' ? '256' : '255')
       await waitFor(() => advanced.querySelector('.move-flags').textContent === (baseFlags === '255' ? '0x00000100' : '0x000000FF'))
@@ -778,6 +833,10 @@ async function checkProject(window: BrowserWindow) {
       advanced.querySelector('summary').click()
       resetField(flags)
       await waitFor(() => flags.value === baseFlags && !advanced.querySelector('.changed') && status('1 处修改'))
+      punchFlag.click()
+      await waitFor(() => flags.value === String((Number(baseFlags) | 0x100) >>> 0) && status('2 处修改'))
+      punchFlag.click()
+      await waitFor(() => flags.value === baseFlags && status('1 处修改'))
       if (document.querySelector('.explorer select[aria-label="筛选背包分类"], .studio-change')) throw new Error("Unexpected move controls")
       filter("1000 arrows")
       await waitFor(() => document.querySelectorAll(".explorer-resource").length === 2)
