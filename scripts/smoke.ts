@@ -19,7 +19,7 @@ import type { Theme } from "#shared/ipc/desktop.js"
 import { setTestDescriptions, setTestItemIcon } from "./item-fixture.js"
 import { readWorld } from "#core/world/records.js"
 import { readMaps } from "#core/map/map-repository.js"
-import { readTrainer } from "#core/world/trainers.js"
+import { readTrainer, readTrainerPortraits } from "#core/world/trainers.js"
 import { createEditorFixture, setTestTrainer, setTestWild } from "./map-fixture.js"
 import { readWild } from "#core/wild/encounters.js"
 import { setTestWorld } from "./world-fixture.js"
@@ -87,6 +87,7 @@ async function checkProject(window: BrowserWindow) {
     base, species: readSpecies(base), items: readItems(base), moves: readMoves(base), typeChart: readTypeChart(base), world: readWorld(base),
     maps: readMaps(createEditorFixture()), wild: readWild(new DataView(base.buffer)),
     trainers: [readTrainer(new DataView(base.buffer), 1), { ...readTrainer(new DataView(base.buffer), 1), name: "Bob" }],
+    trainerPortraits: readTrainerPortraits(new DataView(base.buffer)),
   }))
   try {
     await window.webContents.executeJavaScript(`(async () => {
@@ -270,7 +271,7 @@ async function checkProject(window: BrowserWindow) {
       filter('')
       await waitFor(() => resourceTypes() === 'type-normal' && status('1 处修改'))
       const dexCategory = () => document.querySelector('.pokemon-dex input[aria-label="图鉴分类"]')
-      const resetField = input => input.closest('.pokemon-field').querySelector('.pokemon-reset').click()
+      const resetField = input => input.closest('.editor-field').querySelector('.editor-reset').click()
       const growthControl = label => document.querySelector('.pokemon-growth [aria-label="' + label + '"]')
       const growthValues = [
         ['捕获率', '45', '255'], ['基础经验值', '64', '608'], ['初始亲密度', '70', '0'], ['经验成长类型', '3', '0'],
@@ -284,7 +285,7 @@ async function checkProject(window: BrowserWindow) {
         if (control.tagName === 'SELECT') choose(control, value)
         else enterText(control, value)
       }
-      await waitFor(() => status('9 处修改') && document.querySelectorAll('.pokemon-growth .pokemon-reset').length === 8)
+      await waitFor(() => status('9 处修改') && document.querySelectorAll('.pokemon-growth .editor-reset').length === 8)
       if (growthControl('第一蛋组').selectedOptions[0].textContent !== '水中 3' || growthControl('第二蛋组').selectedOptions[0].textContent !== '水中 2') {
         throw new Error('Unexpected water egg group mapping')
       }
@@ -292,7 +293,7 @@ async function checkProject(window: BrowserWindow) {
       await waitFor(() => status('1 处修改') && growthValues.every(([label, original]) => growthControl(label).value === original))
       const mega = document.querySelector('.pokemon-details input[aria-label="Mega 形态"]')
       mega.click()
-      await waitFor(() => status("2 处修改") && mega.checked && mega.closest('.pokemon-field').title === '原值：关闭')
+      await waitFor(() => status("2 处修改") && mega.checked && mega.closest('.editor-field').title === '原值：关闭')
       resetField(mega)
       await waitFor(() => !mega.checked && status('1 处修改'))
       if (dexCategory()) throw new Error('Dex fields duplicated in the profile')
@@ -388,7 +389,7 @@ async function checkProject(window: BrowserWindow) {
       const [primary, secondary] = details.querySelectorAll('.pokemon-types select')
       choose(primary, '13')
       choose(secondary, '14')
-      await waitFor(() => details.querySelectorAll('.pokemon-types .pokemon-reset').length === 2)
+      await waitFor(() => details.querySelectorAll('.pokemon-types .editor-reset').length === 2)
       for (const width of [404, 744, 844]) {
         editor.style.width = width + 'px'
         await settleStyles()
@@ -611,6 +612,17 @@ async function checkProject(window: BrowserWindow) {
       await waitFor(() => tab().includes('24-7') && document.querySelector('.map-sheet canvas')?.clientWidth > 0)
       document.querySelector('.activity-item[title="训练家编辑器"]').click()
       await waitFor(() => document.querySelector('.trainer-party button') && tab().includes('Alice'))
+      const portraitPixel = () => firstPixel('.trainer-portrait canvas')
+      const selectPortrait = id => choose(document.querySelector('.trainer-header select[aria-label="立绘"]'), id)
+      await waitFor(() => portraitPixel() === '255,0,0,255')
+      selectPortrait('1')
+      await waitFor(() => portraitPixel() === '0,255,0,255' && status('2 处修改'))
+      selectPortrait('2')
+      await waitFor(() => document.querySelector('.trainer-portrait small')?.textContent === '暂无立绘')
+      shortcut('z')
+      await waitFor(() => portraitPixel() === '0,255,0,255')
+      shortcut('z')
+      await waitFor(() => portraitPixel() === '255,0,0,255' && status('1 处修改'))
       const trainerGroups = () => Array.from(document.querySelectorAll('.trainer-group .resource-name'), entry => entry.textContent)
       await waitFor(() => trainerGroups().join(',') === '橙华市,未关联区域' && selected()?.includes('Alice'))
       if (document.querySelector('.explorer select') || !document.querySelector('.trainer-editor header').textContent.includes('橙华市')) {
@@ -630,11 +642,19 @@ async function checkProject(window: BrowserWindow) {
       await waitFor(() => trainerGroups().join() === '橙华市')
       document.querySelector('.trainer-tree .explorer-resource').click()
       await waitFor(() => tab().includes('Alice') && selected()?.includes('Alice'))
-      document.querySelector('.trainer-editor .studio-line:nth-of-type(1) button').click()
-      await waitFor(() => status('2 处修改') && document.querySelectorAll('.trainer-party button').length === 2 && document.querySelector('.trainer-tree .resource-modified'))
+      const teamSize = () => document.querySelectorAll('.trainer-member').length
+      if (document.querySelector('.trainer-party').children.length !== 6 || document.querySelectorAll('.trainer-stats meter').length !== 6) {
+        throw new Error('Trainer editor should display six party positions and six base stats')
+      }
+      document.querySelector('.trainer-party [aria-label="添加队员"]').click()
+      await waitFor(() => status('2 处修改') && teamSize() === 2 && document.querySelector('.trainer-tree .resource-modified'))
+      document.querySelector('[aria-label="前移队员"]').click()
+      await waitFor(() => document.querySelector('.trainer-member:first-child[aria-pressed="true"]'))
       shortcut('z')
-      await waitFor(() => status('1 处修改') && document.querySelectorAll('.trainer-party button').length === 1)
-      document.querySelector('.trainer-editor .studio-line:last-child button').click()
+      await waitFor(() => teamSize() === 2 && status('2 处修改'))
+      shortcut('z')
+      await waitFor(() => status('1 处修改') && teamSize() === 1)
+      document.querySelector('.trainer-links button').click()
       await waitFor(() => document.querySelector('.event-marker.active.trainer') && tab().includes('#0-0'))
       const action = (container, label) => Array.from(document.querySelectorAll(container + ' button')).find(button => button.textContent.trim() === label)
       action('.event-panel', '用模板').click()
@@ -732,16 +752,32 @@ async function checkProject(window: BrowserWindow) {
       resetFilter(typeFilter())
       resetFilter(splitFilter())
       await waitFor(() => selected() === '拍击' && resultCount() === ${profile.moveCount})
-      const splitIcons = () => icons('.move-split-label > .move-split-icon, .move-split-select > .move-split-icon')
+      const compareMove = document.querySelector('.move-detail .editor-compare')
+      if (compareMove.ariaPressed !== 'false' || document.querySelector('.move-fields .editor-original')) throw new Error('Unexpected initial comparison')
+      compareMove.click()
+      const splitIcons = () => icons('.move-fields .move-split-label > .move-split-icon, .move-fields .move-split-select > .move-split-icon')
       await waitFor(() => icons('.move-split-select option .move-split-icon') === 'move-physical,move-special,move-status' && splitIcons() === 'move-physical,move-physical')
       choose(document.querySelector('.move-fields select[aria-label="分类"]'), '1')
-      await waitFor(() => splitIcons() === 'move-physical,move-special' && status('2 处修改'))
+      await waitFor(() => splitIcons() === 'move-special,move-physical' && status('2 处修改'))
       shortcut('z')
       await waitFor(() => splitIcons() === 'move-physical,move-physical' && status('1 处修改'))
       choose(document.querySelector('.move-fields select[aria-label="属性"]'), '11')
-      await waitFor(() => resourceTypes() === 'type-water' && icons('.move-fields .type-label > .type-icon, .move-fields .type-select > .type-icon') === 'type-normal,type-water')
+      await waitFor(() => resourceTypes() === 'type-water' && icons('.move-fields .type-label > .type-icon, .move-fields .type-select > .type-icon') === 'type-water,type-normal')
       shortcut('z')
       await waitFor(() => resourceTypes() === 'type-normal' && status('1 处修改'))
+      compareMove.click()
+      const advanced = document.querySelector('.move-fields details')
+      if (advanced.open) throw new Error('Advanced move fields should start collapsed')
+      advanced.querySelector('summary').click()
+      const flags = advanced.querySelector('input[aria-label="标志位"]')
+      const baseFlags = flags.value
+      enterText(flags, baseFlags === '255' ? '256' : '255')
+      await waitFor(() => advanced.querySelector('.move-flags').textContent === (baseFlags === '255' ? '0x00000100' : '0x000000FF'))
+      advanced.querySelector('summary').click()
+      await waitFor(() => !advanced.open && advanced.querySelector('.editor-modified').offsetWidth > 0)
+      advanced.querySelector('summary').click()
+      resetField(flags)
+      await waitFor(() => flags.value === baseFlags && !advanced.querySelector('.changed') && status('1 处修改'))
       if (document.querySelector('.explorer select[aria-label="筛选背包分类"], .studio-change')) throw new Error("Unexpected move controls")
       filter("1000 arrows")
       await waitFor(() => document.querySelectorAll(".explorer-resource").length === 2)
@@ -810,7 +846,7 @@ async function checkProject(window: BrowserWindow) {
       document.querySelector(".explorer-resource").click()
       const price = () => document.querySelector('.item-fields input[aria-label="价格"]')
       const fling = () => document.querySelector('.item-fields input[aria-label="投掷伤害"]')
-      await waitFor(() => selected() === "精灵球" && tab() === "Poké Ball" && price()?.value === "11565" && fling()?.value === "45")
+      await waitFor(() => selected() === "精灵球" && tab() === "精灵球" && price()?.value === "11565" && fling()?.value === "45")
       const itemCode = document.querySelector('.explorer-resource.active .resource-id')?.textContent
       if (itemCode !== '#0001' || document.querySelector('.item-detail h2 small')?.textContent !== itemCode) {
         throw new Error('Inconsistent item code in explorer and editor')
@@ -822,9 +858,10 @@ async function checkProject(window: BrowserWindow) {
       const useType = document.querySelector('select[aria-label="使用类型"]')
       const typeLabel = () => useType.selectedOptions[0]?.textContent
       if (typeLabel() !== "1 · 精灵球") throw new Error("Missing ball type label")
+      document.querySelector('.item-detail .editor-compare').click()
       choose(pocket, "5")
       await waitFor(() => status("2 处修改") && pocket.value === "5" && price().value === "11565" && fling().value === "45")
-      if (useType.value !== "1" || typeLabel() !== "1 · 队伍菜单" || useType.closest("tr").querySelector("td").textContent !== "1 · 精灵球") {
+      if (useType.value !== "1" || typeLabel() !== "1 · 队伍菜单" || useType.closest(".editor-field").querySelector(".editor-original").textContent !== "1 · 精灵球") {
         throw new Error("Item use type did not follow its own pocket")
       }
       if (berryCount() !== "树果 (69)" || minimum() || maximum()) throw new Error("Pocket changed the berry slot mapping")
@@ -835,8 +872,13 @@ async function checkProject(window: BrowserWindow) {
       if (artworkButtons.length !== 2) throw new Error("Unexpected icon controls")
       artworkButtons[0].click()
       await waitFor(() => firstPixel(".item-preview") === "0,255,0,255" && firstPixel(".resource-icon") === "0,255,0,255")
+      if (firstPixel('.item-original-icon') !== '255,0,0,255') throw new Error('Original artwork changed after replacement')
       artworkButtons[1].click()
       await waitFor(() => document.querySelector('.item-artwork [role="status"]')?.textContent.includes("item-0001.zip"))
+      resetField(artworkButtons[0])
+      await waitFor(iconsMatch)
+      shortcut("z")
+      await waitFor(() => firstPixel(".item-preview") === "0,255,0,255")
       shortcut("z")
       await waitFor(iconsMatch)
       price().value = "65536"
@@ -866,6 +908,10 @@ async function checkProject(window: BrowserWindow) {
       await waitFor(() => nameInput()?.value === "Poké Ball" && description()?.value === "A\\nB")
       enterText(nameInput(), "New Ball")
       await waitFor(() => tab() === "New Ball" && selected() === "New Ball")
+      shortcut("z")
+      await waitFor(() => tab() === "精灵球" && selected() === "精灵球" && nameInput()?.value === "Poké Ball")
+      shortcut("y")
+      await waitFor(() => tab() === "New Ball" && selected() === "New Ball" && nameInput()?.value === "New Ball")
       enterText(description(), "New text!\\nSecond line.")
       await waitFor(() => status("5 处修改"))
       shortcut("z")
@@ -937,7 +983,7 @@ async function checkProject(window: BrowserWindow) {
     bytes[itemOffset(1, "flingPower")] = 45
     if (!bytes.equals(base)) throw new Error("Unexpected extra changes")
     fs.writeFileSync(path.join(os.tmpdir(), "rb-studio-project.png"), (await window.capturePage()).toPNG())
-    await window.webContents.executeJavaScript('document.querySelector(".move-fields button").click()')
+    await window.webContents.executeJavaScript("document.querySelector('.move-fields button[aria-label=还原威力]').click()")
     window.close()
     await new Promise(resolve => setTimeout(resolve, 350))
     if (!closeGuardShown || window.isDestroyed()) throw new Error("Unsaved project closed without confirmation")

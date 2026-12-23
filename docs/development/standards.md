@@ -70,13 +70,16 @@ Node 脚本和 Electron 主进程通过根目录 `package.json` 的 `imports` �
 | --- | --- | --- |
 | 菜单、列表、标签、输入框和面板正文 | `--font-body` | 13px，由根元素和表单控件继承 |
 | 导航短标签、快捷键、计数、状态栏 | `--font-caption` | 12px，快捷键和计数配合 `--font-mono` |
-| 窗口品牌、对话框标题、关于页产品名 | `--font-heading`、`--font-display` | 14px 和 20px，标题使用 `--weight-semibold` |
-| 间距和控件 | `--space-1` 至 `--space-4`、`--row-height`、`--panel-header-height` | 4、8、12、16px 间距，列表行高 30px，面板标题和标签栏高 36px |
+| 分组标题、资源名称、关于页产品名 | `--font-heading`、`--font-title`、`--font-display` | 14、16、20px，标题使用 `--weight-semibold` |
+| 间距和控件 | `--space-1` 至 `--space-4`、`--space-6`、`--row-height`、`--panel-header-height` | 4、8、12、16、24px 间距，列表行高 30px，面板标题和标签栏高 36px |
+| 属性表单 | `--field-height`、`--form-section-gap`、`--form-column-gap` | 单行最小高度 34px，组间距 16px，常规双列间距 24px；按编辑区实际宽度折行 |
 | 单行控件 | `--control-height`、`--radius-control`、`--surface-control`、`--border-control` | 高 26px，圆角 2px，背景和边框随主题切换 |
 | 背景 | `--surface-canvas`、`--surface-chrome`、`--surface-panel`、`--surface-raised` | 对应工作区、窗口栏、侧面板、浮层 |
 | 文本和状态 | `--text-primary`、`--text-secondary`、`--text-muted`、`--accent` | 主文本、次文本、辅助文字、链接和修改标记。悬停用 `--surface-hover`，选中用 `--surface-selected`，焦点边框用 `--focus-border`，键盘焦点轮廓用 `--focus-ring` |
 
-`_controls.scss` 统一设置原生输入框、文本域和下拉列表。组合搜索框的外层和可搜索选择按钮复用 `.editor-control`，焦点进入内部输入框时只高亮外层边框。操作按钮复用 `.editor-action`，主要操作追加 `.primary`。模块内按需设置宽度、排列和多行文本高度。
+`_controls.scss` 统一设置原生输入框、文本域和下拉列表。组合搜索框的外层和可搜索选择按钮复用 `.editor-control`，焦点进入内部输入框时只高亮外层边框。操作按钮复用 `.editor-action`，主要操作追加 `.primary`。图标工具按钮使用 `.icon-button`，切换按钮用 `aria-pressed` 表示状态。模块内按需设置宽度、排列和多行文本高度。
+
+工作区分组标题复用 `.editor-group-heading`。可单独还原的字段使用 `EditorField`，传入工程值、底版值和可选的原值显示文本。按实际值判断修改，不比较译名或格式化结果。保留 24px 还原按钮位置，避免修改后控件跳动。`EditorGroup` 在组内有差异时显示「已修改」，折叠时也应可见。对比开关只影响展示，不写入工程或撤销历史。
 
 `use-theme.ts` 在 Vue 挂载前从本地存储 `rb-studio.theme` 读取偏好，通过 `html[data-theme]` 切换颜色。默认深色，无法读取或值无效时回退深色。弹窗挂载到 `body` 后仍继承根变量。`_element-plus.scss` 集中映射按需引入的组件样式。
 

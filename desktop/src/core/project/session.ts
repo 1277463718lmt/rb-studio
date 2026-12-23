@@ -24,6 +24,7 @@ export interface SessionData {
   world: WorldData
   maps: MapEntry[]
   trainers?: Trainer[]
+  trainerPortraits?: (Uint8ClampedArray<ArrayBuffer> | null)[]
   sprites?: (ObjectSprite | null)[]
   wild?: WildChange[]
   document: ProjectDocument
@@ -61,6 +62,7 @@ export class ProjectSession {
   readonly maps: MapIndex
   readonly baseMaps: MapIndex
   readonly trainers: Trainer[]
+  readonly trainerPortraits: (Uint8ClampedArray<ArrayBuffer> | null)[]
   readonly sprites: (ObjectSprite | null)[]
   readonly wild: Map<string, number[]>
   changes: Map<string, ProjectChange>
@@ -68,7 +70,7 @@ export class ProjectSession {
   redoStack: EditOperation[]
   saved = new Map<string, ProjectChange>()
 
-  constructor({ name, species, items, moves, typeChart, world, maps, trainers = [], sprites = [], wild = [], document }: SessionData) {
+  constructor({ name, species, items, moves, typeChart, world, maps, trainers = [], trainerPortraits = [], sprites = [], wild = [], document }: SessionData) {
     this.name = name
     this.species = species
     this.items = items
@@ -76,6 +78,7 @@ export class ProjectSession {
     this.typeChart = typeChart
     this.world = world
     this.trainers = trainers
+    this.trainerPortraits = trainerPortraits
     this.sprites = sprites
     this.baseMaps = new MapIndex(maps)
     const regions = new Map(Array.from(this.baseMaps.regions, ([id, region]) => [id, { ...region }]))

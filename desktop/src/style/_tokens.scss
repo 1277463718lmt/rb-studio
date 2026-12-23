@@ -4,6 +4,7 @@
   --font-caption: 12px;
   --font-body: 13px;
   --font-heading: 14px;
+  --font-title: 16px;
   --font-display: 20px;
   --weight-normal: 400;
   --weight-semibold: 600;
@@ -13,6 +14,7 @@
   --space-2: 8px;
   --space-3: 12px;
   --space-4: 16px;
+  --space-6: 24px;
   --radius-control: 2px;
   --radius-panel: 5px;
   --radius-large: 12px;
@@ -23,6 +25,9 @@
   --icon-large: 28px;
   --control-small: 24px;
   --control-height: 26px;
+  --field-height: calc(var(--control-height) + var(--space-2));
+  --form-column-gap: var(--space-6);
+  --form-section-gap: var(--space-4);
   --row-height: 30px;
   --panel-header-height: 36px;
   --indicator-width: 2px;

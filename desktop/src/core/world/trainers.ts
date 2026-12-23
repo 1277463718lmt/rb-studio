@@ -1,6 +1,7 @@
 import { profile } from "../profiles/run-bun.js"
 import { integer, checkKeys } from "../rom/fields.js"
 import { romPointerBase, type FreeSpace } from "../rom/free-space.js"
+import { paletteBytes, readCompressedBlock, renderTiles, unpackTiles } from "../rom/graphics.js"
 import { decodeGameText, encodeGameText } from "../text/game-text.js"
 import { sameValue } from "./records.js"
 
@@ -25,6 +26,18 @@ export interface Trainer {
 }
 
 export type TrainerChange = { id: number; field: "trainer"; value: Trainer }
+
+export const trainerPortraitSize = 64
+
+export function readTrainerPortraits(view: DataView) {
+  const tileBytes = trainerPortraitSize ** 2 / 2
+  return Array.from({ length: profile.trainerPortraitCount }, (_, id) => {
+    const offset = id * profile.trainerPortraitStride
+    const tiles = readCompressedBlock(view, view.getUint32(profile.trainerPortraits + offset, true), tileBytes)
+    const palette = readCompressedBlock(view, view.getUint32(profile.trainerPalettes + offset, true), paletteBytes)
+    return tiles && palette ? renderTiles(unpackTiles(tiles, palette, trainerPortraitSize)) : null
+  })
+}
 
 export function newMember(): Member {
   return { source: -1, species: 1, level: 5, item: 0, ability: 3, nature: 0, moves: [0, 0, 0, 0], ivs: Array(6).fill(31) }
@@ -69,7 +82,7 @@ export function validateTrainer(change: TrainerChange, base: Trainer): void {
   if (typeof trainer.name !== "string" || (trainer.name !== base.name && (!trainer.name.trim() || trainer.name.includes("\n") ||
     encodeGameText(trainer.name).length > 12))) throw new Error("训练家名称需要 1–11 个游戏编码字节。")
   integer(trainer.category, 0, 65, "训练家分类")
-  integer(trainer.portrait, 0, 94, "训练家立绘")
+  integer(trainer.portrait, 0, profile.trainerPortraitCount - 1, "训练家立绘")
   integer(trainer.ai, 0, 255, "AI")
   if (typeof trainer.double !== "boolean" || !Array.isArray(trainer.party)) throw new Error("训练家队伍格式异常。")
   integer(trainer.party.length, 1, 6, "队伍数量")

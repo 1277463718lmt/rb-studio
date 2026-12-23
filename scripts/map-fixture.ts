@@ -16,6 +16,16 @@ export function setTestTrainer(base: Uint8Array): void {
   base[0x30000] = 88
   base.set([25, 1, 0], 0x30000 + 25)
   base[0x30000 + 40] = 3
+  const palette = new Uint8Array(32)
+  palette.set([31, 0, 224, 3], 2)
+  base.set(literalBlock(palette), 0x34000)
+  for (const id of [0, 1]) {
+    const offset = id * profile.trainerPortraitStride
+    const tiles = 0x32000 + id * 0x1000
+    base.set(literalBlock(new Uint8Array(2048).fill(id ? 0x22 : 0x11)), tiles)
+    view.setUint32(profile.trainerPortraits + offset, romPointerBase + tiles, true)
+    view.setUint32(profile.trainerPalettes + offset, romPointerBase + 0x34000, true)
+  }
 }
 
 export function createEditorFixture(): Uint8Array {

@@ -77,7 +77,6 @@
   color: var(--text-primary);
 }
 
-.icon-button:hover,
 .activity-item:hover,
 .tree-item:hover {
   background: var(--surface-hover);
@@ -153,20 +152,6 @@
   gap: var(--space-1);
   margin-left: auto;
   -webkit-app-region: no-drag;
-}
-
-.icon-button {
-  width: var(--control-height);
-  height: var(--control-height);
-  display: grid;
-  place-items: center;
-  border-radius: var(--radius-control);
-  color: var(--text-secondary);
-  font-size: var(--icon-default);
-}
-
-.icon-button.muted:not(:hover) {
-  color: var(--text-muted);
 }
 
 .activity-bar {

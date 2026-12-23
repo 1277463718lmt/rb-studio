@@ -1,104 +1,79 @@
 <template>
   <section class="item-editor" aria-label="道具数据">
-    <div :key="selectedId" class="item-detail">
-      <h2>
-        <PixelImage
-          v-if="icon"
-          class="item-preview"
-          :pixels="icon"
-          :size="itemIconSize"
-          :aria-label="`${name} 图标`"
-        />
-        {{ name }} <small>{{ resourceCode(item.id) }}</small>
-        <small v-if="!icon">图标不可用</small>
-      </h2>
-      <ItemArtwork
-        :id="selectedId"
-        :artwork="artwork"
-        :busy="busy"
-        @update="emit('edit', { id: selectedId, field: 'artwork', value: $event })"
-      />
-      <table class="item-fields">
-        <thead>
-          <tr><th>字段</th><th>原值</th><th>工程值</th><th></th></tr>
-        </thead>
-        <tbody>
+    <div :key="selectedId" class="item-detail editor-sheet">
+      <EditorHeading :id="selectedId" v-model:compare="compare" :title="itemLabel(session, selectedId)" :name="name">
+        <template #preview>
+          <PixelImage v-if="icon" class="item-preview" :pixels="icon" :size="itemIconSize" :aria-label="`${name} 图标`" />
+          <small v-else>图标不可用</small>
+        </template>
+        <span>{{ pockets.find(pocket => pocket.id === value('pocket'))?.name }}</span>
+      </EditorHeading>
+      <div class="item-fields editor-groups">
+        <EditorGroup title="基本信息">
+          <EditorField
+            class="editor-wide" label="图标" :value="artwork" :original="item.artwork" original-label="底版图标与调色板"
+            :busy="busy" :compare="compare" @restore="emit('edit', { id: selectedId, field: 'artwork', value: item.artwork })"
+          >
+            <template #original>
+              <PixelImage v-if="item.icon" class="item-original-icon" :pixels="item.icon" :size="itemIconSize" aria-label="底版图标" />
+              <span v-else>图标不可用</span>
+            </template>
+            <ItemArtwork
+              :id="selectedId" :artwork="artwork" :busy="busy"
+              @update="emit('edit', { id: selectedId, field: 'artwork', value: $event })"
+            />
+          </EditorField>
           <GameTextRow
             v-for="field in itemTextFields"
             :key="field.key"
+            class="editor-wide"
             :field="field"
             :original="item[field.key]"
             :value="session.itemText(selectedId, field.key)"
+            :compare="compare"
             :busy="busy"
             @update="emit('edit', { id: selectedId, field: field.key, value: $event })"
           />
-        </tbody>
-        <tbody v-for="group in groups" :key="group.title">
-          <tr v-if="group.title" class="item-field-group">
-            <th colspan="4" scope="rowgroup">{{ group.title }}</th>
-          </tr>
-          <tr v-for="field in group.fields" :key="field.key" :class="{ changed: value(field.key) !== original(field.key) }">
-            <th scope="row">{{ field.label }}</th>
-            <td>{{ formatted(field.key, original(field.key)) }}</td>
-            <td>
-              <select
-                v-if="choices[field.key]"
-                :value="value(field.key)"
-                :aria-label="field.label"
-                :disabled="busy"
-                @change="choose(field.key, $event)"
-              >
-                <option v-for="[code, label] in choices[field.key]" :key="code" :value="code">{{ label }}</option>
-              </select>
-              <input
-                v-else
-                type="number"
-                min="0"
-                :max="field.maximum"
-                required
-                :aria-label="field.label"
-                :value="value(field.key)"
-                :disabled="busy"
-                @change="commit(field.key, $event)"
-                @keydown.enter="blurInput($event)"
-                @keydown.esc="resetInput(field.key, $event)"
-              />
-            </td>
-            <td>
-              <button
-                v-if="value(field.key) !== original(field.key)"
-                type="button"
-                :disabled="busy"
-                @click="update(field.key, original(field.key))"
-              >
-                还原
-              </button>
-            </td>
-          </tr>
-        </tbody>
-      </table>
+        </EditorGroup>
+        <EditorGroup v-for="group in groups" :key="group.title" :title="group.title" :advanced="group.advanced">
+          <EditorNumberField
+            v-for="field in group.fields" :key="field.key" :field="field" :value="value(field.key)"
+            :original="original(field.key)" :original-label="formatted(field.key, original(field.key))"
+            :options="choices[field.key]" :busy="busy" :compare="compare" :class="{ 'editor-wide': group.advanced }"
+            @update="update(field.key, $event)"
+          />
+        </EditorGroup>
+      </div>
     </div>
   </section>
 </template>
 
 <script setup lang="ts">
-import { computed } from "vue"
+import { computed, ref } from "vue"
 import PixelImage from "@/components/pixel-image/index.vue"
 import { berryFields } from "@/core/item/berry"
 import { itemIconSize } from "@/core/item/icon"
 import { itemFields, itemTextFields, originalItemValue, type ItemChange, type ItemField } from "@/core/item/items"
 import { ballPocket, itemUseTypes, pockets } from "@/core/item/pocket"
 import type { ProjectSession } from "@/core/project/session"
-import { translatedItemName } from "@/utils/item-name"
-import { resourceCode } from "@/utils/resource-code"
+import { itemLabel, translatedItemName } from "@/utils/item-name"
+import EditorField from "./editor-field.vue"
+import EditorGroup from "./editor-group.vue"
+import EditorHeading from "./editor-heading.vue"
+import EditorNumberField from "./editor-number-field.vue"
 import ItemArtwork from "./item-artwork.vue"
 import GameTextRow from "./game-text-row.vue"
 
 const props = defineProps<{ session: ProjectSession; selectedId: number; busy: boolean }>()
 const emit = defineEmits<{ edit: [change: ItemChange] }>()
 const item = computed(() => props.session.getItem(props.selectedId))
-const baseGroup = { title: "", fields: itemFields }
-const groups = computed(() => item.value.berry ? [baseGroup, { title: "树果属性", fields: berryFields }] : [baseGroup])
+const compare = ref(false)
+const groups = computed(() => [
+  { title: "道具属性", fields: rows("price", "flingPower", "pocket", "type", "importance", "exitsBagOnUse") },
+  { title: "携带效果", fields: rows("holdEffect", "holdEffectParam") },
+  ...(item.value.berry ? [{ title: "树果属性", fields: berryFields, advanced: undefined }] : []),
+  { title: "高级参数", advanced: "场外使用函数", fields: rows("fieldUseFunc") },
+])
 const name = computed(() => props.session.itemText(props.selectedId, "name"))
 const artwork = computed(() => props.session.itemArtwork(props.selectedId))
 const icon = computed(() => props.session.itemIcon(props.selectedId))
@@ -139,8 +114,8 @@ function formatted(field: ItemField, original: number): string {
   return choices.value[field]?.get(original) ?? String(original)
 }
 
-function choose(field: ItemField, event: Event): void {
-  if (event.target instanceof HTMLSelectElement) update(field, Number(event.target.value))
+function rows(...keys: typeof itemFields[number]["key"][]) {
+  return keys.map(key => itemFields.find(field => field.key === key)!)
 }
 
 function original(field: ItemField): number {
@@ -153,20 +128,5 @@ function value(field: ItemField): number {
 
 function update(field: ItemField, nextValue: number): void {
   emit("edit", { id: props.selectedId, field, value: nextValue })
-}
-
-function commit(field: ItemField, event: Event): void {
-  const input = event.currentTarget
-  if (!(input instanceof HTMLInputElement)) return
-  update(field, input.valueAsNumber)
-  input.value = String(value(field))
-}
-
-function blurInput(event: KeyboardEvent): void {
-  if (event.currentTarget instanceof HTMLInputElement) event.currentTarget.blur()
-}
-
-function resetInput(field: ItemField, event: KeyboardEvent): void {
-  if (event.currentTarget instanceof HTMLInputElement) event.currentTarget.value = String(value(field))
 }
 </script>

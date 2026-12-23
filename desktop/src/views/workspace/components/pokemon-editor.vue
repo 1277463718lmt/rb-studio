@@ -15,24 +15,24 @@
     <div :key="selectedId" class="pokemon-body">
       <div v-if="active === '基础资料'" class="pokemon-profile">
         <section class="pokemon-details">
-          <h2>基本信息</h2>
-          <div class="pokemon-field"><span>物种编号</span><code>{{ resourceCode(selectedId) }}</code></div>
-          <div class="pokemon-field"><span>中文名称</span><strong>{{ translatedPokemonName(species.name, selectedId) }}</strong></div>
-          <PokemonField label="原文名称" :original="species.name" :value="name" :busy="busy" @restore="update('speciesName', species.name)">
+          <h2 class="editor-group-heading">基本信息</h2>
+          <div class="editor-field"><span>物种编号</span><code>{{ resourceCode(selectedId) }}</code></div>
+          <div class="editor-field"><span>中文名称</span><strong>{{ translatedPokemonName(species.name, selectedId) }}</strong></div>
+          <EditorField label="原文名称" :original="species.name" :value="name" :busy="busy" @restore="update('speciesName', species.name)">
             <GameTextInput :field="nameField" :value="name" :busy="busy" @update="update('speciesName', $event)" />
-          </PokemonField>
-          <div class="pokemon-field">
+          </EditorField>
+          <div class="editor-field">
             <span>属性</span>
             <div class="pokemon-types" role="group" aria-label="属性">
-              <PokemonField
+              <EditorField
                 v-for="row in attributes" :key="row.key" :label="row.label" :value="row.value" :original="row.original"
                 :original-label="typeOptions[row.original]?.label" :busy="busy" @restore="update(row.key, row.original)"
               >
                 <TypeSelect :value="row.value" :busy="busy" :label="row.label" @choose="update(row.key, $event)" />
-              </PokemonField>
+              </EditorField>
             </div>
           </div>
-          <PokemonField
+          <EditorField
             :label="speciesLabels.mega" :value="mega" :original="species.details.mega" :busy="busy"
             :original-label="species.details.mega ? '开启' : '关闭'" @restore="update('mega', species.details.mega)"
           >
@@ -43,7 +43,7 @@
               />
               {{ mega ? '开启' : '关闭' }}
             </label>
-          </PokemonField>
+          </EditorField>
           <details>
             <summary>属性与形态填写说明</summary>
             <p>单属性请将两个属性设为相同。Mega 形态只标记当前物种，触发条件在原物种的「进化」中设置。</p>
@@ -56,20 +56,20 @@
         <PokemonStats :session="session" :selected-id="selectedId" :busy="busy" @edit="emit('edit', $event)" />
         <div class="pokemon-traits">
           <section v-for="group in traits" :key="group.title">
-            <h2>{{ group.title }}</h2>
-            <PokemonField
+            <h2 class="editor-group-heading">{{ group.title }}</h2>
+            <EditorField
               v-for="row in group.rows" :key="row.key" :label="row.label" :value="row.value" :original="row.original"
               :original-label="group.options[row.original]?.label" :busy="busy" @restore="update(row.key, row.original)"
             >
               <PokemonChoice :title="row.label" :options="group.options" :value="row.value" :busy="busy" @choose="update(row.key, $event)">
                 <PixelImage v-if="group.withIcon && row.value" :size="itemIconSize" :pixels="session.itemIcon(row.value)" aria-hidden="true" />
               </PokemonChoice>
-            </PokemonField>
+            </EditorField>
           </section>
         </div>
         <section v-for="group in growthGroups" :key="group.title" class="pokemon-growth">
-          <h2>{{ group.title }}</h2>
-          <PokemonField
+          <h2 class="editor-group-heading">{{ group.title }}</h2>
+          <EditorField
             v-for="row in group.rows" :key="row.key" :label="row.label" :value="row.value" :original="row.original"
             :original-label="row.choices?.get(row.original)" :busy="busy" @restore="update(row.key, row.original)"
           >
@@ -85,14 +85,14 @@
               :aria-label="row.label" :value="row.value" :disabled="busy"
               @change="commitNumber(row.key, $event)" @keydown.enter="($event.target as HTMLInputElement).blur()"
             />
-          </PokemonField>
+          </EditorField>
         </section>
       </div>
       <div v-else-if="active === '图鉴资料'" class="pokemon-profile pokemon-dex">
         <section>
-          <h2>图鉴编号<small>仅修改当前物种的关联</small></h2>
+          <h2 class="editor-group-heading">图鉴编号<small>仅修改当前物种的关联</small></h2>
           <div class="pokemon-dex-fields">
-            <PokemonField
+            <EditorField
               :label="speciesLabels.nationalId" :original="species.dex" :value="nationalId" :busy="busy"
               :original-label="`${resourceCode(species.dex)} ${nationalDex[species.dex]?.label ?? ''}`" @restore="update('nationalId', species.dex)"
             >
@@ -100,8 +100,8 @@
                 :title="speciesLabels.nationalId" :options="nationalDex" :value="nationalId" :busy="busy"
                 show-code skip-zero @choose="update('nationalId', $event)"
               />
-            </PokemonField>
-            <PokemonField
+            </EditorField>
+            <EditorField
               :label="speciesLabels.hoennId" :original="species.details.hoennId" :value="hoennId" :busy="busy"
               @restore="update('hoennId', species.details.hoennId)"
             >
@@ -111,11 +111,11 @@
                 @change="commitNumber('hoennId', $event)" @keydown.enter="($event.target as HTMLInputElement).blur()"
               />
               <small v-if="!hoennId">未收录</small>
-            </PokemonField>
+            </EditorField>
           </div>
         </section>
         <section :key="nationalId">
-          <h2>图鉴条目 <small>全国图鉴 {{ resourceCode(nationalId) }}</small></h2>
+          <h2 class="editor-group-heading">图鉴条目 <small>全国图鉴 {{ resourceCode(nationalId) }}</small></h2>
           <details v-if="linkedSpecies.length > 1" class="pokemon-dex-links">
             <summary>共用此条目的 {{ linkedSpecies.length }} 个物种将同步修改分类、身高、体重和描述</summary>
             <ul>
@@ -127,14 +127,14 @@
           </details>
           <p v-else class="pokemon-dex-single">仅当前物种使用此条目</p>
           <div class="pokemon-dex-fields">
-            <PokemonField
+            <EditorField
               :label="categoryField.label" :original="dexOriginal.category" :value="category" :busy="busy"
               @restore="update('category', dexOriginal.category)"
             >
               <GameTextInput :field="categoryField" :value="category" :busy="busy" @update="update('category', $event)" />
-            </PokemonField>
+            </EditorField>
             <div class="pokemon-metrics">
-              <PokemonField
+              <EditorField
                 v-for="row in metrics" :key="row.key" :label="row.label" :value="row.value / 10" :original="row.original / 10"
                 :busy="busy" @restore="update(row.key, row.original)"
               >
@@ -144,15 +144,15 @@
                   :disabled="busy" @change="commitNumber(row.key, $event)" @keydown.enter="($event.target as HTMLInputElement).blur()"
                 />
                 <small>{{ row.unit }}</small>
-              </PokemonField>
+              </EditorField>
             </div>
           </div>
-          <PokemonField
+          <EditorField
             class="pokemon-dex-description" :label="speciesLabels.dexDescription" :original="dexOriginal.dexDescription"
             :value="description" :busy="busy" @restore="update('dexDescription', dexOriginal.dexDescription)"
           >
             <GameTextInput :field="speciesTextFields.dexDescription" :value="description" :busy="busy" @update="update('dexDescription', $event)" />
-          </PokemonField>
+          </EditorField>
         </section>
       </div>
       <PokemonEvolutions
@@ -194,7 +194,7 @@ import PokemonChoice from "./pokemon-choice.vue"
 import PokemonEvolutions from "./pokemon-evolutions.vue"
 import WildDistribution from "./wild-distribution.vue"
 import type { WildLocation } from "@/types/wild-location"
-import PokemonField from "./pokemon-field.vue"
+import EditorField from "./editor-field.vue"
 import PokemonLearnsets from "./pokemon-learnsets.vue"
 import PokemonStats from "./pokemon-stats.vue"
 import TypeSelect from "./type-select.vue"

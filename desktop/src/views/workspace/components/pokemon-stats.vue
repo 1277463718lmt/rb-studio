@@ -1,7 +1,7 @@
 <template>
   <section class="species-stats" aria-label="宝可梦种族值">
-    <h2>种族值<small :title="`原合计：${total('original')}`">合计 <strong>{{ total('value') }}</strong></small></h2>
-    <PokemonField
+    <h2 class="editor-group-heading">种族值<small :title="`原合计：${total('original')}`">合计 <strong>{{ total('value') }}</strong></small></h2>
+    <EditorField
       v-for="row in rows" :key="row.key" :label="row.label" :original="row.original" :value="row.value"
       :busy="busy" @restore="update(row, row.original)"
     >
@@ -17,8 +17,8 @@
         @keydown.enter="blurInput($event)"
         @keydown.esc="resetInput(row, $event)"
       />
-      <meter min="0" max="255" :value="row.value" :class="`stat-band-${statBand(row.value)}`" aria-hidden="true"></meter>
-    </PokemonField>
+      <StatMeter :value="row.value" />
+    </EditorField>
   </section>
 </template>
 
@@ -27,7 +27,8 @@ import { computed } from "vue"
 import { stats } from "@/core/pokemon/stats"
 import type { PokemonStatChange } from "@/core/project/document"
 import type { ProjectSession } from "@/core/project/session"
-import PokemonField from "./pokemon-field.vue"
+import EditorField from "./editor-field.vue"
+import StatMeter from "./stat-meter.vue"
 
 const props = defineProps<{ session: ProjectSession; selectedId: number; busy: boolean }>()
 const emit = defineEmits<{ edit: [change: PokemonStatChange] }>()
@@ -37,10 +38,6 @@ const rows = computed(() => stats.map(({ key, label }) => ({
 })))
 
 type StatRow = typeof rows.value[number]
-
-function statBand(value: number): number {
-  return [50, 80, 100, 120, 150].filter(threshold => value >= threshold).length
-}
 
 function total(key: "original" | "value"): number {
   return rows.value.reduce((sum, row) => sum + row[key], 0)

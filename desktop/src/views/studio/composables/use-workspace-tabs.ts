@@ -7,6 +7,7 @@ import type { EditorModule, EditorResource } from "@/types"
 import type { WildLocation } from "@/types/wild-location"
 import { isWildChange } from "@/core/wild/encounters"
 import { isMapChange } from "@/core/map/changes"
+import { itemLabel } from "@/utils/item-name"
 import { mapCode, mapName, regionName } from "@/utils/map-name"
 import { moveLabel } from "@/utils/move-name"
 import { pokemonLabel } from "@/utils/pokemon-name"
@@ -39,7 +40,7 @@ function resourceLabel(project: ProjectSession, tab: OpenTab): string {
   if (module.id === "fixed") return worldResources.fixed[selectedId - 1]!.group
   if (isWorldModule(module.id)) return worldResources[module.id][selectedId - 1]!.name
   if (module.id === "pokemon") return pokemonLabel(project, selectedId)
-  if (module.id === "item") return project.itemText(selectedId, "name") || `道具 ${resourceCode(selectedId)}`
+  if (module.id === "item") return itemLabel(project, selectedId) || `道具 ${resourceCode(selectedId)}`
   if (module.id === "move") return moveLabel(project, selectedId) || `技能 ${resourceCode(selectedId)}`
   return module.short
 }

@@ -40,7 +40,7 @@ sequenceDiagram
 
 | 通道 | 桥接方法 | 成功结果 |
 | --- | --- | --- |
-| `project:create:v1` | `createProject()` | 新建空工程，返回文件名、物种、道具、技能、属性克制表、世界数据、训练家、对象形象、含事件和连接的地图记录、野生遭遇表和工程文档 |
+| `project:create:v1` | `createProject()` | 新建空工程，返回文件名、物种、道具、技能、属性克制表、世界数据、训练家、按编号共用的只读立绘、对象形象、含事件和连接的地图记录、野生遭遇表和工程文档 |
 | `project:open:v1` | `openProject()` | 校验后返回与新建工程相同结构的 `SessionData` |
 | `project:close:v1` | `closeProject(unsaved)` | 已保存时传 `null`，有未保存修改时传工程文档并提示保存、不保存或取消。成功后释放活动工程和底版缓存，返回文件名。取消或保存失败时保留会话 |
 | `project:save:v1` | `saveProject(document)` | 更新活动工程，返回文件名 |

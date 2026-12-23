@@ -1,6 +1,6 @@
 <template>
   <section class="pokemon-artwork" aria-label="图片预览">
-    <div class="pokemon-artwork-heading">
+    <div class="pokemon-artwork-heading editor-group-heading">
       <h2>图片预览</h2>
       <div v-if="available" class="pokemon-palette" role="group" aria-label="预览色板">
         <button type="button" :aria-pressed="!shiny" @click="shiny = false">普通</button>

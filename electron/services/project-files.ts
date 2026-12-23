@@ -10,7 +10,7 @@ import { readMoves, type Move } from "#core/move/moves.js"
 import { readTypeChart, type Multiplier } from "#core/pokemon/type-chart.js"
 import { readWorld, type WorldData } from "#core/world/records.js"
 import { readWild, type WildChange } from "#core/wild/encounters.js"
-import { readTrainers, type Trainer } from "#core/world/trainers.js"
+import { readTrainerPortraits, readTrainers, type Trainer } from "#core/world/trainers.js"
 import { readSprites, type ObjectSprite } from "#core/event/sprites.js"
 import { readMaps, type MapEntry } from "#core/map/map-repository.js"
 import { exportArtworkArchive, importArtworkArchive } from "#core/item/artwork-archive.js"
@@ -40,6 +40,7 @@ interface ProjectBase {
   world: WorldData
   maps: MapEntry[]
   trainers?: Trainer[]
+  trainerPortraits?: SessionData["trainerPortraits"]
   sprites?: (ObjectSprite | null)[]
   wild: WildChange[]
 }
@@ -75,7 +76,10 @@ export async function loadBase(): Promise<ProjectBase> {
   try {
     const species = readSpecies(base)
     const view = new DataView(base.buffer, base.byteOffset, base.byteLength)
-    return { base, species, items: readItems(base), moves: readMoves(base), typeChart: readTypeChart(base), world: readWorld(base), maps: readMaps(base), wild: readWild(view), trainers: readTrainers(view), sprites: readSprites(view) }
+    return {
+      base, species, items: readItems(base), moves: readMoves(base), typeChart: readTypeChart(base), world: readWorld(base),
+      maps: readMaps(base), wild: readWild(view), trainers: readTrainers(view), trainerPortraits: readTrainerPortraits(view), sprites: readSprites(view),
+    }
   } catch (cause) {
     throw failure("BASE_UNAVAILABLE", "无法解析底版中的宝可梦、道具、技能、属性克制、商店、地图或遭遇数据。", cause)
   }
@@ -210,7 +214,7 @@ export function createProjectFiles(dialog: ProjectDialogs, getBase: typeof loadB
   async function run(command: ProjectCommand | ArtworkCommand | "script", input?: unknown): Promise<SessionData | { name: string; script?: ScriptPreview } | null> {
     if (command === "create" || command === "open") resources ??= await getBase()
     if (!resources) throw failure("NO_PROJECT", "请先新建或打开工程。")
-    const { base, species, items, moves, typeChart, world, maps, wild, trainers, sprites } = resources
+    const { base, species, items, moves, typeChart, world, maps, wild, trainers, trainerPortraits, sprites } = resources
     function validate(document: unknown): ProjectDocument {
       try {
         return validateDocument(document, base)
@@ -235,7 +239,7 @@ export function createProjectFiles(dialog: ProjectDialogs, getBase: typeof loadB
       }
       const document = validate(parsed)
       active = { filename, text }
-      return { name: path.basename(filename), species, items, moves, typeChart, world, maps, wild, trainers, sprites, document }
+      return { name: path.basename(filename), species, items, moves, typeChart, world, maps, wild, trainers, trainerPortraits, sprites, document }
     }
 
     if (command === "create") {
@@ -245,7 +249,7 @@ export function createProjectFiles(dialog: ProjectDialogs, getBase: typeof loadB
       const text = projectText(document)
       await writeNew(filename, text)
       active = { filename, text }
-      return { name: path.basename(filename), species, items, moves, typeChart, world, maps, wild, trainers, sprites, document }
+      return { name: path.basename(filename), species, items, moves, typeChart, world, maps, wild, trainers, trainerPortraits, sprites, document }
     }
     if (!active) throw failure("NO_PROJECT", "请先新建或打开工程。")
     if (command === "script") {

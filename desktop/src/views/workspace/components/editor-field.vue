@@ -1,11 +1,11 @@
 <template>
-  <div class="pokemon-field" :class="{ changed }" :title="changed ? `原值：${originalLabel ?? original}` : undefined">
+  <div class="editor-field" :class="{ changed }" :title="changed ? `原值：${originalLabel ?? original}` : undefined">
     <span>{{ label }}</span>
-    <div class="pokemon-control"><slot /></div>
+    <div class="editor-field-control"><slot /></div>
     <button
       v-if="changed"
       type="button"
-      class="pokemon-reset"
+      class="icon-button editor-reset"
       :disabled="busy"
       :title="`还原为 ${originalLabel ?? original}`"
       :aria-label="`还原${label}`"
@@ -13,6 +13,9 @@
     >
       <AppIcon name="undo" />
     </button>
+    <small v-if="compare" class="editor-original">
+      <slot name="original">{{ originalLabel ?? original }}</slot>
+    </small>
   </div>
 </template>
 
@@ -24,6 +27,7 @@ const props = defineProps<{
   value: string | number
   original: string | number
   originalLabel?: string
+  compare?: boolean
   busy: boolean
 }>()
 const emit = defineEmits<{ restore: [] }>()
