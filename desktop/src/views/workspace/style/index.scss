@@ -684,6 +684,13 @@
   input { font-size: var(--font-heading); font-weight: var(--weight-semibold); }
 }
 
+.move-animation-note {
+  margin: 0;
+  color: var(--text-muted);
+  font-size: var(--font-caption);
+  line-height: 1.5;
+}
+
 @container sheet (max-width: 710px) {
   .editor-grid { column-gap: var(--space-2); }
   .move-stats .editor-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); --label-width: 7.2em; }
@@ -1256,7 +1263,7 @@
   strong { margin-right: auto; }
 }
 
-:is(.pokemon-editor, .wild-editor, .trainer-fields, .template-pool) .pokemon-choice {
+:is(.pokemon-editor, .wild-editor, .trainer-fields, .template-pool, .move-animation) .pokemon-choice {
   display: flex;
   justify-content: space-between;
   align-items: center;

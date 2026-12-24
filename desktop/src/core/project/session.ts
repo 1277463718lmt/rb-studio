@@ -1,5 +1,6 @@
 import { changeModule, createDocument, isItemChange, isMoveChange, validateChange, validateItemChange, type ProjectChange, type ProjectDocument } from "./document.js"
-import { validateMoveChange, type Move, type MoveField } from "../move/moves.js"
+import { isMoveAnimationChange, moveAnimationField, validateMoveChange, type Move, type MoveField } from "../move/moves.js"
+import { validateMoveAnimationChange } from "../move/animations.js"
 import { originalItemValue, type Item, type ItemField, type ItemTextField } from "../item/items.js"
 import { isBerryField, validateYield } from "../item/berry.js"
 import { renderArtwork } from "../item/icon.js"
@@ -297,6 +298,11 @@ export class ProjectSession {
     return typeof value === "number" ? value : this.getMove(id).original[field]
   }
 
+  moveAnimation(id: number): number {
+    const change = this.changes.get(`move:${id}:${moveAnimationField}`)
+    return change && isMoveAnimationChange(change) ? change.value : id
+  }
+
   multiplier(id: number): Multiplier {
     const change = this.changes.get(`type-chart:${id}:multiplier`)
     return change?.field === "multiplier" ? change.value : this.typeChart[id - 1]!
@@ -360,6 +366,7 @@ export class ProjectSession {
     if (isWorldChange(change)) return { ...change, value: this.world.encounters[`${change.field}:${id}`]! }
     if (isMoveChange(change)) {
       const move = this.getMove(id)
+      if (isMoveAnimationChange(change)) return { ...change, value: id }
       if (change.field === "moveName") return { ...change, value: move.name }
       return { ...change, value: move.original[change.field] }
     }
@@ -394,7 +401,8 @@ export class ProjectSession {
     else if (change.field === "multiplier") validateTypeChange(change)
     else if (isWorldChange(change)) validateWorldChange(change)
     else if (change.value !== original.value) {
-      if (isMoveChange(change)) validateMoveChange(change)
+      if (isMoveAnimationChange(change)) validateMoveAnimationChange(change)
+      else if (isMoveChange(change)) validateMoveChange(change)
       else if (isItemChange(change)) validateItemChange(change)
       else validateChange(change)
       if (change.field === "fieldUseFunc" && change.value !== 0 && !this.items.some(item => item.original.fieldUseFunc === change.value)) {

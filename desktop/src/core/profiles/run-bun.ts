@@ -38,6 +38,8 @@ export const profile = Object.freeze({
   moveStart: 0x003b0c5c,
   moveStride: 0x14,
   moveCount: 778,
+  moveAnimationStart: 0x002ffdf4,
+  moveAnimationCount: 872,
   trainerStart: 0x398880,
   trainerStride: 0x28,
   trainerCount: 864,

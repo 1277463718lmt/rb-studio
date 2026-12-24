@@ -20,6 +20,9 @@ import { finalStat, hiddenPower, newMember, readTrainer } from "#core/world/trai
 import { readTypeChart, typeCells } from "#core/pokemon/type-chart.js"
 import { encodeMoveName, moveFields, readMoves, type Move } from "#core/move/moves.js"
 import {
+  moveAnimationOffset, readMoveAnimationPointer, validateMoveAnimationTable, writeMoveAnimationChange,
+} from "#core/move/animations.js"
+import {
   formatMoveFlags, hasMoveFlag, moveFlagDefinitions, moveFlagMaximum, setMoveFlag,
 } from "#core/move/move-flags.js"
 import { encodeItemText, itemFields, itemOffset, readItems, type Item, type ItemValues } from "#core/item/items.js"
@@ -718,6 +721,57 @@ test("move flags map all 28 documented bits and preserve unsigned masks", () => 
   assert.throws(() => setMoveFlag(0, -1, true), /31/)
 })
 
+test("move animation sources copy immutable base pointers and persist as move differences", () => {
+  const base = new Uint8Array(profile.size).fill(0xff)
+  const view = new DataView(base.buffer)
+  for (let id = 0; id < profile.moveAnimationCount; id++) {
+    view.setUint32(profile.moveAnimationStart + id * 4, romPointerBase + 0x300000 + id * 4, true)
+  }
+  validateMoveAnimationTable(base)
+  const data = { name: "moves", species: [], items: [], moves: readMoves(base), world, typeChart, maps: [] }
+  const session = new ProjectSession({ ...data, document: createDocument() })
+  const basePointer = (id: number) => readMoveAnimationPointer(view, id)
+
+  session.edit({ id: 2, field: "animation", value: 3 })
+  session.edit({ id: 766, field: "animation", value: 2 })
+  assert.equal(session.moveAnimation(766), 2)
+  assert.equal(session.original({ id: 766, field: "animation", value: 2 }).value, 766)
+  const document = validateDocument(JSON.parse(JSON.stringify(session.serialize())), base)
+  const output = buildRom(document, base)
+  const outputView = new DataView(output.buffer)
+  assert.equal(readMoveAnimationPointer(outputView, 766), basePointer(2))
+  assert.equal(readMoveAnimationPointer(outputView, 2), basePointer(3))
+  assert.notEqual(readMoveAnimationPointer(outputView, 766), basePointer(3))
+  assert.equal(basePointer(766), romPointerBase + 0x300000 + 766 * 4)
+
+  session.edit({ id: 2, field: "animation", value: 2 })
+  assert.equal(session.moveAnimation(2), 2)
+  assert.equal(session.serialize().moveChanges.length, 1)
+  session.undo()
+  assert.equal(session.moveAnimation(2), 3)
+  session.undo()
+  assert.equal(session.moveAnimation(766), 766)
+  session.undo()
+  assert.equal(session.moveAnimation(2), 2)
+  assert.equal(session.dirty, false)
+
+  const legacy = validateDocument({ ...createDocument(), version: 15 }, base)
+  assert.equal(legacy.version, formatVersion)
+  assert.deepEqual(legacy.moveChanges, [])
+  assert.throws(() => buildRom({ ...document, moveChanges: [...document.moveChanges, document.moveChanges[0]!] }, base), /重复/)
+  for (const invalid of [{ id: 0, value: 2 }, { id: 779, value: 2 }, { id: 766, value: 0 },
+    { id: 766, value: 779 }, { id: 766, value: 1.5 }]) {
+    assert.throws(() => buildRom({ ...document, moveChanges: [{ field: "animation", ...invalid }] }, base))
+  }
+  assert.throws(() => buildRom({ ...document, version: 15 }, base), /版本/)
+  const broken = new Uint8Array(base)
+  new DataView(broken.buffer).setUint32(moveAnimationOffset(1), 0, true)
+  assert.throws(() => writeMoveAnimationChange(new DataView(broken.buffer), new DataView(broken.buffer), {
+    id: 1, field: "animation", value: 1,
+  }), /指针无效/)
+  assert.throws(() => validateMoveAnimationTable(broken), /指针无效/)
+})
+
 test("shops, fixed encounters, roamers and trades round trip without touching shared data", () => {
   const base = new Uint8Array(profile.size).fill(0xff)
   setTestWorld(base)
@@ -968,7 +1022,7 @@ test("dex descriptions follow the current mapping, survive reopening and only re
   base.fill(255, profile.freeStart, profile.freeEnd)
   const data = { name: "dex", species: readSpecies(base), items: [], moves: [], typeChart, world, maps: [] }
   const document = validateDocument({ ...createDocument(), version: 14 }, base)
-  assert.equal(document.version, 15)
+  assert.equal(document.version, formatVersion)
   const session = new ProjectSession({ ...data, document })
   const field = "dexDescription"
   const value = "A new entry.\nLine two.\nLine three.\nLine four."

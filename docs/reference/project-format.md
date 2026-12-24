@@ -20,11 +20,11 @@ flowchart LR
 
 ## 文件结构
 
-`.rbproj` 为 UTF-8 JSON，读写上限 4 MiB。顶层包含 `format`（`rb-studio`）、`version`（`15`）、`baseSha256`（原版 SHA-256 小写十六进制）、`changes`、`itemChanges`、`moveChanges`、`worldChanges`、`typeChanges`、`speciesChanges`、`wildChanges`、`trainerChanges` 和 `mapChanges`。九个数组都使用 `{ "id": 1, "field": "price", "value": 300 }` 这样的记录，模块内每个编号的同一字段只能出现一次。还原原值会删除差异。工程不包含整份 ROM、绝对路径和撤销历史。
+`.rbproj` 为 UTF-8 JSON，读写上限 4 MiB。顶层包含 `format`（`rb-studio`）、`version`（`16`）、`baseSha256`（原版 SHA-256 小写十六进制）、`changes`、`itemChanges`、`moveChanges`、`worldChanges`、`typeChanges`、`speciesChanges`、`wildChanges`、`trainerChanges` 和 `mapChanges`。九个数组都使用 `{ "id": 1, "field": "price", "value": 300 }` 这样的记录，模块内每个编号的同一字段只能出现一次。还原原值会删除差异。工程不包含整份 ROM、绝对路径和撤销历史。
 
 ## 兼容性与保存
 
-主进程首次加载底版时验证指纹、物种名称与图鉴映射、学习技能指针、技能表与道具表范围、属性克制倍率、描述指针、文本终止符、商店指针及遭遇字段。打开时拒绝不兼容数据结构，将 v1–v14 工程归一化为 v15，首次保存时升级格式。后续扩展格式时保留旧版读取器并明确迁移步骤。现有工程保存时先在同目录写临时文件并回读，再校验磁盘快照并替换。新建、另存和导出采用独占创建，避免覆盖其他文件。
+主进程首次加载底版时验证指纹、物种名称与图鉴映射、学习技能指针、技能表与动画指针表范围、道具表范围、属性克制倍率、描述指针、文本终止符、商店指针及遭遇字段。打开时拒绝不兼容数据结构，将 v1–v15 工程归一化为 v16，首次保存时升级格式。后续扩展格式时保留旧版读取器并明确迁移步骤。现有工程保存时先在同目录写临时文件并回读，再校验磁盘快照并替换。新建、另存和导出采用独占创建，避免覆盖其他文件。
 
 软件版本见 [package.json](../../package.json)，工程格式版本见 [document.ts](../../desktop/src/core/project/document.ts)。下列偏移只适用于 [Run&Bun 1.07 的底版配置](../../desktop/src/core/profiles/run-bun.ts)，不是工程文件内的地址。
 
@@ -60,6 +60,7 @@ flowchart LR
 ## 技能与属性克制
 
 - v6 增加 `moveChanges`，技能编号为 1–778，保留 0 号空槽。`moveName` 在 `0x003A4486 + id × 13` 处存储，最多 12 个编码字节，另加 `0xFF`。战斗表起点为 `0x003B0C5C`，步长为 `0x14`。`effect`、`power`、`target` 为 16 位小端，`priority` 为有符号字节，`flags` 为 32 位无符号小端。`moveType`、`accuracy`、`pp`、`secondaryEffectChance`、`split`、`argument`、`zMovePower` 和 `zMoveEffect` 各占一字节。只写入修改字段，保留 `+0x0B` 填充字节。
+- v16 的 `moveChanges` 新增 `animation`，`id` 为目标技能，`value` 为提供动画的技能编号（1–778），原值为目标技能自身编号。动画指针表起点为 `0x002FFDF4`，共 872 项。导出读取只读底版的来源技能指针并写入目标槽位，不修改来源技能；多条覆盖不会形成链式替换。v15 及更早版本不接受该字段。
 
 - v8 的 `typeChanges` 仅接受 `multiplier` 字段，值为数字 `0`、`0.5`、`1` 或 `2`。攻防属性编号均从 0 开始，保留编号 9 的「无」属性。格子编号 `id = 攻击属性编号 × 19 + 防守属性编号 + 1`，范围 1–361。导出在 `0x003ADEE2 + (id - 1) × 2` 处将倍率乘以 4096 后按 16 位小端写入。
 

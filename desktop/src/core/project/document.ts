@@ -1,5 +1,9 @@
 import { profile } from "../profiles/run-bun.js"
-import { moveFields, moveNameField, readMoveValue, validateMoveChange, writeMoveChange, type MoveChange } from "../move/moves.js"
+import {
+  isMoveAnimationChange, moveAnimationField, moveFields, moveNameField, readMoveValue, validateMoveChange,
+  writeMoveChange, type MoveChange,
+} from "../move/moves.js"
+import { moveAnimationOffset, validateMoveAnimationChange, writeMoveAnimationChange } from "../move/animations.js"
 import { statOffset, stats, type PokemonStatKey } from "../pokemon/stats.js"
 import { normalizeSpeciesChanges, writeSpeciesChange, type SpeciesChange } from "../pokemon/details.js"
 import { normalizeTypeChanges, writeTypeChange, type TypeChange } from "../pokemon/type-chart.js"
@@ -22,7 +26,7 @@ export interface PokemonStatChange {
 export type ProjectChange = PokemonStatChange | SpeciesChange | ItemChange | MoveChange | WorldChange | TypeChange | WildChange | TrainerChange | MapChange
 
 export function isMoveChange(change: ProjectChange): change is MoveChange {
-  return change.field === moveNameField.key || moveFields.some(field => field.key === change.field)
+  return change.field === moveNameField.key || change.field === moveAnimationField || moveFields.some(field => field.key === change.field)
 }
 
 export function changeModule(change: ProjectChange): "move" | "item" | "pokemon" | "type-chart" | "wild" | "trainer" | "map" | WorldModule {
@@ -49,6 +53,7 @@ export interface ProjectDocument {
   changes: PokemonStatChange[]
   /** v2 支持数值差异，v3 增加名称和描述原文。 */
   itemChanges: ItemChange[]
+  /** v16 增加技能动画来源。 */
   moveChanges: MoveChange[]
   worldChanges: WorldChange[]
   typeChanges: TypeChange[]
@@ -58,7 +63,7 @@ export interface ProjectDocument {
   mapChanges: MapChange[]
 }
 
-export const formatVersion = 15
+export const formatVersion = 16
 
 /** 创建绑定当前 ROM 指纹的差异工程文档。 */
 export function createDocument(changes: PokemonStatChange[] = [], itemChanges: ItemChange[] = [], moveChanges: MoveChange[] = []): ProjectDocument {
@@ -118,7 +123,7 @@ export function validateDocument(value: unknown, base: Uint8Array): ProjectDocum
   const moveChanges = input.version < 6 ? [] : input.moveChanges
   const fieldCount = 4 + [2, 6, 7, 8, 9, 12, 13, 13].filter(version => input.version! >= version).length
   if (Object.keys(value).length !== fieldCount || !Array.isArray(input.changes) ||
-    !Array.isArray(moveChanges) || moveChanges.length > profile.moveCount * (moveFields.length + 1) ||
+    !Array.isArray(moveChanges) || moveChanges.length > profile.moveCount * (moveFields.length + 1 + (input.version >= 16 ? 1 : 0)) ||
     input.changes.length > profile.speciesCount * stats.length || !Array.isArray(itemChanges) ||
     itemChanges.length > profile.itemCount * allItemFields.length) {
     throw new Error("工程内容异常，请检查文件。")
@@ -165,6 +170,15 @@ export function validateDocument(value: unknown, base: Uint8Array): ProjectDocum
   const normalizedMoveChanges: MoveChange[] = []
   for (const entry of moveChanges) {
     if (!entry || typeof entry !== "object" || Object.keys(entry).length !== 3) throw new Error("技能修改记录格式错误。")
+    if (entry.field === moveAnimationField) {
+      if (input.version < 16) throw new Error("当前工程版本不支持技能动画来源。")
+      validateMoveAnimationChange(entry, view)
+      const offset = moveAnimationOffset(entry.id)
+      if (offsets.has(offset)) throw new Error("同一个字段存在重复修改记录。")
+      offsets.add(offset)
+      if (entry.value !== entry.id) normalizedMoveChanges.push(entry)
+      continue
+    }
     const offset = validateMoveChange(entry)
     if (offsets.has(offset)) throw new Error("同一个字段存在重复修改记录。")
     offsets.add(offset)
@@ -199,8 +213,12 @@ export function buildRom(input: unknown, base: Uint8Array): Uint8Array {
   const { changes, itemChanges, moveChanges, worldChanges, typeChanges, speciesChanges, wildChanges, mapChanges, trainerChanges } = validateDocument(input, base)
   const output = new Uint8Array(base)
   const view = new DataView(output.buffer)
+  const baseView = new DataView(base.buffer, base.byteOffset, base.byteLength)
   const space = new FreeSpace(output)
-  for (const change of moveChanges) writeMoveChange(view, change)
+  for (const change of moveChanges) {
+    if (isMoveAnimationChange(change)) writeMoveAnimationChange(view, baseView, change)
+    else writeMoveChange(view, change)
+  }
   for (const { id, field, value } of changes) output[statOffset(id, field)] = value
   for (const { id, field, value } of itemChanges) {
     const offset = itemOffset(id, field)

@@ -7,6 +7,7 @@ import { profile } from "#core/profiles/run-bun.js"
 import { readSpecies, type Species } from "#core/pokemon/stats.js"
 import { readItems, type Item } from "#core/item/items.js"
 import { readMoves, type Move } from "#core/move/moves.js"
+import { validateMoveAnimationTable } from "#core/move/animations.js"
 import { readTypeChart, type Multiplier } from "#core/pokemon/type-chart.js"
 import { readWorld, type WorldData } from "#core/world/records.js"
 import { readWild, type WildChange } from "#core/wild/encounters.js"
@@ -74,6 +75,7 @@ export async function loadBase(): Promise<ProjectBase> {
     throw failure("BASE_UNAVAILABLE", `底版缺失或校验失败，请检查 resources/rom/base.gba（${profile.name} 原版）。`, cause)
   }
   try {
+    validateMoveAnimationTable(base)
     const species = readSpecies(base)
     const view = new DataView(base.buffer, base.byteOffset, base.byteLength)
     return {

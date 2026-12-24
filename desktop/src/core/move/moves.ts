@@ -27,14 +27,25 @@ export const moveFields = [
 ] as const
 
 export type MoveField = typeof moveFields[number]["key"]
+export const moveAnimationField = "animation" as const
 export interface Move {
   id: number
   name: string
   original: Record<MoveField, number>
 }
-export type MoveChange =
+export type MoveDataChange =
   | { id: number; field: MoveField; value: number }
   | { id: number; field: "moveName"; value: string }
+export interface MoveAnimationChange {
+  id: number
+  field: typeof moveAnimationField
+  value: number
+}
+export type MoveChange = MoveDataChange | MoveAnimationChange
+
+export function isMoveAnimationChange(change: { field: string }): change is MoveAnimationChange {
+  return change.field === moveAnimationField
+}
 
 export function encodeMoveName(value: string): Uint8Array {
   if (typeof value !== "string" || !value.trim() || /[\r\n]/.test(value)) throw new Error("技能名称须为非空单行文本。")
@@ -43,7 +54,7 @@ export function encodeMoveName(value: string): Uint8Array {
   return bytes
 }
 
-export function moveOffset(id: number, field: MoveChange["field"]): number {
+export function moveOffset(id: number, field: MoveDataChange["field"]): number {
   if (!Number.isInteger(id) || id < 1 || id > profile.moveCount) throw new RangeError("技能编号超出范围。")
   if (field === "moveName") return profile.moveNameStart + id * profile.moveNameStride
   const definition = moveFields.find(entry => entry.key === field)
@@ -51,7 +62,7 @@ export function moveOffset(id: number, field: MoveChange["field"]): number {
   return profile.moveStart + id * profile.moveStride + definition.offset
 }
 
-export function validateMoveChange({ id, field, value }: MoveChange): number {
+export function validateMoveChange({ id, field, value }: MoveDataChange): number {
   const offset = moveOffset(id, field)
   if (field === "moveName") {
     encodeMoveName(value)
@@ -66,7 +77,7 @@ export function validateMoveChange({ id, field, value }: MoveChange): number {
   return offset
 }
 
-export function readMoveValue(view: DataView, field: MoveChange["field"], offset: number): string | number {
+export function readMoveValue(view: DataView, field: MoveDataChange["field"], offset: number): string | number {
   if (field === "moveName") return decodeGameText(new Uint8Array(view.buffer, view.byteOffset + offset, profile.moveNameStride))
   if (field === "power" || field === "target" || field === "effect") return view.getUint16(offset, true)
   if (field === "flags") return view.getUint32(offset, true)
@@ -87,7 +98,7 @@ export function readMoves(bytes: Uint8Array): Move[] {
   })
 }
 
-export function writeMoveChange(view: DataView, { id, field, value }: MoveChange): void {
+export function writeMoveChange(view: DataView, { id, field, value }: MoveDataChange): void {
   const offset = moveOffset(id, field)
   if (field === "moveName") {
     new Uint8Array(view.buffer, view.byteOffset + offset, profile.moveNameStride).set(encodeMoveName(value))
