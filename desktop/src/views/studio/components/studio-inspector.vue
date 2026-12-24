@@ -14,64 +14,66 @@
       </button>
     </div>
     <div id="inspector-tools"></div>
-    <template v-if="session">
-      <div class="studio-project-info">
-        <strong>{{ session.name }}</strong>
-        <span>原始 ROM · {{ profile.name }}</span>
-      </div>
-      <template v-if="currentMap">
-        <div class="tree-heading">地图头</div>
-        <dl class="map-properties">
-          <dt>地图组号</dt><dd>#{{ currentMap.mapGroup }}</dd>
-          <dt>组内编号</dt><dd>#{{ currentMap.mapNum }}</dd>
-          <dt>类型编号</dt><dd>#{{ currentMap.mapType }}</dd>
-          <dt>天气编号</dt><dd>#{{ currentMap.weather }}</dd>
-          <dt>音乐编号</dt><dd>#{{ currentMap.music }}</dd>
-          <dt>区域尺寸</dt><dd>{{ currentMap.region.width }} × {{ currentMap.region.height }}</dd>
-        </dl>
-        <div class="tree-heading">ROM 文件偏移</div>
-        <dl class="map-properties">
-          <dt>地图头</dt><dd>{{ hex(currentMap.headerOffset) }}</dd>
-          <dt>布局</dt><dd>{{ hex(currentMap.layoutOffset) }}</dd>
-          <dt>图块</dt><dd>{{ hex(currentMap.blocksOffset) }}</dd>
-          <dt>事件</dt><dd>{{ hex(currentMap.eventsOffset) }}</dd>
-        </dl>
-        <template v-for="(asset, index) in [currentMap.primary, currentMap.secondary]" :key="asset.offset">
-          <div class="tree-heading">{{ index ? '副图块集' : '主图块集' }}<small>{{ asset.compressed ? 'LZ77' : '未压缩' }}</small></div>
+    <div class="inspector-body">
+      <template v-if="session">
+        <div class="studio-project-info">
+          <strong>{{ session.name }}</strong>
+          <span>原始 ROM · {{ profile.name }}</span>
+        </div>
+        <template v-if="currentMap">
+          <div class="tree-heading">地图头</div>
           <dl class="map-properties">
-            <dt>图块数据</dt><dd>{{ hex(asset.tilesOffset) }}</dd>
-            <dt>调色板</dt><dd>{{ hex(asset.palettesOffset) }}</dd>
-            <dt>组合图块</dt><dd>{{ hex(asset.blocksOffset) }}</dd>
+            <dt>地图组号</dt><dd>#{{ currentMap.mapGroup }}</dd>
+            <dt>组内编号</dt><dd>#{{ currentMap.mapNum }}</dd>
+            <dt>类型编号</dt><dd>#{{ currentMap.mapType }}</dd>
+            <dt>天气编号</dt><dd>#{{ currentMap.weather }}</dd>
+            <dt>音乐编号</dt><dd>#{{ currentMap.music }}</dd>
+            <dt>区域尺寸</dt><dd>{{ currentMap.region.width }} × {{ currentMap.region.height }}</dd>
           </dl>
+          <div class="tree-heading">ROM 文件偏移</div>
+          <dl class="map-properties">
+            <dt>地图头</dt><dd>{{ hex(currentMap.headerOffset) }}</dd>
+            <dt>布局</dt><dd>{{ hex(currentMap.layoutOffset) }}</dd>
+            <dt>图块</dt><dd>{{ hex(currentMap.blocksOffset) }}</dd>
+            <dt>事件</dt><dd>{{ hex(currentMap.eventsOffset) }}</dd>
+          </dl>
+          <template v-for="(asset, index) in [currentMap.primary, currentMap.secondary]" :key="asset.offset">
+            <div class="tree-heading">{{ index ? '副图块集' : '主图块集' }}<small>{{ asset.compressed ? 'LZ77' : '未压缩' }}</small></div>
+            <dl class="map-properties">
+              <dt>图块数据</dt><dd>{{ hex(asset.tilesOffset) }}</dd>
+              <dt>调色板</dt><dd>{{ hex(asset.palettesOffset) }}</dd>
+              <dt>组合图块</dt><dd>{{ hex(asset.blocksOffset) }}</dd>
+            </dl>
+          </template>
         </template>
+        <div v-else class="tree-heading">
+          <span>{{ module.short }}修改</span><small>{{ changes.length }}</small>
+        </div>
+        <p v-if="!currentMap && !changes.length" class="inspector-empty">当前模块与原始 ROM 一致</p>
+        <button
+          v-for="{ change, target } in entries"
+          :key="`${change.id}:${change.field}`"
+          class="tree-item studio-change"
+          :title="target === undefined ? '当前没有物种关联此图鉴，点击还原此项修改' : changeTitle(change)"
+          type="button"
+          @click="isWildChange(change) ? emit('locate', { module: 'wild', id: change.id, field: change.field }) : target === undefined ? restore(change) : emit('select', target)"
+        >
+          <span>{{ resourceName(change) }} · {{ labels[change.field] }}</span>
+          <span v-if="target === undefined">还原</span>
+          <span v-else-if="isWildChange(change)">{{ !change.value.length ? '已删除' : session.wild.has(wildKey(change)) ? '已修改' : '已新增' }}</span>
+          <span v-else-if="change.field === 'trainer'">{{ change.value.party.length }} 只</span>
+          <span v-else-if="change.field === 'mega'">{{ change.value ? '开启' : '关闭' }}</span>
+          <span v-else-if="isGrowthField(change.field)" class="studio-growth-change">{{ changeTitle(change) }}</span>
+          <span v-else-if="change.field === 'animation'">{{ changeTitle(change) }}</span>
+          <span v-else-if="change.field === 'stock'">{{ change.value.length }} 件</span>
+          <span v-else-if="Array.isArray(change.value)">已修改</span>
+          <span v-else-if="change.field === 'roamingRate'">{{ roamingRates.get(change.value) }}</span>
+          <span v-else-if="typeof change.value === 'string'">已修改</span>
+          <span v-else>{{ session.original(change).value }} → {{ change.value }}</span>
+        </button>
       </template>
-      <div v-else class="tree-heading">
-        <span>{{ module.short }}修改</span><small>{{ changes.length }}</small>
-      </div>
-      <p v-if="!currentMap && !changes.length" class="inspector-empty">当前模块与原始 ROM 一致</p>
-      <button
-        v-for="{ change, target } in entries"
-        :key="`${change.id}:${change.field}`"
-        class="tree-item studio-change"
-        :title="target === undefined ? '当前没有物种关联此图鉴，点击还原此项修改' : changeTitle(change)"
-        type="button"
-        @click="isWildChange(change) ? emit('locate', { module: 'wild', id: change.id, field: change.field }) : target === undefined ? restore(change) : emit('select', target)"
-      >
-        <span>{{ resourceName(change) }} · {{ labels[change.field] }}</span>
-        <span v-if="target === undefined">还原</span>
-        <span v-else-if="isWildChange(change)">{{ !change.value.length ? '已删除' : session.wild.has(wildKey(change)) ? '已修改' : '已新增' }}</span>
-        <span v-else-if="change.field === 'trainer'">{{ change.value.party.length }} 只</span>
-        <span v-else-if="change.field === 'mega'">{{ change.value ? '开启' : '关闭' }}</span>
-        <span v-else-if="isGrowthField(change.field)" class="studio-growth-change">{{ changeTitle(change) }}</span>
-        <span v-else-if="change.field === 'animation'">{{ changeTitle(change) }}</span>
-        <span v-else-if="change.field === 'stock'">{{ change.value.length }} 件</span>
-        <span v-else-if="Array.isArray(change.value)">已修改</span>
-        <span v-else-if="change.field === 'roamingRate'">{{ roamingRates.get(change.value) }}</span>
-        <span v-else-if="typeof change.value === 'string'">已修改</span>
-        <span v-else>{{ session.original(change).value }} → {{ change.value }}</span>
-      </button>
-    </template>
-    <p v-else class="inspector-empty">未选择对象</p>
+      <p v-else class="inspector-empty">未选择对象</p>
+    </div>
   </aside>
 </template>
 

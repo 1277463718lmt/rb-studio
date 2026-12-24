@@ -10,7 +10,7 @@
   </button>
   <ResourcePicker
     v-if="visible" v-model="visible" :title="title" :options="options" :busy="busy"
-    :skip-zero="skipZero" :value="value" @choose="emit('choose', $event)"
+    :skip-zero="skipZero" :value="value" :subset="subset" @choose="emit('choose', $event)"
   />
 </template>
 
@@ -19,19 +19,32 @@ import { computed, ref } from "vue"
 import TypeIcon from "@/components/type-icon/index.vue"
 import { resourceCode } from "@/utils/resource-code"
 import type { PokemonOption } from "../composables/use-pokemon-options"
-import ResourcePicker from "./resource-picker.vue"
+import ResourcePicker, { type PickerSubset } from "./resource-picker.vue"
 
-const props = defineProps<{ title: string; value?: number; options: PokemonOption[]; busy: boolean; skipZero?: boolean; dialogOnly?: boolean; showCode?: boolean }>()
+const props = defineProps<{
+  title: string
+  value?: number
+  options: PokemonOption[]
+  busy: boolean
+  skipZero?: boolean
+  dialogOnly?: boolean
+  showCode?: boolean
+  subset?: PickerSubset
+}>()
 const emit = defineEmits<{ choose: [id: number] }>()
+const selectedOption = computed(() => {
+  if (props.value === undefined) return undefined
+  const direct = props.options[props.value]
+  return direct?.id === props.value ? direct : props.options.find(option => option.id === props.value)
+})
 const selectedLabel = computed(() => {
   if (props.value === undefined) return props.title
-  const label = props.options[props.value]?.label
+  const label = selectedOption.value?.label
   if (!label) return resourceCode(props.value)
   return props.showCode ? `${resourceCode(props.value)} ${label}` : label
 })
 const selectedType = computed(() => {
-  const selected = props.value === undefined ? undefined : props.options[props.value]
-  return selected?.kind === "move" ? selected.types?.[0] : undefined
+  return selectedOption.value?.kind === "move" ? selectedOption.value.types?.[0] : undefined
 })
 const visible = ref(false)
 

@@ -1,7 +1,8 @@
 <template>
   <div
     class="app-shell"
-    :class="{ 'explorer-hidden': !showExplorer, 'inspector-hidden': !showInspector }"
+    :class="{ 'explorer-hidden': !showExplorer, 'inspector-hidden': !showInspector, 'is-resizing': Boolean(resizing) }"
+    :style="shellStyle"
     @pointerdown="handleShellPointerDown"
   >
     <StudioTitlebar
@@ -9,6 +10,9 @@
       :open-menu="openMenu"
       :show-explorer="showExplorer"
       :show-inspector="showInspector"
+      :project-name="session?.name ?? ''"
+      :dirty="Boolean(session?.dirty)"
+      :has-window-controls="Boolean(electronVersion)"
       @toggle-menu="toggleMenu"
       @menu-action="handleMenuAction"
       @toggle-explorer="showExplorer = !showExplorer"
@@ -39,6 +43,26 @@
       @close="showExplorer = false"
     />
 
+    <div
+      v-show="showExplorer"
+      class="panel-splitter panel-splitter-explorer"
+      :class="{ active: resizing === 'explorer' }"
+      role="separator"
+      tabindex="0"
+      aria-orientation="vertical"
+      aria-label="调整资源管理器宽度"
+      :aria-valuenow="explorerWidth"
+      :aria-valuemin="explorerMinWidth"
+      :aria-valuemax="explorerMaxWidth"
+      title="拖拽调整宽度，双击恢复默认"
+      @pointerdown="startResize('explorer', $event)"
+      @pointermove="moveResize"
+      @pointerup="stopResize"
+      @lostpointercapture="stopResize"
+      @dblclick="resetPanelWidth('explorer')"
+      @keydown="handleSplitterKey('explorer', $event)"
+    ></div>
+
     <WorkspaceView
       :key="generation"
       :location="location"
@@ -60,6 +84,26 @@
       @keep="keep"
       @close="closeTab"
     />
+
+    <div
+      v-show="showInspector"
+      class="panel-splitter panel-splitter-inspector"
+      :class="{ active: resizing === 'inspector' }"
+      role="separator"
+      tabindex="0"
+      aria-orientation="vertical"
+      aria-label="调整属性检查器宽度"
+      :aria-valuenow="inspectorWidth"
+      :aria-valuemin="inspectorMinWidth"
+      :aria-valuemax="inspectorMaxWidth"
+      title="拖拽调整宽度，双击恢复默认"
+      @pointerdown="startResize('inspector', $event)"
+      @pointermove="moveResize"
+      @pointerup="stopResize"
+      @lostpointercapture="stopResize"
+      @dblclick="resetPanelWidth('inspector')"
+      @keydown="handleSplitterKey('inspector', $event)"
+    ></div>
 
     <StudioInspector
       v-show="showInspector"
@@ -163,11 +207,124 @@ const menus = computed<EditorMenu[]>(() => [
   },
 ])
 
+const layoutStorageKey = "rb-studio.layout"
+const navigationWidth = 56
+const minWorkspaceWidth = 360
+const defaultExplorerWidth = 248
+const defaultInspectorWidth = 292
+const explorerMinWidth = 190
+const explorerMaxWidth = 420
+const inspectorMinWidth = 240
+const inspectorMaxWidth = 460
+
+function clampPanelWidth(value: number, min: number, max: number): number {
+  return Math.round(Math.min(max, Math.max(min, value)))
+}
+
+function loadLayoutWidths(): { explorer: number; inspector: number } {
+  try {
+    const raw = window.localStorage.getItem(layoutStorageKey)
+    if (!raw) return { explorer: defaultExplorerWidth, inspector: defaultInspectorWidth }
+    const parsed: unknown = JSON.parse(raw)
+    if (typeof parsed !== "object" || parsed === null) return { explorer: defaultExplorerWidth, inspector: defaultInspectorWidth }
+    const record = parsed as Record<string, unknown>
+    const explorer = typeof record.explorer === "number" && Number.isFinite(record.explorer)
+      ? clampPanelWidth(record.explorer, explorerMinWidth, explorerMaxWidth)
+      : defaultExplorerWidth
+    const inspector = typeof record.inspector === "number" && Number.isFinite(record.inspector)
+      ? clampPanelWidth(record.inspector, inspectorMinWidth, inspectorMaxWidth)
+      : defaultInspectorWidth
+    return { explorer, inspector }
+  } catch {
+    return { explorer: defaultExplorerWidth, inspector: defaultInspectorWidth }
+  }
+}
+
+function saveLayoutWidths(explorerWidthValue: number, inspectorWidthValue: number): void {
+  try {
+    window.localStorage.setItem(layoutStorageKey, JSON.stringify({ explorer: explorerWidthValue, inspector: inspectorWidthValue }))
+  } catch {
+    // 本地存储不可用时退回会话内布局宽度。
+  }
+}
+
+const initialWidths = loadLayoutWidths()
 const explorer = ref<InstanceType<typeof StudioExplorer> | null>(null)
 const showExplorer = ref(true)
 const showInspector = ref(true)
+const explorerWidth = ref(initialWidths.explorer)
+const inspectorWidth = ref(initialWidths.inspector)
+const resizing = ref<"explorer" | "inspector" | null>(null)
+const resizeOrigin = ref<{ startX: number; startWidth: number } | null>(null)
 const openMenu = ref("")
 const aboutVisible = ref(false)
+
+const shellStyle = computed(() => ({
+  ...(showExplorer.value ? { "--explorer-width": `${explorerWidth.value}px` } : {}),
+  ...(showInspector.value ? { "--inspector-width": `${inspectorWidth.value}px` } : {}),
+}))
+
+function availableWidth(panel: "explorer" | "inspector"): number {
+  const other = panel === "explorer"
+    ? (showInspector.value ? inspectorWidth.value : 0)
+    : (showExplorer.value ? explorerWidth.value : 0)
+  const cap = panel === "explorer" ? explorerMaxWidth : inspectorMaxWidth
+  const min = panel === "explorer" ? explorerMinWidth : inspectorMinWidth
+  return Math.max(min, Math.min(cap, window.innerWidth - navigationWidth - other - minWorkspaceWidth))
+}
+
+function startResize(panel: "explorer" | "inspector", event: PointerEvent): void {
+  if (event.button !== 0) return
+  event.preventDefault()
+  resizing.value = panel
+  resizeOrigin.value = {
+    startX: event.clientX,
+    startWidth: panel === "explorer" ? explorerWidth.value : inspectorWidth.value,
+  }
+  if (event.currentTarget instanceof HTMLElement) {
+    event.currentTarget.setPointerCapture(event.pointerId)
+  }
+}
+
+function moveResize(event: PointerEvent): void {
+  if (!resizing.value || !resizeOrigin.value) return
+  const delta = event.clientX - resizeOrigin.value.startX
+  if (resizing.value === "explorer") {
+    explorerWidth.value = clampPanelWidth(resizeOrigin.value.startWidth + delta, explorerMinWidth, availableWidth("explorer"))
+  } else {
+    inspectorWidth.value = clampPanelWidth(resizeOrigin.value.startWidth - delta, inspectorMinWidth, availableWidth("inspector"))
+  }
+}
+
+function stopResize(): void {
+  if (!resizing.value) return
+  resizing.value = null
+  resizeOrigin.value = null
+  saveLayoutWidths(explorerWidth.value, inspectorWidth.value)
+}
+
+function resetPanelWidth(panel: "explorer" | "inspector"): void {
+  if (panel === "explorer") explorerWidth.value = defaultExplorerWidth
+  else inspectorWidth.value = defaultInspectorWidth
+  saveLayoutWidths(explorerWidth.value, inspectorWidth.value)
+}
+
+function handleSplitterKey(panel: "explorer" | "inspector", event: KeyboardEvent): void {
+  if (event.key === "Home") {
+    event.preventDefault()
+    resetPanelWidth(panel)
+    return
+  }
+  if (event.key !== "ArrowLeft" && event.key !== "ArrowRight") return
+  event.preventDefault()
+  const step = event.key === "ArrowRight" ? 16 : -16
+  if (panel === "explorer") {
+    explorerWidth.value = clampPanelWidth(explorerWidth.value + step, explorerMinWidth, availableWidth("explorer"))
+  } else {
+    inspectorWidth.value = clampPanelWidth(inspectorWidth.value - step, inspectorMinWidth, availableWidth("inspector"))
+  }
+  saveLayoutWidths(explorerWidth.value, inspectorWidth.value)
+}
 
 const moduleChanges = computed(() => changes.value.filter(change =>
   activeModuleId.value === changeModule(change) || (activeModuleId.value === "map" && isWildChange(change) && (change.id & 65535) === selectedId.value),
@@ -256,6 +413,9 @@ function handleMenuAction(item: MenuActionItem): void {
   if (item.id === "reset-layout") {
     showExplorer.value = true
     showInspector.value = true
+    explorerWidth.value = defaultExplorerWidth
+    inspectorWidth.value = defaultInspectorWidth
+    saveLayoutWidths(defaultExplorerWidth, defaultInspectorWidth)
     return
   }
   if (item.id === "about") {

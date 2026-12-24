@@ -5,6 +5,8 @@
   --surface-watermark: #0d0e0f;
   --surface-chrome: #181818;
   --surface-panel: #181818;
+  --surface-card: #242424;
+  --surface-card-inset: #1b1b1b;
   --surface-raised: #1f1f1f;
   --surface-hover: #2a2d2e;
   --surface-selected: #264f78;
@@ -19,6 +21,7 @@
   --text-active: #ffffff;
   --text-placeholder: #a5a5a5;
   --border-divider: #2b2b2b;
+  --border-card: #303030;
   --border-control: #3c3c3c;
   --border-hover: #686868;
   --accent: #4daafc;
@@ -26,6 +29,7 @@
   --action-hover: #026ec1;
   --text-selection: #264f78;
   --error-border: #f48771;
+  --status-dirty: #e8a165;
   --effect-reduced: #ffc173;
   --effect-immune: #ff929e;
   --wild-land: #ffbf45;
@@ -66,6 +70,8 @@
   --surface-watermark: #f1f1f1;
   --surface-chrome: #f8f8f8;
   --surface-panel: #f8f8f8;
+  --surface-card: #ffffff;
+  --surface-card-inset: #f4f5f6;
   --surface-raised: #ffffff;
   --surface-hover: #eaeaea;
   --surface-selected: #d6ebff;
@@ -80,6 +86,7 @@
   --text-active: #1f1f1f;
   --text-placeholder: #737373;
   --border-divider: #e5e5e5;
+  --border-card: #e0e0e0;
   --border-control: #cecece;
   --border-hover: #999999;
   --accent: #005fb8;
@@ -87,6 +94,7 @@
   --action-hover: #0258a8;
   --text-selection: #add6ff;
   --error-border: #b52026;
+  --status-dirty: #b86100;
   --effect-reduced: #854600;
   --effect-immune: #a42547;
   --wild-land: #e58f00;
@@ -126,6 +134,7 @@
   --map-blocked: #ef4444;
   --focus-ring: 1px solid var(--focus-border);
   --divider: 1px solid var(--border-divider);
+  --card-border: 1px solid var(--border-card);
   --menu-shadow: 0 8px 24px var(--shadow-color);
   --dialog-shadow: 0 16px 56px var(--shadow-color);
 }

@@ -158,6 +158,13 @@ export function useWorkspaceTabs(session: Ref<ProjectSession | null>, modules: [
       open("trainer", target.id, true)
       return
     }
+    if (target.module === "pokemon" || target.module === "item" || target.module === "move") {
+      const list = target.module === "pokemon" ? session.value?.species : target.module === "item" ? session.value?.items : session.value?.moves
+      if (!list?.some(entry => entry.id === target.id)) return
+      keep(activeId.value)
+      open(target.module, target.id, true)
+      return
+    }
     if (!session.value?.maps.byId.has(target.id & 65535)) return
     keep(activeId.value)
     open(target.module, target.id & 65535, true)

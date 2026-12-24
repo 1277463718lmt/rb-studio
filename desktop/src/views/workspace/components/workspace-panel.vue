@@ -43,6 +43,7 @@
       :selected-id="selectedId"
       :busy="busy"
       @edit="$emit('edit', $event)"
+      @locate="$emit('locate', $event)"
     />
     <TypeChartEditor
       v-else-if="module.id === 'type-chart'"
@@ -61,6 +62,7 @@
       @edit="$emit('edit', $event)"
       @randomize="$emit('randomize', $event)"
       @select="$emit('select', $event)"
+      @locate="$emit('locate', $event)"
     />
   </div>
 </template>

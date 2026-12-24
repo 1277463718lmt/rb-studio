@@ -97,8 +97,8 @@ rb-studio/
 │           └── workspace/           编辑工作区
 │               ├── index.vue
 │               ├── components/
-│               ├── composables/     工作区选项、译名与搜索
-│               └── style/
+│               ├── composables/     工作区选项、译名、搜索与野生遭遇剪贴板
+│               └── style/           工作区入口及按模块拆分的局部样式（_sheet、_tabs、_pokemon 等）
 │                   └── index.scss
 ├── docs/
 │   ├── assets/                      文档图片，不参与应用打包

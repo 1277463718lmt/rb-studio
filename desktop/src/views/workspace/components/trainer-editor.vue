@@ -111,7 +111,10 @@
         <h2 class="editor-group-heading">携带技能</h2>
         <fieldset class="trainer-fields" :disabled="busy">
           <label v-for="(id, index) in member.moves" :key="index">技能 {{ index + 1 }}
-            <PokemonChoice :title="`技能 ${index + 1}`" :options="moveOptions" :value="id" :busy="busy" @choose="setSlot('moves', index, $event)" />
+            <PokemonChoice
+              :title="`技能 ${index + 1}`" :options="moveOptions" :value="id" :busy="busy"
+              :subset="learnableSubset" @choose="setSlot('moves', index, $event)"
+            />
           </label>
         </fieldset>
       </section>
@@ -171,6 +174,20 @@ const power = computed(() => member.value ? hiddenPower(member.value) : "")
 const memberStats = computed(() => {
   const current = member.value
   return current ? stats.map(stat => ({ ...stat, base: props.session.value(current.species, stat.key) })) : []
+})
+const learnableSubset = computed(() => {
+  const speciesId = member.value?.species
+  if (!speciesId) return undefined
+  const ids = new Set<number>()
+  const levelMoves = props.session.speciesValue(speciesId, "levelMoves")
+  for (let index = 0; index < levelMoves.length; index += 2) {
+    const moveId = levelMoves[index]
+    if (moveId) ids.add(moveId)
+  }
+  for (const moveId of props.session.speciesValue(speciesId, "teachMoves")) {
+    if (moveId) ids.add(moveId)
+  }
+  return ids.size ? { label: "仅当前物种可学", ids } : undefined
 })
 watch(party, rows => { slot.value = Math.max(0, Math.min(rows.length - 1, slot.value)) })
 

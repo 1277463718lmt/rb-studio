@@ -1,5 +1,5 @@
 <template>
-  <header class="titlebar">
+  <header class="titlebar" :class="{ 'no-window-controls': !hasWindowControls }">
     <div class="brand" role="img" aria-label="RB Studio">
       <AppIcon class="brand-mark" name="studio" />
     </div>
@@ -37,6 +37,10 @@
       </div>
     </nav>
 
+    <div v-if="projectName" class="titlebar-project" :class="{ dirty }" :title="projectName + (dirty ? ' · 未保存' : '')">
+      <span>{{ projectName }}</span>
+    </div>
+
     <div class="titlebar-actions">
       <button
         class="icon-button"
@@ -44,6 +48,7 @@
         type="button"
         title="切换资源管理器"
         aria-label="切换资源管理器"
+        :aria-pressed="showExplorer"
         @click="$emit('toggle-explorer')"
       >
         <AppIcon name="panel-left" />
@@ -54,6 +59,7 @@
         type="button"
         title="切换属性检查器"
         aria-label="切换属性检查器"
+        :aria-pressed="showInspector"
         @click="$emit('toggle-inspector')"
       >
         <AppIcon name="panel-right" />
@@ -71,10 +77,21 @@ defineOptions({
   name: "StudioTitlebar",
 })
 
-withDefaults(defineProps<{ menus: EditorMenu[]; openMenu?: string; showExplorer?: boolean; showInspector?: boolean }>(), {
+withDefaults(defineProps<{
+  menus: EditorMenu[]
+  openMenu?: string
+  showExplorer?: boolean
+  showInspector?: boolean
+  projectName?: string
+  dirty?: boolean
+  hasWindowControls?: boolean
+}>(), {
   openMenu: "",
   showExplorer: true,
   showInspector: true,
+  projectName: "",
+  dirty: false,
+  hasWindowControls: true,
 })
 
 defineEmits<{

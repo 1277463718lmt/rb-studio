@@ -4,6 +4,13 @@
       <strong>{{ speciesLabels[field] }} · {{ count }}</strong>
       <template v-if="field === 'levelMoves'">
         <PokemonChoice title="添加技能" :options="moves" :busy="busy || count >= maxLevelMoves" skip-zero @choose="add" />
+        <button
+          class="editor-action" type="button" :disabled="busy || isSorted"
+          :title="isSorted ? '已按等级升序排列' : '按学习等级从低到高排列，同等级保持原顺序'"
+          @click="sortByLevel"
+        >
+          按等级排序
+        </button>
         <button class="editor-action" type="button" :disabled="busy" @click="emit('fillMoves')">批量补全空白技能表…</button>
       </template>
       <template v-else>
@@ -49,7 +56,7 @@
           </tr>
         </tbody>
       </table>
-      <p>按表中顺序导出，最多 {{ maxLevelMoves }} 条。修改等级后可手动调整顺序。</p>
+      <p>按表中顺序导出，最多 {{ maxLevelMoves }} 条。修改等级后可点击「按等级排序」或手动调整顺序。</p>
     </template>
     <template v-else>
       <div class="pokemon-tools">
@@ -95,6 +102,7 @@ const count = computed(() => values.value.length / (props.field === "levelMoves"
 const levels = computed(() => Array.from({ length: count.value }, (_, index) => ({
   move: values.value[index * 2]!, level: values.value[index * 2 + 1]!,
 })))
+const isSorted = computed(() => levels.value.every((entry, index) => index === 0 || entry.level >= levels.value[index - 1]!.level))
 const active = ref("全部")
 const grouped = new Set(Object.values(machineMoves).flat())
 const groups = computed(() => {
@@ -138,6 +146,12 @@ function reorder(index: number, direction: number): void {
   const entry = next.splice(index * 2, 2)
   next.splice((index + direction) * 2, 0, ...entry)
   update(next)
+}
+
+function sortByLevel(): void {
+  if (isSorted.value) return
+  const sorted = [...levels.value].sort((left, right) => left.level - right.level)
+  update(sorted.flatMap(entry => [entry.move, entry.level]))
 }
 
 function toggle(id: number): void {

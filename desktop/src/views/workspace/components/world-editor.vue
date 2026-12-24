@@ -51,7 +51,16 @@
               </button>
               <small v-if="compare" class="editor-original">{{ baseShopLabel(originalStock[index]) }}</small>
             </td>
-            <td>{{ session.itemValue(item, 'price') }}</td>
+            <td>
+              <button
+                type="button" class="world-price-link"
+                :title="`打开「${shopLabel(item)}」修改售价与属性`"
+                :aria-label="`编辑道具 ${shopLabel(item)}，当前售价 ${session.itemValue(item, 'price')}`"
+                @click="emit('locate', { module: 'item', id: item })"
+              >
+                {{ session.itemValue(item, 'price') }}
+              </button>
+            </td>
             <td>
               <div class="world-actions">
                 <button
@@ -87,9 +96,14 @@
       <p v-if="!stock.length" class="world-empty">暂无商品，点击「新增商品」添加。</p>
     </section>
     <div v-else class="editor-groups">
-      <section v-if="rateRow">
-        <h3 class="editor-group-heading">全局设置 <small>应用于所有游走槽位</small></h3>
-        <div :ref="element => trackRow(rateRow!.id, element)" class="world-record" :class="{ 'world-selected': selectedId === rateRow.id }">
+      <section v-if="rateRow" class="editor-group world-global-card">
+        <h3 class="editor-group-heading">全局设置 <small>应用于全部 {{ speciesRows.length }} 个游走槽位</small></h3>
+        <div
+          :ref="element => trackRow(rateRow!.id, element)"
+          class="world-record world-rate-record"
+          :class="{ 'world-selected': selectedId === rateRow.id }"
+          @click="selectRow(rateRow.id)"
+        >
           <EditorField
             :label="rateRow.label" :value="current(rateRow.id, 'roamingRate')" :original="original(rateRow.id, 'roamingRate')"
             :original-label="roamingRates.get(original(rateRow.id, 'roamingRate'))" :compare="compare" :busy="busy"
@@ -98,39 +112,148 @@
             <select aria-label="游走出现概率" :value="current(rateRow.id, 'roamingRate')" :disabled="busy" @change="setRate(rateRow.id, $event)">
               <option v-for="[mask, label] in roamingRates" :key="mask" :value="mask">{{ label }}</option>
             </select>
+            <span class="world-rate-hint">{{ ratePercent(current(rateRow.id, 'roamingRate')) }}</span>
           </EditorField>
         </div>
       </section>
-      <section class="world-encounters">
-        <h3 class="editor-group-heading">{{ module === 'trade' ? '交换列表' : '宝可梦槽位' }}</h3>
-        <div
-          v-for="row in speciesRows" :key="row.id" :ref="element => trackRow(row.id, element)" class="world-record"
-          :class="{ 'world-selected': row.id === selectedId, 'world-trade': module === 'trade' }"
-        >
-          <h4 v-if="module === 'trade'" class="world-location">{{ row.label }}</h4>
-          <EditorField
-            v-for="field in row.fields" :key="field" :label="module === 'trade' ? worldLabels[field] : row.label"
-            :value="current(row.id, field)" :original="original(row.id, field)" :original-label="speciesLabel(original(row.id, field))"
-            :compare="compare" :busy="busy" @restore="update(row.id, field, original(row.id, field))"
+      <section v-if="module === 'trade'" class="editor-group world-encounters world-mode-trade">
+        <h3 class="editor-group-heading">
+          交换列表
+          <small>点击中间图标可对调双方宝可梦</small>
+        </h3>
+        <div class="world-trade-head" aria-hidden="true">
+          <span>交换地点</span>
+          <span>{{ worldLabels.wanted }}</span>
+          <span></span>
+          <span>{{ worldLabels.offered }}</span>
+        </div>
+        <div class="world-trade-list">
+          <div
+            v-for="row in speciesRows" :key="row.id" :ref="element => trackRow(row.id, element)"
+            class="world-record world-trade" :class="{ 'world-selected': row.id === selectedId }"
+            @click="selectRow(row.id)"
           >
-            <div class="world-species-control">
-              <button
-                type="button" class="world-choice editor-control" :aria-label="`${row.label} ${worldLabels[field]}`" :disabled="busy"
-                @click="openSpecies(row.id, field)"
-              >
-                <PixelImage :pixels="session.pokemonIcon(current(row.id, field))" :size="pokemonIconSize" aria-hidden="true" />
-                <span>{{ pokemonLabel(session, current(row.id, field)) }}</span>
-                <code>{{ resourceCode(current(row.id, field)) }}</code><AppIcon name="chevron-down" />
-              </button>
-              <small v-if="field === 'roamingSpecies' && restrictedRoamer(row.id)">仅限偶数编号（≤ 510）</small>
-            </div>
-          </EditorField>
+            <h4 class="world-location">{{ row.label }}</h4>
+            <EditorField
+              :label="worldLabels.wanted"
+              :value="current(row.id, 'wanted')" :original="original(row.id, 'wanted')" :original-label="speciesLabel(original(row.id, 'wanted'))"
+              :compare="compare" :busy="busy" @restore="update(row.id, 'wanted', original(row.id, 'wanted'))"
+            >
+              <div class="world-species-control">
+                <button
+                  type="button" class="world-choice editor-control" :aria-label="`${row.label} ${worldLabels.wanted}`" :disabled="busy"
+                  @click="openSpecies(row.id, 'wanted')"
+                >
+                  <PixelImage :pixels="session.pokemonIcon(current(row.id, 'wanted'))" :size="pokemonIconSize" aria-hidden="true" />
+                  <span>{{ pokemonLabel(session, current(row.id, 'wanted')) }}</span>
+                  <code>{{ resourceCode(current(row.id, 'wanted')) }}</code><AppIcon name="chevron-down" />
+                </button>
+                <button
+                  type="button" class="icon-button world-locate-btn" title="在宝可梦编辑器中查看"
+                  :aria-label="`查看 ${pokemonLabel(session, current(row.id, 'wanted'))}`"
+                  @click.stop="emit('locate', { module: 'pokemon', id: current(row.id, 'wanted') })"
+                >
+                  <AppIcon name="pokemon" />
+                </button>
+              </div>
+            </EditorField>
+            <button
+              type="button" class="icon-button world-trade-swap"
+              :disabled="busy || current(row.id, 'wanted') === current(row.id, 'offered')"
+              title="对调双方宝可梦" :aria-label="`对调 ${row.label} 的交换双方`"
+              @click.stop="swapTrade(row.id)"
+            >
+              <AppIcon name="trade" />
+            </button>
+            <EditorField
+              :label="worldLabels.offered"
+              :value="current(row.id, 'offered')" :original="original(row.id, 'offered')" :original-label="speciesLabel(original(row.id, 'offered'))"
+              :compare="compare" :busy="busy" @restore="update(row.id, 'offered', original(row.id, 'offered'))"
+            >
+              <div class="world-species-control">
+                <button
+                  type="button" class="world-choice editor-control" :aria-label="`${row.label} ${worldLabels.offered}`" :disabled="busy"
+                  @click="openSpecies(row.id, 'offered')"
+                >
+                  <PixelImage :pixels="session.pokemonIcon(current(row.id, 'offered'))" :size="pokemonIconSize" aria-hidden="true" />
+                  <span>{{ pokemonLabel(session, current(row.id, 'offered')) }}</span>
+                  <code>{{ resourceCode(current(row.id, 'offered')) }}</code><AppIcon name="chevron-down" />
+                </button>
+                <button
+                  type="button" class="icon-button world-locate-btn" title="在宝可梦编辑器中查看"
+                  :aria-label="`查看 ${pokemonLabel(session, current(row.id, 'offered'))}`"
+                  @click.stop="emit('locate', { module: 'pokemon', id: current(row.id, 'offered') })"
+                >
+                  <AppIcon name="pokemon" />
+                </button>
+              </div>
+            </EditorField>
+          </div>
         </div>
       </section>
+      <template v-else>
+        <section
+          v-for="section in slotSections"
+          :key="section.title"
+          class="editor-group world-encounters"
+          :class="[`world-mode-${module}`, { 'world-slots-single': section.items.length === 1 }]"
+        >
+          <h3 class="editor-group-heading">
+            {{ section.title }}
+            <small v-if="section.count">{{ section.count }}</small>
+            <small v-if="section.modified" class="world-section-modified">{{ section.modified }} 处已改</small>
+          </h3>
+          <div class="world-slot-grid">
+            <div
+              v-for="{ row, label } in section.items"
+              :key="row.id"
+              :ref="element => trackRow(row.id, element)"
+              class="world-record world-slot-card"
+              :class="{ 'world-selected': row.id === selectedId }"
+              @click="selectRow(row.id)"
+            >
+              <EditorField
+                v-for="field in row.fields" :key="field" :label="label"
+                :value="current(row.id, field)" :original="original(row.id, field)" :original-label="speciesLabel(original(row.id, field))"
+                :compare="compare" :busy="busy" @restore="update(row.id, field, original(row.id, field))"
+              >
+                <div class="world-species-control">
+                  <button
+                    type="button" class="world-choice editor-control" :aria-label="`${row.label} ${worldLabels[field]}`" :disabled="busy"
+                    @click="openSpecies(row.id, field)"
+                  >
+                    <PixelImage :pixels="session.pokemonIcon(current(row.id, field))" :size="pokemonIconSize" aria-hidden="true" />
+                    <span>{{ pokemonLabel(session, current(row.id, field)) }}</span>
+                    <code>{{ resourceCode(current(row.id, field)) }}</code><AppIcon name="chevron-down" />
+                  </button>
+                  <button
+                    type="button" class="icon-button world-locate-btn" title="在宝可梦编辑器中查看"
+                    :aria-label="`查看 ${pokemonLabel(session, current(row.id, field))}`"
+                    @click.stop="emit('locate', { module: 'pokemon', id: current(row.id, field) })"
+                  >
+                    <AppIcon name="pokemon" />
+                  </button>
+                </div>
+              </EditorField>
+              <span
+                v-if="module === 'roaming' && restrictedRoamer(row.id)"
+                class="world-slot-badge"
+                title="受底版结构限制，此槽位仅支持编号不超过 510 的偶数物种"
+              >
+                偶数 ≤510
+              </span>
+            </div>
+          </div>
+        </section>
+      </template>
     </div>
     <ResourcePicker
       v-if="visible" v-model="visible" :title="pickerTitle" :options="candidates" :busy="busy"
-      :value="target.field === 'stock' ? stock[target.id] : current(target.id, target.field)" skip-zero @choose="choose"
+      :value="target.field === 'stock' ? stock[target.id] : current(target.id, target.field)"
+      :allow-continuous="addingStock"
+      :continuous-disabled="addingStock && stock.length >= shopLimit"
+      :status-text="continuousStatus"
+      skip-zero @choose="choose"
     />
   </section>
 </template>
@@ -144,6 +267,7 @@ import { pokemonIconSize } from "@/core/pokemon/artwork"
 import type { ProjectSession } from "@/core/project/session"
 import { restrictedRoamer, roamingRates, sameValue, worldLabels, worldResources, type EncounterField, type WorldChange, type WorldModule } from "@/core/world/records"
 import { shopLimit } from "@/core/world/shops"
+import type { WildLocation } from "@/types/wild-location"
 import { itemLabel, translatedItemName } from "@/utils/item-name"
 import { pokemonLabel, translatedPokemonName } from "@/utils/pokemon-name"
 import { resourceCode } from "@/utils/resource-code"
@@ -152,14 +276,38 @@ import EditorField from "./editor-field.vue"
 import ResourcePicker from "./resource-picker.vue"
 
 const props = defineProps<{ session: ProjectSession; selectedId: number; module: WorldModule; busy: boolean }>()
-const emit = defineEmits<{ edit: [change: WorldChange]; randomize: [module: "fixed" | "trade"]; select: [id: number] }>()
+const emit = defineEmits<{ edit: [change: WorldChange]; randomize: [module: "fixed" | "trade"]; select: [id: number]; locate: [target: WildLocation] }>()
 const resource = computed(() => worldResources[props.module][props.selectedId - 1]!)
 const rows = computed(() => worldResources[props.module].filter(entry => entry.group === resource.value.group))
 const rateRow = computed(() => rows.value.find(row => row.fields.includes("roamingRate")))
 const speciesRows = computed(() => rows.value.filter(row => row !== rateRow.value))
+const slotSections = computed(() => {
+  if (props.module === "fixed" && speciesRows.value.length > 1 && speciesRows.value.every(row => /^.+徽章\s+\d+$/.test(row.label))) {
+    const groups = new Map<string, Array<{ row: (typeof speciesRows.value)[number]; label: string }>>()
+    for (const row of speciesRows.value) {
+      const [, badge, index] = row.label.match(/^(.+徽章)\s+(\d+)$/)!
+      const list = groups.get(badge!) ?? []
+      list.push({ row, label: `槽位 ${index}` })
+      groups.set(badge!, list)
+    }
+    return Array.from(groups, ([title, items]) => ({
+      title,
+      count: `${items.length} 个槽位`,
+      modified: items.filter(({ row }) => row.fields.some(field => current(row.id, field) !== original(row.id, field))).length,
+      items,
+    }))
+  }
+  return [{
+    title: "宝可梦槽位",
+    count: "",
+    modified: 0,
+    items: speciesRows.value.map(row => ({ row, label: row.label })),
+  }]
+})
 const stock = computed(() => props.session.stock(props.selectedId))
 const originalStock = computed(() => props.session.world.stocks[props.selectedId - 1]!)
 const compare = ref(false)
+const lastAdded = ref("")
 const summary = computed(() => props.module === "shop" ? `${stock.value.length} / ${shopLimit} 件商品`
   : `${speciesRows.value.length} ${props.module === "trade" ? "处交换" : "个槽位"}`)
 const modified = computed(() => {
@@ -176,16 +324,26 @@ function trackRow(id: number, element: unknown): void {
   else rowElements.delete(id)
 }
 const target = ref<{ id: number; field: EncounterField | "stock" }>({ id: 0, field: "stock" })
+const addingStock = computed(() => props.module === "shop" && target.value.field === "stock" && target.value.id >= stock.value.length)
+const continuousStatus = computed(() => {
+  if (!addingStock.value) return ""
+  if (stock.value.length >= shopLimit) return `已达商店上限（${shopLimit} 件）`
+  const base = `当前 ${stock.value.length} / ${shopLimit} 件`
+  return lastAdded.value ? `已添加「${lastAdded.value}」 · ${base}` : base
+})
 const pickerTitle = computed(() => {
   if (target.value.field !== "stock") return `选择${worldLabels[target.value.field]}`
   if (props.module !== "shop") return "选择宝可梦"
-  return target.value.id === stock.value.length ? "新增商品" : "替换商品"
+  return target.value.id >= stock.value.length ? "新增商品" : "替换商品"
 })
 
-watch([() => props.session, () => props.selectedId], async () => {
-  visible.value = false
+watch([() => props.session, () => props.selectedId], async ([session, id], previous) => {
+  if (!previous || session !== previous[0] || props.module === "shop" || target.value.id !== id) {
+    visible.value = false
+    lastAdded.value = ""
+  }
   await nextTick()
-  rowElements.get(props.selectedId)?.scrollIntoView({ block: "nearest" })
+  rowElements.get(id)?.scrollIntoView({ block: "nearest" })
 }, { immediate: true })
 
 function shopLabel(id: number): string {
@@ -206,17 +364,30 @@ const candidates = computed(() => {
 
 function openStock(index: number): void {
   target.value = { id: index, field: "stock" }
+  lastAdded.value = ""
   visible.value = true
+}
+
+function selectRow(id: number): void {
+  if (id !== props.selectedId) emit("select", id)
 }
 
 function openSpecies(id: number, field: EncounterField): void {
   target.value = { id, field }
+  selectRow(id)
   visible.value = true
 }
 
-function choose(value: number): void {
+function choose(value: number, continuous: boolean): void {
   const { id, field } = target.value
   if (field === "stock") {
+    if (continuous) {
+      if (stock.value.length >= shopLimit) return
+      saveStock([...stock.value, value])
+      lastAdded.value = shopLabel(value)
+      target.value = { id: stock.value.length, field: "stock" }
+      return
+    }
     const next = [...stock.value]
     next[id] = value
     saveStock(next)
@@ -256,5 +427,20 @@ function update(id: number, field: EncounterField, value: number): void {
 
 function setRate(id: number, event: Event): void {
   if (event.target instanceof HTMLSelectElement) update(id, "roamingRate", Number(event.target.value))
+}
+
+const rateHints = new Map([[0xf0, "约 6.25%"], [0x70, "约 12.5%"], [0x30, "25%"], [0x10, "50%"], [0, "每次必遇"]])
+
+function ratePercent(mask: number): string {
+  return rateHints.get(mask) ?? ""
+}
+
+function swapTrade(id: number): void {
+  const wanted = current(id, "wanted")
+  const offered = current(id, "offered")
+  if (props.busy || wanted === offered) return
+  emit("select", id)
+  emit("edit", { id, field: "wanted", value: offered })
+  emit("edit", { id, field: "offered", value: wanted })
 }
 </script>

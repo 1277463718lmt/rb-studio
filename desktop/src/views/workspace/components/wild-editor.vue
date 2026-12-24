@@ -51,6 +51,22 @@
       </button>
       <span v-if="modifiedType">{{ !value.length ? '已删除' : original.length ? '已修改' : '已新增' }}</span>
       <button v-if="modifiedType" class="wild-link" type="button" :disabled="busy" @click="restoreType">还原此类型</button>
+      <div class="wild-clipboard-actions">
+        <button
+          v-if="value.length" type="button" class="editor-action" :disabled="busy"
+          :title="`复制当前${label}遭遇表（含遭遇率与全部 ${wildTypes[field].slots} 个槽位）`"
+          @click="copyTable"
+        >
+          {{ copiedHere ? '已复制整表' : '复制整表' }}
+        </button>
+        <button
+          v-if="activeClipboard" type="button" class="editor-action" :disabled="busy || !canPaste"
+          :title="pasteHint"
+          @click="pasteTable"
+        >
+          粘贴整表
+        </button>
+      </div>
     </div>
     <WildTable
       v-if="value.length" :key="`${id}:${field}`" :session="session" :field="field"
@@ -68,6 +84,12 @@
           skip-zero @choose="initial = $event"
         />
         <button type="button" class="editor-action" :disabled="busy || !initial || !validDefaults" @click="create">新增{{ label }}遭遇</button>
+        <button
+          v-if="canPaste" type="button" class="editor-action" :disabled="busy"
+          :title="pasteHint" @click="pasteTable"
+        >
+          从 {{ activeClipboard?.source }} 粘贴
+        </button>
       </div>
     </div>
   </section>
@@ -81,6 +103,7 @@ import { replaceWild, wildIds, wildKinds, wildTypes, type WildChange, type WildK
 import type { WildLocation } from "@/types/wild-location"
 import { mapCode, mapName, regionName } from "@/utils/map-name"
 import { usePokemonOptions } from "../composables/use-pokemon-options"
+import { useWildClipboard } from "../composables/use-wild-clipboard"
 import PokemonChoice from "./pokemon-choice.vue"
 import WildTable from "./wild-table.vue"
 
@@ -118,6 +141,17 @@ const replacement = computed(() => {
   if (source.value === undefined || !destination.value) return { changes: [], count: 0 }
   return replaceWild(scope.value, source.value, () => destination.value!)
 })
+const { clipboard: activeClipboard, copy: saveClipboard } = useWildClipboard(() => props.session)
+const canPaste = computed(() => Boolean(activeClipboard.value && activeClipboard.value.field === field.value))
+const copiedHere = computed(() => Boolean(activeClipboard.value && activeClipboard.value.sourceId === id.value && activeClipboard.value.field === field.value))
+const pasteHint = computed(() => {
+  const clip = activeClipboard.value
+  if (!clip) return ""
+  if (clip.field !== field.value) {
+    return `剪贴板为${wildTypes[clip.field].label}遭遇（${wildTypes[clip.field].slots} 槽），请切换到${wildTypes[clip.field].label}后粘贴`
+  }
+  return `将来自 ${clip.source} 的${wildTypes[clip.field].label}遭遇粘贴到当前表`
+})
 
 function chooseKind(kind: WildKind): void {
   field.value = kind
@@ -142,6 +176,25 @@ function jump(module: WildLocation["module"]): void {
 
 function update(next: number[]): void {
   emit("edit", { id: id.value, field: field.value, value: next })
+}
+
+function copyTable(): void {
+  if (!value.value.length) return
+  const stateIndex = id.value >> 16
+  const suffix = stateIndex ? ` 状态${stateIndex}` : ""
+  saveClipboard({
+    field: field.value,
+    source: `${mapCode(entry.value)} ${mapName(entry.value)}${suffix}`,
+    sourceId: id.value,
+    data: value.value,
+  })
+}
+
+function pasteTable(): void {
+  const clip = activeClipboard.value
+  if (!clip || clip.field !== field.value) return
+  if (value.value.length && !window.confirm(`用来自 ${clip.source} 的${label.value}遭遇覆盖当前整表？可按 Ctrl+Z 撤销。`)) return
+  update([...clip.data])
 }
 
 function create(): void {
