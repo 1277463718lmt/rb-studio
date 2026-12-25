@@ -2,7 +2,7 @@
 
 RB Studio 是面向 Windows 的 Run&Bun 桌面编辑器。可以在同一工程中编辑宝可梦、对战数据和地图，查看关联的野生遭遇与训练家事件。
 
-[使用指南](docs/user-guide.md) · [文档中心](docs/README.md) · [开发与构建](docs/development/README.md) · [更新日志](CHANGELOG.md)
+[使用指南](docs/user-guide.md) · [文档中心](docs/README.md) · [开发与构建](docs/development/README.md) · [分支与版本策略](docs/development/README.md#分支与版本策略) · [更新日志](CHANGELOG.md)
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/assets/screenshots/workspace/overview-dark.png" />
