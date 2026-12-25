@@ -207,18 +207,24 @@
   overflow: auto;
   container: workspace / inline-size;
 
-  &:has(> .workspace-start) {
+  &:has(> .workspace-home) {
     background: var(--surface-start);
   }
 }
 
-.workspace-start {
+.workspace-home {
   display: grid;
   align-content: center;
-  width: min(320px, 100% - 2 * var(--space-4));
+  justify-items: center;
+  gap: var(--space-5);
   min-height: 100%;
-  margin: auto;
-  padding-top: min(8vh, 72px);
+  padding: var(--space-5) var(--space-4);
+}
+
+.workspace-start {
+  display: grid;
+  width: min(320px, 100%);
+  gap: var(--space-1);
 
   button {
     display: flex;
@@ -246,9 +252,125 @@
 
 .workspace-watermark {
   justify-self: center;
-  font-size: min(256px, 40vh);
+  font-size: min(220px, 34vh);
   color: var(--surface-watermark);
   margin-bottom: var(--space-1);
+}
+
+.workspace-recent {
+  width: min(440px, 100%);
+  padding-top: var(--space-3);
+  border-top: var(--divider);
+}
+
+.workspace-recent-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: var(--space-2);
+  padding-inline: var(--space-2);
+  color: var(--text-secondary);
+  font-size: var(--font-caption);
+  font-weight: var(--weight-semibold);
+}
+
+.workspace-recent-clear {
+  padding: 0 var(--space-1);
+  border-radius: var(--radius-control);
+  color: var(--text-muted);
+  font-size: var(--font-caption);
+
+  &:enabled:is(:hover, :focus-visible) {
+    color: var(--text-active);
+    background: var(--surface-hover);
+  }
+}
+
+.workspace-recent-list {
+  display: grid;
+  gap: 2px;
+}
+
+.workspace-recent-row {
+  display: flex;
+  align-items: center;
+  gap: var(--space-1);
+  border-radius: var(--radius-control);
+
+  &:hover,
+  &:focus-within {
+    background: var(--surface-hover);
+
+    .workspace-recent-remove {
+      opacity: 1;
+    }
+  }
+}
+
+.workspace-recent-item {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  min-height: 28px;
+  padding: 0 var(--space-2);
+  border-radius: var(--radius-control);
+  color: var(--text-primary);
+  text-align: left;
+
+  .app-icon {
+    flex: none;
+    font-size: var(--icon-default);
+    color: var(--accent);
+  }
+}
+
+.workspace-recent-name {
+  flex: none;
+  max-width: 48%;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  color: var(--text-active);
+}
+
+.workspace-recent-dir {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  color: var(--text-muted);
+  font-size: var(--font-caption);
+  direction: rtl;
+  text-align: left;
+}
+
+.workspace-recent-remove {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 24px;
+  height: 24px;
+  margin-right: var(--space-1);
+  border-radius: var(--radius-control);
+  color: var(--text-muted);
+  font-size: var(--icon-small);
+  opacity: 0;
+
+  &:enabled:is(:hover, :focus-visible) {
+    opacity: 1;
+    background: var(--surface-inactive);
+    color: var(--text-active);
+  }
+}
+
+.workspace-drop-hint {
+  margin: 0;
+  color: var(--text-muted);
+  font-size: var(--font-caption);
+  text-align: center;
 }
 
 .workspace-shortcut {

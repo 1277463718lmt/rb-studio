@@ -6,11 +6,12 @@ import {
 import { moveAnimationOffset, validateMoveAnimationChange, writeMoveAnimationChange } from "../move/animations.js"
 import { statOffset, stats, type PokemonStatKey } from "../pokemon/stats.js"
 import { normalizeSpeciesChanges, writeSpeciesChange, type SpeciesChange } from "../pokemon/details.js"
+import { isArtworkField } from "../pokemon/artwork.js"
 import { normalizeTypeChanges, writeTypeChange, type TypeChange } from "../pokemon/type-chart.js"
 import { allItemFields, encodeItemText, isItemTextField, numericItemFields, itemOffset, readItemNumber, readItemText, type ItemChange } from "../item/items.js"
 import { isBerryField, readBerry, validateYield, type BerryValues } from "../item/berry.js"
 import { artworkBytes, readItemArtwork, writeItemArtwork } from "../item/icon.js"
-import { FreeSpace } from "../rom/free-space.js"
+import { FreeSpace, romFreeSpaceTotal } from "../rom/free-space.js"
 import { isWildChange, normalizeWildChanges, writeWild, type WildChange } from "../wild/encounters.js"
 import { isWorldChange, normalizeWorldChanges, sameValue, worldModules, writeWorldChange, type WorldChange, type WorldModule } from "../world/records.js"
 import { readTrainer, validateTrainer, writeTrainer, type TrainerChange } from "../world/trainers.js"
@@ -205,12 +206,40 @@ export function validateDocument(value: unknown, base: Uint8Array): ProjectDocum
   return document
 }
 
-/**
- * 在底版副本上应用经过校验的差异，生成待写入的新 ROM。
- * 原始底版保持不变，调用者负责将结果写入用户选择的新文件。
- */
-export function buildRom(input: unknown, base: Uint8Array): Uint8Array {
-  const { changes, itemChanges, moveChanges, worldChanges, typeChanges, speciesChanges, wildChanges, mapChanges, trainerChanges } = validateDocument(input, base)
+export type SpaceCategoryKey = "item" | "shop" | "pokemon" | "wild" | "trainer" | "map"
+
+export interface RomSpaceCategory {
+  key: SpaceCategoryKey
+  bytes: number
+}
+
+export interface RomSpaceReport {
+  total: number
+  used: number
+  remaining: number
+  overflow: boolean
+  overflowCategory?: SpaceCategoryKey
+  categories: RomSpaceCategory[]
+}
+
+function usesFreeSpace(document: ProjectDocument): boolean {
+  return document.itemChanges.some(change => change.field === "artwork" || change.field === "description") ||
+    document.worldChanges.some(change => change.field === "stock") ||
+    document.speciesChanges.some(change =>
+      change.field === "dexDescription" || change.field === "levelMoves" || change.field === "teachMoves" || isArtworkField(change.field),
+    ) ||
+    document.wildChanges.length > 0 ||
+    document.trainerChanges.length > 0 ||
+    document.mapChanges.length > 0
+}
+
+function applyRomDocument(
+  document: ProjectDocument,
+  base: Uint8Array,
+  onSection?: (key: SpaceCategoryKey, used: number) => void,
+  onStart?: (key: SpaceCategoryKey) => void,
+): { output: Uint8Array; space: FreeSpace } {
+  const { changes, itemChanges, moveChanges, worldChanges, typeChanges, speciesChanges, wildChanges, mapChanges, trainerChanges } = document
   const output = new Uint8Array(base)
   const view = new DataView(output.buffer)
   const baseView = new DataView(base.buffer, base.byteOffset, base.byteLength)
@@ -220,6 +249,7 @@ export function buildRom(input: unknown, base: Uint8Array): Uint8Array {
     else writeMoveChange(view, change)
   }
   for (const { id, field, value } of changes) output[statOffset(id, field)] = value
+  onStart?.("item")
   for (const { id, field, value } of itemChanges) {
     const offset = itemOffset(id, field)
     if (field === "artwork") {
@@ -232,11 +262,82 @@ export function buildRom(input: unknown, base: Uint8Array): Uint8Array {
     else if (field === "fieldUseFunc") view.setUint32(offset, value, true)
     else view.setUint8(offset, value)
   }
+  onSection?.("item", space.used)
+  onStart?.("shop")
   for (const change of worldChanges) writeWorldChange(view, space, change)
+  onSection?.("shop", space.used)
   for (const change of typeChanges) writeTypeChange(view, change)
+  onStart?.("pokemon")
   for (const change of speciesChanges) writeSpeciesChange(view, space, change)
+  onSection?.("pokemon", space.used)
+  onStart?.("wild")
   writeWild(view, space, wildChanges)
+  onSection?.("wild", space.used)
+  onStart?.("trainer")
   for (const change of trainerChanges) writeTrainer(view, space, change)
+  onSection?.("trainer", space.used)
+  onStart?.("map")
   writeMaps(base, view, space, mapChanges)
-  return output
+  onSection?.("map", space.used)
+  return { output, space }
+}
+
+/**
+ * 在底版副本上应用经过校验的差异，生成待写入的新 ROM。
+ * 原始底版保持不变，调用者负责将结果写入用户选择的新文件。
+ */
+export function buildRom(input: unknown, base: Uint8Array): Uint8Array {
+  return applyRomDocument(validateDocument(input, base), base).output
+}
+
+/**
+ * 按与导出完全一致的分配顺序统计当前工程占用的 ROM 预留空间及各模块分类明细。
+ * 当没有需要写入预留空间的字段修改时直接返回零占用，避免复制整份底版。
+ */
+export function measureRomSpace(input: unknown, base: Uint8Array): RomSpaceReport {
+  const document = validateDocument(input, base)
+  const total = romFreeSpaceTotal
+  if (!usesFreeSpace(document)) {
+    return { total, used: 0, remaining: total, overflow: false, categories: [] }
+  }
+  const categories: RomSpaceCategory[] = []
+  let previous = 0
+  let current: SpaceCategoryKey = "item"
+  try {
+    const { space } = applyRomDocument(
+      document,
+      base,
+      (key, used) => {
+        const bytes = used - previous
+        if (bytes > 0) categories.push({ key, bytes })
+        previous = used
+      },
+      key => {
+        current = key
+      },
+    )
+    const used = space.used
+    return {
+      total,
+      used,
+      remaining: Math.max(0, total - used),
+      overflow: used > total,
+      categories,
+    }
+  } catch (error) {
+    if (error instanceof RangeError && error.message.includes("ROM 预留空间不足")) {
+      const committed = Math.max(previous, total)
+      const tail = Math.max(1, committed - previous)
+      if (tail > 0) categories.push({ key: current, bytes: tail })
+      return {
+        total,
+        used: committed,
+        remaining: 0,
+        overflow: true,
+        overflowCategory: current,
+        categories,
+      }
+    }
+    throw error
+  }
 }

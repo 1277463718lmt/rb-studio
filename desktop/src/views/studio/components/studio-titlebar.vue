@@ -21,12 +21,52 @@
         >
           <template v-for="item in menu.items" :key="item.id">
             <div v-if="item.separator" class="menu-separator"></div>
+            <div
+              v-else-if="'children' in item"
+              class="menu-group"
+              @mouseenter="openGroup = item.id"
+              @mouseleave="openGroup = ''"
+              @focusout="handleGroupFocusOut"
+            >
+              <button
+                class="menu-action"
+                type="button"
+                :disabled="Boolean(item.reason)"
+                :title="item.reason || undefined"
+                :aria-expanded="openGroup === item.id && !item.reason"
+                @click="enterGroup(item.id, $event)"
+                @keydown.right.prevent="enterGroup(item.id, $event)"
+              >
+                <span>{{ item.label }}</span>
+                <AppIcon name="chevron-right" />
+              </button>
+              <div
+                v-if="openGroup === item.id && !item.reason"
+                class="menu-popover menu-submenu"
+                role="group"
+                :aria-label="item.label"
+                @keydown.left.prevent="leaveGroup"
+                @keydown.esc.stop.prevent="leaveGroup"
+              >
+                <button
+                  v-for="child in item.children"
+                  :key="child.id"
+                  class="menu-action"
+                  type="button"
+                  :disabled="Boolean(child.reason)"
+                  :title="child.reason || child.title"
+                  @click="$emit('menu-action', child)"
+                >
+                  <span>{{ child.label }}</span>
+                </button>
+              </div>
+            </div>
             <button
               v-else
               class="menu-action"
               type="button"
               :disabled="Boolean(item.reason)"
-              :title="item.reason || undefined"
+              :title="item.reason || item.title"
               @click="$emit('menu-action', item)"
             >
               <span>{{ item.label }}</span>
@@ -69,7 +109,7 @@
 </template>
 
 <script setup lang="ts">
-import { onBeforeUnmount, onMounted, ref } from "vue"
+import { nextTick, onBeforeUnmount, onMounted, ref, watch } from "vue"
 
 import type { EditorMenu, MenuActionItem } from "@/types"
 
@@ -77,7 +117,7 @@ defineOptions({
   name: "StudioTitlebar",
 })
 
-withDefaults(defineProps<{
+const props = withDefaults(defineProps<{
   menus: EditorMenu[]
   openMenu?: string
   showExplorer?: boolean
@@ -102,6 +142,29 @@ defineEmits<{
 }>()
 
 const windowFocused = ref(document.hasFocus())
+const openGroup = ref("")
+
+watch(() => props.openMenu, () => { openGroup.value = "" })
+
+async function enterGroup(id: string, event: Event): Promise<void> {
+  const trigger = event.currentTarget
+  if (!(trigger instanceof HTMLButtonElement)) return
+  openGroup.value = id
+  await nextTick()
+  trigger.nextElementSibling?.querySelector<HTMLButtonElement>("button:enabled")?.focus()
+}
+
+function leaveGroup(event: KeyboardEvent): void {
+  if (!(event.currentTarget instanceof HTMLElement)) return
+  const trigger = event.currentTarget.previousElementSibling
+  if (trigger instanceof HTMLButtonElement) trigger.focus()
+  openGroup.value = ""
+}
+
+function handleGroupFocusOut(event: FocusEvent): void {
+  if (event.currentTarget instanceof HTMLElement && event.relatedTarget instanceof Node && event.currentTarget.contains(event.relatedTarget)) return
+  openGroup.value = ""
+}
 
 function syncWindowFocus(): void {
   windowFocused.value = document.hasFocus()

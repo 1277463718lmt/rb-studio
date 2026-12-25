@@ -1,8 +1,8 @@
 <template>
-  <section class="world-editor editor-sheet" :aria-label="resource.group">
+  <section class="world-editor editor-sheet" :aria-label="heading">
     <header class="editor-heading world-toolbar">
       <div>
-        <h2>{{ module === 'shop' ? resource.name : resource.group }}<small v-if="module === 'shop'">{{ resourceCode(selectedId) }}</small></h2>
+        <h2>{{ heading }}<small v-if="module === 'shop' || module === 'roaming'">{{ resourceCode(selectedId) }}</small></h2>
         <div class="editor-meta">
           <span>{{ summary }}</span>
           <span v-if="modified" class="world-modified">{{ modified }}</span>
@@ -97,7 +97,7 @@
     </section>
     <div v-else class="editor-groups">
       <section v-if="rateRow" class="editor-group world-global-card">
-        <h3 class="editor-group-heading">全局设置 <small>应用于全部 {{ speciesRows.length }} 个游走槽位</small></h3>
+        <h3 class="editor-group-heading">全局设置 <small>应用于全部 {{ roamingSlotCount }} 个游走槽位</small></h3>
         <div
           :ref="element => trackRow(rateRow!.id, element)"
           class="world-record world-rate-record"
@@ -278,10 +278,15 @@ import ResourcePicker from "./resource-picker.vue"
 const props = defineProps<{ session: ProjectSession; selectedId: number; module: WorldModule; busy: boolean }>()
 const emit = defineEmits<{ edit: [change: WorldChange]; randomize: [module: "fixed" | "trade"]; select: [id: number]; locate: [target: WildLocation] }>()
 const resource = computed(() => worldResources[props.module][props.selectedId - 1]!)
-const rows = computed(() => worldResources[props.module].filter(entry => entry.group === resource.value.group))
+const heading = computed(() => props.module === "shop" || props.module === "roaming" ? resource.value.name : resource.value.group)
+const roamingSlotCount = worldResources.roaming.filter(row => row.fields.includes("roamingSpecies")).length
+const rows = computed(() => props.module === "roaming"
+  ? [resource.value]
+  : worldResources[props.module].filter(entry => entry.group === resource.value.group))
 const rateRow = computed(() => rows.value.find(row => row.fields.includes("roamingRate")))
 const speciesRows = computed(() => rows.value.filter(row => row !== rateRow.value))
 const slotSections = computed(() => {
+  if (!speciesRows.value.length) return []
   if (props.module === "fixed" && speciesRows.value.length > 1 && speciesRows.value.every(row => /^.+徽章\s+\d+$/.test(row.label))) {
     const groups = new Map<string, Array<{ row: (typeof speciesRows.value)[number]; label: string }>>()
     for (const row of speciesRows.value) {
@@ -308,12 +313,19 @@ const stock = computed(() => props.session.stock(props.selectedId))
 const originalStock = computed(() => props.session.world.stocks[props.selectedId - 1]!)
 const compare = ref(false)
 const lastAdded = ref("")
-const summary = computed(() => props.module === "shop" ? `${stock.value.length} / ${shopLimit} 件商品`
-  : `${speciesRows.value.length} ${props.module === "trade" ? "处交换" : "个槽位"}`)
+const summary = computed(() => {
+  if (props.module === "shop") return `${stock.value.length} / ${shopLimit} 件商品`
+  if (props.module === "roaming") {
+    if (rateRow.value) return `应用于全部 ${roamingSlotCount} 个游走槽位`
+    return restrictedRoamer(props.selectedId) ? "受限槽位 · 仅支持编号 ≤ 510 的偶数物种" : "游走宝可梦槽位"
+  }
+  return `${speciesRows.value.length} ${props.module === "trade" ? "处交换" : "个槽位"}`
+})
 const modified = computed(() => {
   if (props.module === "shop") return sameValue(stock.value, originalStock.value) ? "" : "商品列表已修改"
   const count = rows.value.filter(row => row.fields.some(field => current(row.id, field) !== original(row.id, field))).length
-  return count ? `${count} 条已修改` : ""
+  if (!count) return ""
+  return props.module === "roaming" ? "已修改" : `${count} 条已修改`
 })
 const visible = ref(false)
 const { items, species } = usePokemonOptions(props)

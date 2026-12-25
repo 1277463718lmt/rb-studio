@@ -86,12 +86,12 @@ rb-studio/
 │       ├── types/                   渲染层类型和全局声明
 │       │   ├── index.ts             编辑器模块、资源和菜单类型
 │       │   └── global.d.ts          桌面桥接和全局组件声明
-│       ├── utils/                   纯函数，如同名技能的译名匹配
+│       ├── utils/                   纯函数，如同名技能译名匹配、全工程修改摘要格式化
 │       └── views/
 │           ├── studio/              桌面编辑器外壳
 │           │   ├── index.vue
-│           │   ├── components/
-│           │   ├── composables/     工程命令、会话、工作区标签和未保存保护
+│           │   ├── components/      标题栏、活动栏、资源管理器、检查器、状态栏、修改总览、使用指南、更新日志与关于弹窗
+│           │   ├── composables/     工程命令、最近列表、空间估算、会话、工作区标签和未保存保护
 │           │   └── style/
 │           │       └── index.scss
 │           └── workspace/           编辑工作区
@@ -115,7 +115,8 @@ rb-studio/
 │   │   ├── project.ts               工程命令和关闭保护
 │   │   └── window-theme.ts          原生窗口配色同步
 │   ├── services/                    文件读写和系统服务
-│   │   └── project-files.ts         底版校验、工程读写和导出
+│   │   ├── project-files.ts         底版校验、工程读写、空间估算和导出
+│   │   └── recent-projects.ts       最近打开工程持久化存储
 │   ├── icon.ico
 │   ├── main.ts
 │   ├── paths.ts                     主进程和测试共用的运行时路径

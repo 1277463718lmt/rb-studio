@@ -18,15 +18,20 @@ export interface EditorResource {
 export interface MenuActionItem {
   id: string
   label: string
+  title?: string
   shortcut?: string
   reason?: string
   separator?: false
 }
 
+export interface MenuGroup extends MenuActionItem {
+  children: MenuActionItem[]
+}
+
 export interface EditorMenu {
   id: string
   label: string
-  items: (MenuActionItem | { id: string; separator: true })[]
+  items: (MenuActionItem | MenuGroup | { id: string; separator: true })[]
 }
 
 export interface ProjectAction extends MenuActionItem {

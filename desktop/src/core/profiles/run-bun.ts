@@ -59,6 +59,6 @@ export const profile = Object.freeze({
   berryStride: 0x1c,
   berryFirstItem: 514,
   berryCount: 68,
-  freeStart: 0x018a0000,
-  freeEnd: 0x018f0000,
+  freeStart: 0x01800000, // 0x017C0140–0x017FFFFF 预留给 Bug 修复与自定义补丁，其后 8 MiB 作为统一空闲区。
+  freeEnd: 0x02000000,
 })

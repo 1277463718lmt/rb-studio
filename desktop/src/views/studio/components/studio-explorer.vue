@@ -129,10 +129,19 @@ const list = ref<HTMLDivElement | null>(null)
 const fixedSources = fixedGroups.map(({ name }, index) => ({
   id: index + 1, label: name, slots: worldResources.fixed.filter(row => row.group === name),
 }))
+const tradeSources = [...new Set(worldResources.trade.map(row => row.group))].map((name, index) => ({
+  id: index + 1, label: name, slots: worldResources.trade.filter(row => row.group === name),
+}))
 
 function explorerId(id: number): number {
-  if (props.module.id !== "fixed" || id < 1) return id
-  return fixedSources.find(source => source.label === worldResources.fixed[id - 1]?.group)?.id ?? -1
+  if (id < 1) return id
+  if (props.module.id === "fixed") {
+    return fixedSources.find(source => source.label === worldResources.fixed[id - 1]?.group)?.id ?? -1
+  }
+  if (props.module.id === "trade") {
+    return tradeSources.find(source => source.label === worldResources.trade[id - 1]?.group)?.id ?? -1
+  }
+  return id
 }
 
 const selectedEntryId = computed(() => explorerId(props.selectedId))
@@ -182,6 +191,18 @@ const entries = computed<ExplorerEntry[]>(() => {
         return { id: slot.id, keywords: normalizeSearch(`${slot.label} ${[...new Set(names)].join(" ")}`) }
       })
       const searchText = `${label} · ${slots.length} 个槽位`
+      const keywords = [resourceCode(id), label, ...candidates.map(slot => slot.keywords)].join(" ")
+      return { id, label, searchText, keywords, slots: candidates }
+    })
+  }
+  if (module === "trade") {
+    return tradeSources.map(({ id, label, slots }) => {
+      const candidates = slots.map(slot => {
+        const species = slot.fields.map(field => session.getSpecies(session.encounter(slot.id, field)))
+        const names = species.flatMap(entry => [pokemonLabel(session, entry.id), entry.name, translatedPokemonName(entry.name, entry.id)])
+        return { id: slot.id, keywords: normalizeSearch(`${slot.label} ${[...new Set(names)].join(" ")}`) }
+      })
+      const searchText = `${label} · ${slots.length} 处交换`
       const keywords = [resourceCode(id), label, ...candidates.map(slot => slot.keywords)].join(" ")
       return { id, label, searchText, keywords, slots: candidates }
     })

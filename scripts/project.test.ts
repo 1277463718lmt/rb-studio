@@ -6,7 +6,7 @@ import { test } from "node:test"
 import { decode, encode } from "fast-png"
 import { strToU8, unzipSync, zipSync } from "fflate"
 import { ProjectSession } from "#core/project/session.js"
-import { createDocument, buildRom, formatVersion, validateDocument, type PokemonStatChange } from "#core/project/document.js"
+import { createDocument, buildRom, formatVersion, measureRomSpace, validateDocument, type PokemonStatChange } from "#core/project/document.js"
 import { profile } from "#core/profiles/run-bun.js"
 import { mapProfile } from "#core/profiles/run-bun-map.js"
 import { mapId, MapIndex, readMaps } from "#core/map/map-repository.js"
@@ -15,7 +15,7 @@ import { paintedCells } from "#core/map/changes.js"
 import { newEvent } from "#core/event/events.js"
 import { analyzeScript } from "#core/script/analyze.js"
 import { newTemplate, templateOptions, templates, type TemplateKind } from "#core/script/templates.js"
-import { romPointerBase } from "#core/rom/free-space.js"
+import { romFreeSpaceTotal, romPointerBase } from "#core/rom/free-space.js"
 import { finalStat, hiddenPower, newMember, readTrainer } from "#core/world/trainers.js"
 import { readTypeChart, typeCells } from "#core/pokemon/type-chart.js"
 import { encodeMoveName, moveFields, readMoves, type Move } from "#core/move/moves.js"
@@ -29,6 +29,7 @@ import { encodeItemText, itemFields, itemOffset, readItems, type Item, type Item
 import { exportArtworkArchive, importArtworkArchive } from "#core/item/artwork-archive.js"
 import { encodeGameText, normalizeGameText } from "#core/text/game-text.js"
 import { createProjectFiles } from "#electron/services/project-files.js"
+import { createRecentProjects } from "#electron/services/recent-projects.js"
 import { setTestDescriptions, setTestItemIcon } from "./item-fixture.js"
 import { readWorld } from "#core/world/records.js"
 import { setTestWorld } from "./world-fixture.js"
@@ -1331,4 +1332,94 @@ test("save, cancel, failed open, external change, save as and export are isolate
   bytes[0x003c2a68 - 36 + 3] = 30
   assert.ok(bytes.equals(base))
   assert.equal(base[0x003b7d04], 30)
+})
+
+test("measureRomSpace tracks exact free-space bytes by category and detects overflow", () => {
+  const base = new Uint8Array(profile.size).fill(255)
+  base[0x003b7d04] = 30
+  setTestDescriptions(base)
+  setTestWorld(base)
+  const statOnly = createDocument([{ id: 1, field: "hp", value: 120 }])
+  const zeroReport = measureRomSpace(statOnly, base)
+  assert.equal(zeroReport.total, romFreeSpaceTotal)
+  assert.equal(zeroReport.used, 0)
+  assert.equal(zeroReport.remaining, romFreeSpaceTotal)
+  assert.equal(zeroReport.overflow, false)
+  assert.deepEqual(zeroReport.categories, [])
+
+  const mixed = createDocument([], [{ id: 0, field: "description", value: "Custom item note" }])
+  mixed.worldChanges = [{ id: 1, field: "stock", value: [1, 2, 3, 4] }]
+  const report = measureRomSpace(mixed, base)
+  assert.equal(report.overflow, false)
+  assert.ok(report.used > 0)
+  assert.equal(report.remaining, romFreeSpaceTotal - report.used)
+  assert.deepEqual(report.categories.map(item => item.key), ["item", "shop"])
+  assert.equal(report.categories.reduce((sum, item) => sum + item.bytes, 0), report.used)
+
+  const tightBase = new Uint8Array(base)
+  tightBase.fill(0, profile.freeStart + 8, profile.freeEnd)
+  const overflowReport = measureRomSpace(mixed, tightBase)
+  assert.equal(overflowReport.overflow, true)
+  assert.equal(overflowReport.remaining, 0)
+  assert.equal(overflowReport.overflowCategory, "item")
+})
+
+test("recent projects persist, deduplicate, reject unknown paths and open dropped or pending files", async t => {
+  const base = new Uint8Array(profile.size).fill(255)
+  base[0x003b7d04] = 30
+  const directory = await fs.mkdtemp(path.join(os.tmpdir(), "rb-studio-recent-"))
+  t.after(async () => {
+    await fs.rm(directory, { recursive: true, force: true })
+  })
+  const storeFile = path.join(directory, "recent.json")
+  const first = path.join(directory, "alpha.rbproj")
+  const second = path.join(directory, "beta.rbproj")
+  const outside = path.join(directory, "outside.rbproj")
+  await fs.writeFile(outside, JSON.stringify(createDocument([{ id: 1, field: "hp", value: 99 }])) + "\n", "utf8")
+
+  let pending: string | null = outside
+  const queue = [first, second]
+  const recentStore = createRecentProjects(storeFile)
+  const run = createProjectFiles({
+    showSaveDialog: async () => ({ canceled: false, filePath: queue.shift() }),
+    showOpenDialog: async () => ({ canceled: true, filePaths: [] }),
+    showMessageBoxSync: () => 1,
+  }, async () => ({ base, species: [], items: [], moves: [], world, typeChart, maps: [], wild: [] }), {
+    recent: recentStore,
+    takePendingPath: () => {
+      const value = pending
+      pending = null
+      return value
+    },
+  })
+
+  const openedPending = await run("open-pending")
+  assert.equal(openedPending.code, "OK")
+  assert.equal((await run("open-pending")).code, "CANCELED")
+  const spaceRes = await run("space", createDocument([{ id: 1, field: "hp", value: 99 }]))
+  assert.equal(spaceRes.code, "OK")
+  assert.ok("total" in spaceRes.data && spaceRes.data.used === 0)
+
+  assert.equal((await run("create")).code, "OK")
+  assert.equal((await run("save-as", createDocument())).code, "OK")
+  const listed = await run("recent")
+  assert.equal(listed.code, "OK")
+  assert.ok(Array.isArray(listed.data))
+  assert.deepEqual(listed.data.map(item => item.name), ["beta.rbproj", "alpha.rbproj", "outside.rbproj"])
+
+  const reloadedStore = createRecentProjects(storeFile)
+  assert.deepEqual((await reloadedStore.list()).map(item => item.name), ["beta.rbproj", "alpha.rbproj", "outside.rbproj"])
+
+  assert.equal((await run("open-recent", path.join(directory, "not-listed.rbproj"))).code, "INVALID_REQUEST")
+  await fs.unlink(first)
+  assert.equal((await run("open-recent", first)).code, "NOT_FOUND")
+  assert.deepEqual((await recentStore.list()).map(item => item.name), ["beta.rbproj", "outside.rbproj"])
+
+  const dropped = await run("open-file", outside)
+  assert.equal(dropped.code, "OK")
+  assert.equal((await run("open-file", path.join(directory, "bad.txt"))).code, "INVALID_EXTENSION")
+  assert.equal((await run("remove-recent", second)).code, "OK")
+  assert.deepEqual((await recentStore.list()).map(item => item.name), ["outside.rbproj"])
+  assert.equal((await run("clear-recent")).code, "OK")
+  assert.deepEqual(await recentStore.list(), [])
 })

@@ -24,7 +24,7 @@ interface OpenTab {
 function resourceKey(moduleId: string, id: number, project: ProjectSession): string {
   if (moduleId === "wild") return `wild:${project.maps.byId.get(id & 65535)!.region.id}`
   if (moduleId === "type-chart") return moduleId
-  if (isWorldModule(moduleId) && moduleId !== "shop") return `${moduleId}:${worldResources[moduleId][id - 1]!.group}`
+  if (moduleId === "fixed" || moduleId === "trade") return `${moduleId}:${worldResources[moduleId][id - 1]!.group}`
   return `${moduleId}:${id}`
 }
 
@@ -37,7 +37,7 @@ function resourceLabel(project: ProjectSession, tab: OpenTab): string {
     return `${mapName(entry)} · ${mapCode(entry)}`
   }
   if (module.id === "type-chart") return "属性克制表"
-  if (module.id === "fixed") return worldResources.fixed[selectedId - 1]!.group
+  if (module.id === "fixed" || module.id === "trade") return worldResources[module.id][selectedId - 1]!.group
   if (isWorldModule(module.id)) return worldResources[module.id][selectedId - 1]!.name
   if (module.id === "pokemon") return pokemonLabel(project, selectedId)
   if (module.id === "item") return itemLabel(project, selectedId) || `道具 ${resourceCode(selectedId)}`

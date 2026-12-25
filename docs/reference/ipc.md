@@ -36,15 +36,23 @@ sequenceDiagram
 
 ## 工程命令
 
-工程 IPC 仅接受当前窗口主框架发出的请求。主进程通过原生对话框取得路径。桥接不接收路径或任意字节，主进程按下表校验参数和工程内容。
+工程 IPC 仅接受当前窗口主框架发出的请求。主进程通过原生对话框、受限最近工程存储、preload `webUtils.getPathForFile` 解析的拖入文件或主进程启动/单实例参数取得路径，渲染进程不能传入任意未授权路径或字节。主进程按下表校验参数和工程内容。
 
 | 通道 | 桥接方法 | 成功结果 |
 | --- | --- | --- |
-| `project:create:v1` | `createProject()` | 新建空工程，返回文件名、物种、道具、技能、属性克制表、世界数据、训练家、按编号共用的只读立绘、对象形象、含事件和连接的地图记录、野生遭遇表和工程文档 |
-| `project:open:v1` | `openProject()` | 校验后返回与新建工程相同结构的 `SessionData` |
+| `project:create:v1` | `createProject()` | 新建空工程并写入最近列表，返回文件名、物种、道具、技能、属性克制表、世界数据、训练家、按编号共用的只读立绘、对象形象、含事件和连接的地图记录、野生遭遇表和工程文档 |
+| `project:open:v1` | `openProject()` | 校验并记录最近列表后返回与新建工程相同结构的 `SessionData` |
+| `project:open-recent:v1` | `openRecentProject(filePath)` | 仅允许打开主进程最近列表内已登记的 `.rbproj` 路径；文件缺失时自动移除记录并返回 `NOT_FOUND` |
+| `project:open-file:v1` | `openDroppedProject(file)` | preload 通过 `webUtils.getPathForFile(file)` 解析拖入文件真实路径，主进程校验 `.rbproj` 后缀、体积与文档结构后打开并写入最近列表 |
+| `project:open-pending:v1` | `openPendingProject()` | 消费主进程通过启动参数、`second-instance` 或 `open-file` 队列暂存的 `.rbproj` 路径；无待打开文件时返回 `CANCELED` |
+| `project:recent:v1` | `listRecentProjects()` | 返回最多 8 条最近打开的工程记录（路径、文件名、目录与打开时间） |
+| `project:remove-recent:v1` | `removeRecentProject(filePath)` | 从最近打开列表移除指定条目并返回更新后的列表 |
+| `project:clear-recent:v1` | `clearRecentProjects()` | 清空最近打开列表并返回空数组 |
+| `project:space:v1` | `measureRomSpace(document)` | 仅限活动工程。按与导出一致的 `FreeSpace` 分配顺序统计当前文档占用的 ROM 预留区字节数、剩余量、是否超限及各模块分类明细 |
+| `project:external-open:v1` | `onExternalProject(listener)` | 主进程向渲染进程发送的单向通知，提示应用通过系统文件关联收到了新的待打开 `.rbproj`，由渲染进程确认未保存状态后调用 `openPendingProject()` |
 | `project:close:v1` | `closeProject(unsaved)` | 已保存时传 `null`，有未保存修改时传工程文档并提示保存、不保存或取消。成功后释放活动工程和底版缓存，返回文件名。取消或保存失败时保留会话 |
 | `project:save:v1` | `saveProject(document)` | 更新活动工程，返回文件名 |
-| `project:save-as:v1` | `saveProjectAs(document)` | 新建副本并切换活动路径，返回文件名 |
+| `project:save-as:v1` | `saveProjectAs(document)` | 新建副本、切换活动路径并写入最近列表，返回文件名 |
 | `project:export:v1` | `exportRom(document)` | 导出到新文件，返回文件名，保留工程状态 |
 | `project:script:v1` | `previewScript(request)` | 仅限活动工程。校验 `document`、`map`、`kind`、`slot`，在内存构建导出结果，解析事件脚本或 `address` 指定的跳转目标。单页最多 128 条指令，不落盘、不执行脚本 |
 | `project:import-artwork:v1` | `importItemArtwork()` | 选择单个 ZIP，校验并返回文件名和 `artwork`，由当前会话记录一次图标编辑 |
@@ -54,7 +62,7 @@ sequenceDiagram
 
 ## 响应与错误
 
-响应采用 `{ code, data?, message? }`。`OK` 返回数据，`CANCELED` 不改变当前工程。失败码包括 `INVALID_REQUEST`、`BUSY`、`BASE_UNAVAILABLE`、`NO_PROJECT`、`INVALID_EXTENSION`、`INVALID_PROJECT`、`INVALID_ARTWORK`、`EXISTS`、`PROJECT_CHANGED` 和 `IO_ERROR`。失败时保留当前工程。若磁盘文件被其他程序改动，可另存为新工程后核对两个版本。
+响应采用 `{ code, data?, message? }`。`OK` 返回数据，`CANCELED` 不改变当前工程。失败码包括 `INVALID_REQUEST`、`BUSY`、`BASE_UNAVAILABLE`、`NO_PROJECT`、`INVALID_EXTENSION`、`INVALID_PROJECT`、`INVALID_ARTWORK`、`EXISTS`、`PROJECT_CHANGED`、`NOT_FOUND` 和 `IO_ERROR`。失败时保留当前工程。若磁盘文件被其他程序改动，可另存为新工程后核对两个版本。
 
 ## 图片交换
 

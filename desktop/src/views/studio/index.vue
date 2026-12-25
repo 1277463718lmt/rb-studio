@@ -4,6 +4,10 @@
     :class="{ 'explorer-hidden': !showExplorer, 'inspector-hidden': !showInspector, 'is-resizing': Boolean(resizing) }"
     :style="shellStyle"
     @pointerdown="handleShellPointerDown"
+    @dragenter="handleDragEnter"
+    @dragover="handleDragOver"
+    @dragleave="handleDragLeave"
+    @drop="handleDrop"
   >
     <StudioTitlebar
       :menus="menus"
@@ -73,9 +77,13 @@
       :selected-id="selectedId"
       :busy="busy"
       :actions="actions"
+      :recent-projects="recentProjects"
       @show-inspector="showInspector = true"
       @locate="locate"
       @command="execute"
+      @open-recent="openRecent"
+      @remove-recent="removeRecent"
+      @clear-recent="clearRecent"
       @edit="edit"
       @fill-moves="fillMoves"
       @randomize="randomize"
@@ -114,11 +122,36 @@
       @locate="locate"
       @select="locateResource"
       @edit="edit"
+      @open-overview="openOverview"
       @close="showInspector = false"
     />
 
-    <StudioStatusbar :session="session" :notice="busy ? '正在处理工程…' : notice" />
+    <StudioStatusbar
+      :session="session"
+      :notice="busy ? '正在处理工程…' : notice"
+      :space-report="spaceReport"
+      @open-overview="openOverview"
+    />
 
+    <div v-if="draggingFile" class="studio-drop-overlay" aria-live="polite">
+      <div class="studio-drop-card">
+        <AppIcon name="project" />
+        <strong>松开鼠标以打开工程</strong>
+        <span>仅支持 .rbproj 差异工程文件</span>
+      </div>
+    </div>
+
+    <StudioOverviewDialog
+      v-model="overviewVisible"
+      :session="session"
+      :changes="changes"
+      :modules="modules"
+      :space-report="spaceReport"
+      @jump="jumpToChange"
+      @edit="edit"
+    />
+    <StudioGuideDialog v-model="guideVisible" />
+    <StudioChangelogDialog v-model="changelogVisible" />
     <StudioAboutDialog v-model="aboutVisible" :runtime-label="runtimeLabel" />
   </div>
 </template>
@@ -126,7 +159,7 @@
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, onMounted, ref } from "vue"
 import { useTheme } from "@/composables/use-theme"
-import { changeModule } from "@/core/project/document"
+import { changeModule, type ProjectChange } from "@/core/project/document"
 import { isWildChange } from "@/core/wild/encounters"
 import { isWorldModule } from "@/core/world/records"
 import { getElectronVersion } from "@/services/desktop"
@@ -137,6 +170,9 @@ import StudioActivityBar from "./components/studio-activity-bar.vue"
 import StudioExplorer from "./components/studio-explorer.vue"
 import StudioInspector from "./components/studio-inspector.vue"
 import StudioStatusbar from "./components/studio-statusbar.vue"
+import StudioOverviewDialog from "./components/studio-overview-dialog.vue"
+import StudioGuideDialog from "./components/studio-guide-dialog.vue"
+import StudioChangelogDialog from "./components/studio-changelog-dialog.vue"
 import StudioAboutDialog from "./components/studio-about-dialog.vue"
 import { useProject } from "./composables/use-project"
 import { useWorkspaceTabs } from "./composables/use-workspace-tabs"
@@ -161,10 +197,15 @@ const modules: [EditorModule, ...EditorModule[]] = [
 ]
 
 const { theme, toggleTheme } = useTheme()
-const { session, busy, notice, changes, actions, history, edit, fillMoves, randomize, execute } = useProject(
+const {
+  session, busy, notice, changes, actions, history, recentProjects, spaceReport,
+  edit, fillMoves, randomize, execute, openRecent, openDropped, removeRecent, clearRecent, refreshSpace,
+} = useProject(
   (moduleId, change) => switchModule(moduleId, change),
 )
 const { tabs, activeId, activeModule, activeModuleId, selectedId, generation, location, locate, select, switchModule, switchRecent, activate, keep, close } = useWorkspaceTabs(session, modules)
+
+const recentMenuPrefix = "recent:"
 
 const menus = computed<EditorMenu[]>(() => [
   {
@@ -172,6 +213,21 @@ const menus = computed<EditorMenu[]>(() => [
     label: "文件(F)",
     items: [
       ...actions.value,
+      ...(recentProjects.value.length
+        ? [
+          { id: "recent-separator", separator: true as const },
+          {
+            id: "recent",
+            label: "最近打开",
+            reason: busy.value ? "正在处理工程" : "",
+            children: recentProjects.value.map(item => ({
+              id: `${recentMenuPrefix}${item.path}`,
+              label: item.name,
+              title: item.path,
+            })),
+          },
+        ]
+        : []),
       { id: "file-separator", separator: true },
       { id: "close-tab", label: "关闭当前标签", shortcut: "Ctrl+W", reason: activeId.value ? "" : "没有打开的标签" },
       { id: "quit", label: "退出", shortcut: "Alt F4", reason: busy.value ? "正在处理工程" : "" },
@@ -192,6 +248,7 @@ const menus = computed<EditorMenu[]>(() => [
     items: [
       { id: "toggle-explorer", label: "资源管理器" },
       { id: "toggle-inspector", label: "属性检查器" },
+      { id: "overview", label: "工程修改总览与空间监控", shortcut: "Ctrl+Shift+M", reason: session.value ? "" : "请先新建或打开工程" },
       { id: "layout-separator", separator: true },
       { id: "reset-layout", label: "重置布局" },
       { id: "theme-separator", separator: true },
@@ -202,6 +259,9 @@ const menus = computed<EditorMenu[]>(() => [
     id: "help",
     label: "帮助(H)",
     items: [
+      { id: "guide", label: "使用指南", shortcut: "F1" },
+      { id: "changelog", label: "更新日志" },
+      { id: "help-separator", separator: true },
       { id: "about", label: "关于 RB Studio" },
     ],
   },
@@ -258,6 +318,11 @@ const resizing = ref<"explorer" | "inspector" | null>(null)
 const resizeOrigin = ref<{ startX: number; startWidth: number } | null>(null)
 const openMenu = ref("")
 const aboutVisible = ref(false)
+const overviewVisible = ref(false)
+const guideVisible = ref(false)
+const changelogVisible = ref(false)
+const draggingFile = ref(false)
+let dragDepth = 0
 
 const shellStyle = computed(() => ({
   ...(showExplorer.value ? { "--explorer-width": `${explorerWidth.value}px` } : {}),
@@ -370,6 +435,57 @@ async function locateResource(id: number): Promise<void> {
   explorer.value?.revealSelection()
 }
 
+function openOverview(): void {
+  if (!session.value) return
+  openMenu.value = ""
+  overviewVisible.value = true
+  void refreshSpace()
+}
+
+async function jumpToChange(change: ProjectChange): Promise<void> {
+  if (isWildChange(change)) {
+    locate({ module: "wild", id: change.id, field: change.field })
+    return
+  }
+  switchModule(changeModule(change), change)
+  showExplorer.value = true
+  await nextTick()
+  explorer.value?.revealSelection()
+}
+
+function hasDraggedFiles(event: DragEvent): boolean {
+  return Boolean(electronVersion && event.dataTransfer && Array.from(event.dataTransfer.types).includes("Files"))
+}
+
+function handleDragEnter(event: DragEvent): void {
+  if (!hasDraggedFiles(event)) return
+  event.preventDefault()
+  dragDepth++
+  draggingFile.value = true
+}
+
+function handleDragOver(event: DragEvent): void {
+  if (!hasDraggedFiles(event)) return
+  event.preventDefault()
+  if (event.dataTransfer) event.dataTransfer.dropEffect = "copy"
+}
+
+function handleDragLeave(event: DragEvent): void {
+  if (!draggingFile.value) return
+  event.preventDefault()
+  dragDepth = Math.max(0, dragDepth - 1)
+  if (!dragDepth) draggingFile.value = false
+}
+
+function handleDrop(event: DragEvent): void {
+  if (!hasDraggedFiles(event)) return
+  event.preventDefault()
+  dragDepth = 0
+  draggingFile.value = false
+  const file = event.dataTransfer?.files[0]
+  if (file) void openDropped(file)
+}
+
 async function focusSearch() {
   if (searchUnavailable.value) return
   openMenu.value = ""
@@ -381,6 +497,10 @@ async function focusSearch() {
 function handleMenuAction(item: MenuActionItem): void {
   openMenu.value = ""
 
+  if (item.id.startsWith(recentMenuPrefix)) {
+    void openRecent(item.id.slice(recentMenuPrefix.length))
+    return
+  }
   const action = [...actions.value, ...history.value].find(candidate => candidate.id === item.id)
   if (action) {
     execute(action)
@@ -396,6 +516,10 @@ function handleMenuAction(item: MenuActionItem): void {
   }
   if (item.id === "find") {
     focusSearch()
+    return
+  }
+  if (item.id === "overview") {
+    openOverview()
     return
   }
   if (item.id === "toggle-theme") {
@@ -418,6 +542,14 @@ function handleMenuAction(item: MenuActionItem): void {
     saveLayoutWidths(defaultExplorerWidth, defaultInspectorWidth)
     return
   }
+  if (item.id === "guide") {
+    guideVisible.value = true
+    return
+  }
+  if (item.id === "changelog") {
+    changelogVisible.value = true
+    return
+  }
   if (item.id === "about") {
     aboutVisible.value = true
     return
@@ -430,9 +562,24 @@ function handleShellPointerDown(event: PointerEvent): void {
 }
 
 function handleKeyDown(event: KeyboardEvent): void {
-  if (aboutVisible.value || event.isComposing || event.defaultPrevented) return
+  if (event.isComposing || event.defaultPrevented || changelogVisible.value) return
+  if (event.key === "F1" && !event.ctrlKey && !event.metaKey && !event.altKey && !event.shiftKey) {
+    event.preventDefault()
+    if (!event.repeat) {
+      openMenu.value = ""
+      guideVisible.value = !guideVisible.value
+    }
+    return
+  }
+  if (aboutVisible.value || overviewVisible.value || guideVisible.value) return
   if (event.key === "Escape") openMenu.value = ""
   if ((event.ctrlKey || event.metaKey) && !event.altKey) {
+    if (event.shiftKey && event.key.toLowerCase() === "m") {
+      if (!session.value) return
+      event.preventDefault()
+      if (!event.repeat) openOverview()
+      return
+    }
     if (!event.shiftKey && (event.key.toLowerCase() === "w" || event.key === "Tab")) {
       event.preventDefault()
       if (event.repeat || Array.from(document.querySelectorAll('[role="dialog"][aria-modal="true"]')).some(dialog => dialog.checkVisibility())) return

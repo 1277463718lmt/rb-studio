@@ -1,4 +1,4 @@
-import type { ProjectDocument } from "../../desktop/src/core/project/document.js"
+import type { ProjectDocument, RomSpaceReport } from "../../desktop/src/core/project/document.js"
 import type { PokemonArtwork } from "../../desktop/src/core/pokemon/artwork.js"
 import type { SessionData } from "../../desktop/src/core/project/session.js"
 import type { ScriptPreview } from "../../desktop/src/core/script/analyze.js"
@@ -12,14 +12,25 @@ export interface ScriptRequest {
   address?: number
 }
 
+export interface RecentProject {
+  path: string
+  name: string
+  directory: string
+  openedAt: number
+}
+
 export type Theme = "dark" | "light"
 
 /** 主进程允许处理的固定工程命令白名单，命令名同时用于 IPC 通道版本化。 */
 export const projectCommands = ["create", "open", "save", "save-as", "export", "close"] as const
 export type ProjectCommand = typeof projectCommands[number]
+export const projectExtraCommands = [
+  "recent", "remove-recent", "clear-recent", "open-recent", "open-file", "open-pending", "space",
+] as const
+export type ProjectExtraCommand = typeof projectExtraCommands[number]
 export const artworkCommands = ["import-artwork", "export-artwork", "import-pokemon-artwork", "export-pokemon-artwork"] as const
 export type ArtworkCommand = typeof artworkCommands[number]
-export type ProjectErrorCode = "BUSY" | "INVALID_REQUEST" | "BASE_UNAVAILABLE" | "NO_PROJECT" | "INVALID_EXTENSION" | "INVALID_PROJECT" | "INVALID_ARTWORK" | "EXISTS" | "PROJECT_CHANGED" | "IO_ERROR"
+export type ProjectErrorCode = "BUSY" | "INVALID_REQUEST" | "BASE_UNAVAILABLE" | "NO_PROJECT" | "INVALID_EXTENSION" | "INVALID_PROJECT" | "INVALID_ARTWORK" | "EXISTS" | "PROJECT_CHANGED" | "NOT_FOUND" | "IO_ERROR"
 
 /** 桌面工程命令的可判别响应；取消不会携带数据，失败不会携带成功结果。 */
 export type ProjectResult<Data = SessionData | { name: string }> =
@@ -34,6 +45,14 @@ export interface RBStudioDesktop {
   setWindowTheme(theme: Theme): void
   createProject(): Promise<ProjectResult<SessionData>>
   openProject(): Promise<ProjectResult<SessionData>>
+  openRecentProject(filePath: string): Promise<ProjectResult<SessionData>>
+  openDroppedProject(file: File): Promise<ProjectResult<SessionData>>
+  openPendingProject(): Promise<ProjectResult<SessionData>>
+  listRecentProjects(): Promise<ProjectResult<RecentProject[]>>
+  removeRecentProject(filePath: string): Promise<ProjectResult<RecentProject[]>>
+  clearRecentProjects(): Promise<ProjectResult<RecentProject[]>>
+  measureRomSpace(document: ProjectDocument): Promise<ProjectResult<RomSpaceReport>>
+  onExternalProject(listener: () => void): () => void
   closeProject(unsaved: ProjectDocument | null): Promise<ProjectResult<{ name: string }>>
   saveProject(document: ProjectDocument): Promise<ProjectResult<{ name: string }>>
   saveProjectAs(document: ProjectDocument): Promise<ProjectResult<{ name: string }>>

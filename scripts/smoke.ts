@@ -29,7 +29,7 @@ app.disableHardwareAcceleration()
 app.commandLine.appendSwitch("disable-renderer-backgrounding")
 app.commandLine.appendSwitch("disable-backgrounding-occluded-windows")
 
-async function checkProject(window: BrowserWindow) {
+async function checkStudio(window: BrowserWindow) {
   const directory = fs.mkdtempSync(path.join(os.tmpdir(), "rb-studio-smoke-"))
   const filename = path.join(directory, "smoke.rbproj")
   const output = path.join(directory, "smoke.gba")
@@ -90,6 +90,8 @@ async function checkProject(window: BrowserWindow) {
     trainerPortraits: readTrainerPortraits(new DataView(base.buffer)),
   }))
   try {
+    const shell = await checkShell(window)
+    if (process.env.RB_STUDIO_URL) return shell
     await window.webContents.executeJavaScript(`(async () => {
       const waitFor = async condition => {
         const deadline = performance.now() + 8000
@@ -107,6 +109,7 @@ async function checkProject(window: BrowserWindow) {
         return Array.from(document.querySelectorAll('.menu-action')).find(button => button.textContent.includes(label))
       }
       if (!(await fileAction('关闭工程')).disabled) throw new Error('Close enabled without a project')
+      if (document.querySelector('.menu-popover').textContent.includes('最近打开')) throw new Error('Unexpected recent projects submenu with no history')
       document.querySelector('.menu-trigger').click()
       const hp = () => document.querySelector('.species-stats input[aria-label="HP"]')
       document.querySelector(".workspace-start button").click()
@@ -773,6 +776,11 @@ async function checkProject(window: BrowserWindow) {
       shortcut("z")
       await waitFor(() => status("1 处修改"))
       await openModule("游走宝可梦编辑器")
+      await waitFor(() => resultCount() === 8 && document.querySelectorAll('.world-encounters .world-record').length === 1 && !document.querySelector('select[aria-label="游走出现概率"]'))
+      filter("全局出现概率")
+      await waitFor(() => resultCount() === 1)
+      document.querySelector('.explorer-resource').click()
+      await waitFor(() => document.querySelector('select[aria-label="游走出现概率"]') && !document.querySelector('.world-encounters .world-record'))
       const rate = document.querySelector('select[aria-label="游走出现概率"]')
       compareWorld()
       choose(rate, "0")
@@ -782,12 +790,17 @@ async function checkProject(window: BrowserWindow) {
       await waitFor(() => rate.value === "240" && status("1 处修改"))
       await openModule("NPC 交换编辑器")
       if (document.querySelector('.world-toolbar').textContent.includes('随机全部交换')) throw new Error('Trade randomization should be hidden')
+      await waitFor(() => resultCount() === 3 && selected() === '卡那兹市' && tab() === '卡那兹市' && document.querySelectorAll('.world-trade').length === 2)
       const trade = document.querySelector('.world-trade')
       if (trade.querySelectorAll('.world-choice').length !== 2) throw new Error('Trade should group both parties by location')
       await pick(trade.querySelectorAll('.world-choice')[1], "0025")
       await waitFor(() => document.querySelector('.studio-change')?.textContent.includes("玩家获得"))
       shortcut("z")
       await waitFor(() => status("1 处修改"))
+      filter("茵郁市")
+      await waitFor(() => resultCount() === 1)
+      document.querySelector('.explorer-resource').click()
+      await waitFor(() => selected() === '茵郁市' && tab() === '茵郁市' && document.querySelectorAll('.world-trade').length === 1)
       document.querySelector('.activity-item[title="技能编辑器"]').click()
       const power = () => document.querySelector('.move-fields input[aria-label="威力"]')
       const moveName = () => document.querySelector('.move-fields input[aria-label="名称"]')
@@ -1002,6 +1015,25 @@ async function checkProject(window: BrowserWindow) {
       const closeSaved = await fileAction('关闭工程')
       closeSaved.click()
       await waitFor(() => status('未打开工程') && !tabCount() && document.querySelectorAll('.workspace-start button').length === 2)
+      await waitFor(() => document.querySelector('.workspace-recent-item')?.textContent.includes('smoke.rbproj'))
+      const recentTrigger = await fileAction('最近打开')
+      if (!recentTrigger || document.querySelector('.menu-submenu')) throw new Error('Expected a collapsed recent projects submenu')
+      const recentGroup = recentTrigger.closest('.menu-group')
+      recentGroup.dispatchEvent(new MouseEvent('mouseenter'))
+      await waitFor(() => recentTrigger.getAttribute('aria-expanded') === 'true')
+      const recentBounds = document.querySelector('.menu-submenu').getBoundingClientRect()
+      if (recentBounds.left < recentTrigger.getBoundingClientRect().right || recentBounds.right > innerWidth) throw new Error('Recent projects submenu misplaced')
+      recentGroup.dispatchEvent(new MouseEvent('mouseleave'))
+      await waitFor(() => !document.querySelector('.menu-submenu'))
+      recentTrigger.click()
+      await waitFor(() => document.querySelector('.menu-submenu .menu-action'))
+      const recentEntry = document.querySelector('.menu-submenu .menu-action')
+      if (recentEntry.textContent.trim() !== 'smoke.rbproj' || !recentEntry.title.endsWith('smoke.rbproj')) throw new Error('Incorrect recent project entry')
+      recentEntry.click()
+      await waitFor(() => !document.querySelector('.menu-action') && !status('正在处理') && price()?.value === '30000')
+      const closeRecent = await fileAction('关闭工程')
+      closeRecent.click()
+      await waitFor(() => status('未打开工程') && !tabCount())
       shortcut("o")
       await waitFor(() => !status("工程已保存") && !status("正在处理") && price()?.value === "30000" && fling()?.value === "80")
       await waitFor(() => selected() === "New Ball" && tab() === "New Ball" && iconsMatch() && description()?.value === "New text!\\nSecond line.")
@@ -1014,9 +1046,50 @@ async function checkProject(window: BrowserWindow) {
     })()`)
     fs.writeFileSync(path.join(os.tmpdir(), "rb-studio-shop.png"), (await window.capturePage()).toPNG())
     await window.webContents.executeJavaScript(`(async () => {
+      const waitFor = async condition => {
+        const deadline = performance.now() + 8000
+        while (!condition()) {
+          if (performance.now() > deadline) throw new Error("Smoke dialog timeout: " + condition)
+          await new Promise(resolve => setTimeout(resolve, 25))
+        }
+      }
       document.querySelector('.activity-item[title="技能编辑器"]').click()
       await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve())))
       if (document.querySelector('.move-fields input[aria-label="威力"]')?.value !== "120") throw new Error("Missing move power")
+      await waitFor(() => document.querySelector('.status-space')?.textContent.includes('预留空间'))
+      document.querySelector('.status-space').click()
+      await waitFor(() => document.querySelectorAll('.overview-row').length === 7 && document.querySelector('.overview-space-bar')?.clientWidth > 0)
+      document.querySelector('.overview-dialog')?.closest('.el-dialog')?.querySelector('.el-dialog__headerbtn')?.click()
+      await waitFor(() => !document.querySelector('.overview-dialog')?.clientWidth)
+      const helpMenu = Array.from(document.querySelectorAll('.menu-trigger')).find(button => button.textContent.trim() === '帮助(H)')
+      helpMenu.click()
+      await waitFor(() => document.querySelector('.menu-action'))
+      Array.from(document.querySelectorAll('.menu-action')).find(button => button.textContent.includes('使用指南')).click()
+      await waitFor(() => document.querySelector('.guide-steps'))
+      const chapters = Array.from(document.querySelectorAll('.guide-nav-item'))
+      if (chapters.some(chapter => chapter.textContent.trim() === '更新日志')) throw new Error('Changelog nested in guide')
+      for (const chapter of chapters) {
+        chapter.click()
+        await waitFor(() => chapter.getAttribute('aria-current') === 'page')
+        const content = document.querySelector('.guide-content')
+        if (!content.querySelector('h3') || content.scrollTop || content.scrollWidth > content.clientWidth) {
+          throw new Error('Unexpected guide layout: ' + chapter.textContent)
+        }
+        if (chapter.textContent.includes('快捷键') && !content.textContent.includes('Ctrl + Shift + M')) throw new Error('Missing overview shortcut')
+        content.scrollTop = content.scrollHeight
+      }
+      document.querySelector('.guide-dialog')?.closest('.el-dialog')?.querySelector('.el-dialog__headerbtn')?.click()
+      await waitFor(() => !document.querySelector('.guide-dialog')?.clientWidth)
+      helpMenu.click()
+      await waitFor(() => document.querySelector('.menu-action'))
+      Array.from(document.querySelectorAll('.menu-action')).find(button => button.textContent.trim() === '更新日志').click()
+      await waitFor(() => document.querySelector('.changelog-dialog')?.clientWidth)
+      const changelog = document.querySelector('.changelog-dialog')
+      if (!changelog.textContent.includes('0.1.0') || document.querySelector('.guide-dialog')?.clientWidth) {
+        throw new Error('Expected a separate changelog dialog with version history')
+      }
+      changelog.closest('.el-dialog').querySelector('.el-dialog__headerbtn').click()
+      await waitFor(() => !document.querySelector('.changelog-dialog'))
     })()`)
     await checkTheme(window, "dark")
     if (importArtworkArchive(fs.readFileSync(exportedIcon)) !== replacement) throw new Error("Unexpected icon ZIP export")
@@ -1055,6 +1128,17 @@ async function checkProject(window: BrowserWindow) {
     await window.webContents.executeJavaScript('window.dispatchEvent(new KeyboardEvent("keydown", { key: "z", ctrlKey: true }))')
     const clean = await window.webContents.executeJavaScript('document.querySelector(".statusbar").textContent.includes("已保存")')
     if (!clean) throw new Error("Undo did not restore saved revision")
+    await window.loadFile(appPaths.renderer)
+    await window.webContents.executeJavaScript(`(async () => {
+      const deadline = performance.now() + 8000
+      while (performance.now() < deadline) {
+        const statusText = document.querySelector(".statusbar")?.textContent ?? ""
+        if (statusText.includes("smoke.rbproj") && !statusText.includes("正在处理")) return
+        await new Promise(resolve => setTimeout(resolve, 25))
+      }
+      throw new Error("Last project did not auto-open on startup: " + document.querySelector(".statusbar")?.textContent)
+    })()`)
+    return shell
   } finally {
     fs.rmSync(directory, { recursive: true, force: true })
   }
@@ -1151,6 +1235,19 @@ app.whenReady().then(async () => {
     if (event.level === "error") errors.push(event.message)
   })
 
+  const result = await checkStudio(window)
+  if (errors.length) {
+    throw new Error(`Renderer errors: ${errors.join(" | ")}`)
+  }
+
+  console.log(JSON.stringify(result))
+  app.quit()
+}).catch(error => {
+  console.error(error)
+  app.exit(1)
+})
+
+async function checkShell(window: BrowserWindow) {
   function loadStudio() {
     if (process.env.RB_STUDIO_URL) return window.loadURL(process.env.RB_STUDIO_URL)
     return window.loadFile(appPaths.renderer)
@@ -1237,14 +1334,5 @@ app.whenReady().then(async () => {
   await loadStudio()
   await switchTheme()
   await checkTheme(window, "dark")
-  if (!process.env.RB_STUDIO_URL) await checkProject(window)
-  if (errors.length) {
-    throw new Error(`Renderer errors: ${errors.join(" | ")}`)
-  }
-
-  console.log(JSON.stringify({ ...result, screenshot, lightScreenshot }))
-  app.quit()
-}).catch(error => {
-  console.error(error)
-  app.exit(1)
-})
+  return { ...result, screenshot, lightScreenshot }
+}

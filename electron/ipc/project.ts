@@ -1,6 +1,8 @@
 import { dialog, type BrowserWindow } from "electron"
-import { artworkCommands, projectCommands } from "#shared/ipc/desktop.js"
-import { createProjectFiles, type ProjectDialogs, type loadBase } from "../services/project-files.js"
+import { artworkCommands, projectCommands, projectExtraCommands } from "#shared/ipc/desktop.js"
+import { createProjectFiles, type ProjectDialogs, type ProjectFilesOptions, type loadBase } from "../services/project-files.js"
+
+const noInputCommands = new Set<string>(["create", "open", "import-artwork", "recent", "clear-recent", "open-pending"])
 
 /**
  * 为窗口注册白名单工程命令，并限定 IPC 调用方为该窗口的主框架。
@@ -10,10 +12,10 @@ export function registerProject(window: BrowserWindow, dialogs: ProjectDialogs =
   showSaveDialog: options => dialog.showSaveDialog(window, options),
   showOpenDialog: options => dialog.showOpenDialog(window, options),
   showMessageBoxSync: options => dialog.showMessageBoxSync(window, options),
-}, getBase?: typeof loadBase) {
-  const run = createProjectFiles(dialogs, getBase)
-  for (const command of [...projectCommands, ...artworkCommands, "script"] as const) {
-    const needsInput = command !== "create" && command !== "open" && command !== "import-artwork"
+}, getBase?: typeof loadBase, options?: ProjectFilesOptions) {
+  const run = createProjectFiles(dialogs, getBase, options)
+  for (const command of [...projectCommands, ...projectExtraCommands, ...artworkCommands, "script"] as const) {
+    const needsInput = !noInputCommands.has(command)
     window.webContents.ipc.handle(`project:${command}:v1`, (event, ...args: unknown[]) => {
       if (event.senderFrame !== window.webContents.mainFrame || args.length !== Number(needsInput)) {
         return { code: "INVALID_REQUEST", message: "无效的工程操作。" }

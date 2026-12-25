@@ -2,7 +2,7 @@ import fs from "node:fs/promises"
 import path from "node:path"
 import { createHash, randomUUID } from "node:crypto"
 import type { MessageBoxSyncOptions, OpenDialogOptions, SaveDialogOptions } from "electron"
-import { createDocument, validateDocument, buildRom, type ProjectDocument } from "#core/project/document.js"
+import { createDocument, measureRomSpace, validateDocument, buildRom, type ProjectDocument, type RomSpaceReport } from "#core/project/document.js"
 import { profile } from "#core/profiles/run-bun.js"
 import { readSpecies, type Species } from "#core/pokemon/stats.js"
 import { readItems, type Item } from "#core/item/items.js"
@@ -18,11 +18,12 @@ import { exportArtworkArchive, importArtworkArchive } from "#core/item/artwork-a
 import { exportPokemonArchive, importPokemonArchive } from "#core/pokemon/artwork-archive.js"
 import { maxArchiveSize } from "#core/rom/artwork-archive.js"
 import type { SessionData } from "#core/project/session.js"
-import type { ArtworkCommand, ProjectCommand, ProjectErrorCode, ProjectResult, ScriptRequest } from "#shared/ipc/desktop.js"
+import type { ArtworkCommand, ProjectCommand, ProjectErrorCode, ProjectExtraCommand, ProjectResult, RecentProject, ScriptRequest } from "#shared/ipc/desktop.js"
 import { analyzeScript, type ScriptPreview } from "#core/script/analyze.js"
 import { eventKinds, readEvents } from "#core/event/events.js"
 import { pointer } from "#core/map/map-pointer.js"
 import { appPaths } from "../paths.js"
+import { createRecentProjects, type RecentProjectsStore } from "./recent-projects.js"
 
 const maxProjectSize = 4 * 1024 * 1024
 
@@ -146,14 +147,23 @@ export interface ProjectDialogs {
   showOpenDialog(options: OpenDialogOptions): Promise<{ canceled?: boolean; filePaths: string[] }>
 }
 
+export interface ProjectFilesOptions {
+  recent?: RecentProjectsStore
+  takePendingPath?: () => string | null
+}
+
+type ProjectOperation = ProjectCommand | ProjectExtraCommand | ArtworkCommand | "script"
+type ProjectOperationData = SessionData | { name: string; script?: ScriptPreview } | RecentProject[] | RomSpaceReport
+
 /**
  * 为单个窗口创建隔离的工程文件会话。
  * 新建、另存和 ROM 导出均独占创建目标文件；保存现有工程前会检查磁盘快照，
  * 发现外部修改时拒绝覆盖。传入的对话框和底版加载器用于绑定窗口与测试。
  */
-export function createProjectFiles(dialog: ProjectDialogs, getBase: typeof loadBase = loadBase) {
+export function createProjectFiles(dialog: ProjectDialogs, getBase: typeof loadBase = loadBase, options: ProjectFilesOptions = {}) {
   let active: ActiveProject | null = null
   let resources: ProjectBase | null = null
+  const recent = options.recent ?? createRecentProjects(null)
   const projectFilters = [{ name: "RB Studio 工程", extensions: ["rbproj"] }]
   const artworkFilters = [{ name: "图片压缩包", extensions: ["zip"] }]
 
@@ -213,18 +223,44 @@ export function createProjectFiles(dialog: ProjectDialogs, getBase: typeof loadB
     return { name: path.basename(result.filePath) }
   }
 
-  async function run(command: ProjectCommand | ArtworkCommand | "script", input?: unknown): Promise<SessionData | { name: string; script?: ScriptPreview } | null> {
-    if (command === "create" || command === "open") resources ??= await getBase()
-    if (!resources) throw failure("NO_PROJECT", "请先新建或打开工程。")
+  async function openProjectAt(filename: string, removeRecentOnMissing = false): Promise<SessionData> {
+    resources ??= await getBase()
     const { base, species, items, moves, typeChart, world, maps, wild, trainers, trainerPortraits, sprites } = resources
-    function validate(document: unknown): ProjectDocument {
-      try {
-        return validateDocument(document, base)
-      } catch (cause) {
-        throw failure("INVALID_PROJECT", cause instanceof Error ? cause.message : "工程内容异常。", cause)
+    let text: string
+    try {
+      text = await readProject(filename)
+    } catch (cause) {
+      const code = cause instanceof Error && "code" in cause ? cause.code : undefined
+      if (code === "ENOENT") {
+        if (removeRecentOnMissing) {
+          await recent.remove(filename)
+          throw failure("NOT_FOUND", "工程文件不存在或已被移动，已从最近列表移除。", cause)
+        }
+        throw failure("NOT_FOUND", "工程文件不存在或无法访问。", cause)
       }
+      throw cause
     }
+    let parsed: unknown
+    try {
+      parsed = JSON.parse(text)
+    } catch (cause) {
+      throw failure("INVALID_PROJECT", "工程文件已损坏，请打开有效的 .rbproj 文件。", cause)
+    }
+    let document: ProjectDocument
+    try {
+      document = validateDocument(parsed, base)
+    } catch (cause) {
+      throw failure("INVALID_PROJECT", cause instanceof Error ? cause.message : "工程内容异常。", cause)
+    }
+    active = { filename: path.resolve(filename), text }
+    await recent.record(active.filename)
+    return { name: path.basename(active.filename), species, items, moves, typeChart, world, maps, wild, trainers, trainerPortraits, sprites, document }
+  }
 
+  async function run(
+    command: ProjectOperation,
+    input?: unknown,
+  ): Promise<SessionData | { name: string; script?: ScriptPreview } | RecentProject[] | RomSpaceReport | null> {
     if (command === "open") {
       const result = await dialog.showOpenDialog({
         title: "打开工程", properties: ["openFile"], filters: projectFilters,
@@ -232,28 +268,53 @@ export function createProjectFiles(dialog: ProjectDialogs, getBase: typeof loadB
       if (result.canceled) return null
       const [filename] = result.filePaths
       if (!filename) return null
-      const text = await readProject(filename)
-      let parsed: unknown
-      try {
-        parsed = JSON.parse(text)
-      } catch (cause) {
-        throw failure("INVALID_PROJECT", "工程文件已损坏，请打开有效的 .rbproj 文件。", cause)
+      return openProjectAt(filename)
+    }
+
+    if (command === "open-recent") {
+      if (typeof input !== "string" || !path.isAbsolute(input)) {
+        throw failure("INVALID_REQUEST", "无效的最近工程路径。")
       }
-      const document = validate(parsed)
-      active = { filename, text }
-      return { name: path.basename(filename), species, items, moves, typeChart, world, maps, wild, trainers, trainerPortraits, sprites, document }
+      const entry = await recent.find(input)
+      if (!entry) throw failure("INVALID_REQUEST", "该工程不在最近打开列表中。")
+      return openProjectAt(entry.path, true)
+    }
+
+    if (command === "open-file") {
+      if (typeof input !== "string" || !path.isAbsolute(input)) {
+        throw failure("INVALID_EXTENSION", "请拖入本地 .rbproj 工程文件。")
+      }
+      return openProjectAt(input)
+    }
+
+    if (command === "open-pending") {
+      const pending = options.takePendingPath?.() ?? null
+      if (!pending) return null
+      return openProjectAt(pending)
     }
 
     if (command === "create") {
+      resources ??= await getBase()
+      const { species, items, moves, typeChart, world, maps, wild, trainers, trainerPortraits, sprites } = resources
       const filename = await selectTarget("新建工程", "新工程.rbproj")
       if (!filename) return null
       const document = createDocument()
       const text = projectText(document)
       await writeNew(filename, text)
-      active = { filename, text }
-      return { name: path.basename(filename), species, items, moves, typeChart, world, maps, wild, trainers, trainerPortraits, sprites, document }
+      active = { filename: path.resolve(filename), text }
+      await recent.record(active.filename)
+      return { name: path.basename(active.filename), species, items, moves, typeChart, world, maps, wild, trainers, trainerPortraits, sprites, document }
     }
-    if (!active) throw failure("NO_PROJECT", "请先新建或打开工程。")
+
+    if (!resources || !active) throw failure("NO_PROJECT", "请先新建或打开工程。")
+    const { base, maps } = resources
+    function validate(document: unknown): ProjectDocument {
+      try {
+        return validateDocument(document, base)
+      } catch (cause) {
+        throw failure("INVALID_PROJECT", cause instanceof Error ? cause.message : "工程内容异常。", cause)
+      }
+    }
     if (command === "script") {
       const request = input as ScriptRequest
       const entry = maps.find(map => map.id === request?.map)
@@ -300,12 +361,32 @@ export function createProjectFiles(dialog: ProjectDialogs, getBase: typeof loadB
     if (!filename) return null
     if (command === "save") await replaceProject(active, text)
     else await writeNew(filename, text)
-    active = { filename, text }
-    return { name: path.basename(filename) }
+    active = { filename: path.resolve(filename), text }
+    if (command === "save-as") await recent.record(active.filename)
+    return { name: path.basename(active.filename) }
   }
 
   let busy = false
-  return async (command: ProjectCommand | ArtworkCommand | "script", input?: unknown): Promise<ProjectResult> => {
+  return async (command: ProjectOperation, input?: unknown): Promise<ProjectResult<ProjectOperationData>> => {
+    if (command === "recent") {
+      return { code: "OK", data: await recent.list() }
+    }
+    if (command === "remove-recent") {
+      if (typeof input !== "string" || !input) return { code: "INVALID_REQUEST", message: "无效的最近工程路径。" }
+      return { code: "OK", data: await recent.remove(input) }
+    }
+    if (command === "clear-recent") {
+      return { code: "OK", data: await recent.clear() }
+    }
+    if (command === "space") {
+      if (!active || !resources) return { code: "NO_PROJECT", message: "请先新建或打开工程。" }
+      try {
+        return { code: "OK", data: measureRomSpace(input, resources.base) }
+      } catch (error) {
+        const message = error instanceof Error ? error.message : "无法计算 ROM 预留空间。"
+        return { code: "INVALID_PROJECT", message }
+      }
+    }
     if (busy) return { code: "BUSY", message: "工程操作进行中，请稍后再试。" }
     busy = true
     try {

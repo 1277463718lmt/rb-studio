@@ -21,6 +21,7 @@
 }
 
 input::placeholder, textarea::placeholder { color: var(--text-placeholder); }
+input[type="search"]:placeholder-shown::-webkit-search-cancel-button { display: none; }
 
 input[type="checkbox"]:not([role="switch"]) {
   width: var(--icon-default);

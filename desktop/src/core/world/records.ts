@@ -35,7 +35,13 @@ export const worldResources: Record<WorldModule, WorldResource[]> = {
     ...roamingSlots.map((_, index): WorldResource => ({ id: index + 1, name: `游走槽位 ${index}`, label: `槽位 ${index}`, group: "游走宝可梦", fields: ["roamingSpecies"] })),
     { id: roamingSlots.length + 1, name: "全局出现概率", label: "出现概率", group: "游走宝可梦", fields: ["roamingRate"] },
   ],
-  trade: tradeLocations.map((name, index) => ({ id: index + 1, name, label: name, group: "NPC 交换", fields: ["wanted", "offered"] })),
+  trade: tradeLocations.map((name, index) => ({
+    id: index + 1,
+    name,
+    label: name,
+    group: name.replace(/\s+\d+$/, ""),
+    fields: ["wanted", "offered"],
+  })),
 }
 
 export const worldFields = Object.values(worldResources).flatMap(resources => resources.flatMap(({ id, fields }) =>
