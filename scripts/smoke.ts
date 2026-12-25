@@ -851,6 +851,13 @@ async function checkStudio(window: BrowserWindow) {
       punchFlag.click()
       await waitFor(() => flags.value === baseFlags && status('1 处修改'))
       if (document.querySelector('.explorer select[aria-label="筛选背包分类"], .studio-change')) throw new Error("Unexpected move controls")
+      const effectChoice = document.querySelector('.move-fields .pokemon-choice[aria-label="选择技能效果"]')
+      const effectBounds = effectChoice.getBoundingClientRect()
+      const effectText = effectChoice.querySelector('span:not(.app-icon)').getBoundingClientRect()
+      const effectArrow = effectChoice.querySelector('[data-icon="chevron-down"]').getBoundingClientRect()
+      if (effectText.right > effectArrow.left || effectArrow.bottom > effectBounds.bottom || effectArrow.right > effectBounds.right) {
+        throw new Error('Move effect dropdown arrow must follow the label inside the control')
+      }
       const animationChoice = () => document.querySelector('.move-fields .pokemon-choice[aria-label="选择技能动画"]')
       if (!animationChoice()?.textContent.includes('#0001')) throw new Error('Missing move animation source')
       await pick(animationChoice(), '#0004')
