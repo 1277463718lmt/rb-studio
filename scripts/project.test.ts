@@ -1322,14 +1322,13 @@ test("save, cancel, failed open, external change, save as and export are isolate
   assert.equal(await fs.readFile(filename, "utf8"), "invalid")
   assert.deepEqual(JSON.parse(await fs.readFile(copy, "utf8")), input)
   assert.equal((await run("export", input)).code, "OK")
-  assert.equal((await run("export", createDocument())).code, "EXISTS")
+  const firstExport = await fs.readFile(target)
+  assert.equal(firstExport[0x003b7d04], 100)
+  assert.equal(firstExport[0x003c2a68 - 36 + 3], 1)
+  assert.equal((await run("export", createDocument())).code, "OK")
   assert.equal((await run("close", null)).code, "OK")
   assert.equal((await run("close", null)).code, "NO_PROJECT")
   const bytes = await fs.readFile(target)
-  assert.equal(bytes[0x003b7d04], 100)
-  assert.equal(bytes[0x003c2a68 - 36 + 3], 1)
-  bytes[0x003b7d04] = 30
-  bytes[0x003c2a68 - 36 + 3] = 30
   assert.ok(bytes.equals(base))
   assert.equal(base[0x003b7d04], 30)
 })

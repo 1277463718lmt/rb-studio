@@ -120,6 +120,17 @@ async function writeNew(filename: string, data: string | Uint8Array): Promise<vo
   }
 }
 
+async function replaceFile(filename: string, data: Uint8Array): Promise<void> {
+  const temporary = path.join(path.dirname(filename), `.${path.basename(filename)}.${randomUUID()}.tmp`)
+  await writeNew(temporary, data)
+  try {
+    await fs.rename(temporary, filename)
+  } catch (cause) {
+    await fs.unlink(temporary).catch(() => console.warn("PROJECT_CLEANUP_FAILED"))
+    throw cause
+  }
+}
+
 function projectText(document: ProjectDocument): string {
   const text = JSON.stringify(document, null, 2) + "\n"
   if (Buffer.byteLength(text) > maxProjectSize) throw failure("INVALID_PROJECT", "工程超过 4 MiB，请减少修改后再保存。")
@@ -350,9 +361,9 @@ export function createProjectFiles(dialog: ProjectDialogs, getBase: typeof loadB
     if (command === "export-pokemon-artwork") return exportArtwork(input, "pokemon")
     const document = validate(input)
     if (command === "export") {
-      const target = await selectTarget("导出 ROM 到新文件", `${path.parse(active.filename).name}.gba`, true)
+      const target = await selectTarget("导出 ROM", `${path.parse(active.filename).name}.gba`, true)
       if (!target) return null
-      await writeNew(target, buildRom(document, base))
+      await replaceFile(target, buildRom(document, base))
       return { name: path.basename(target) }
     }
 
