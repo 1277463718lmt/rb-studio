@@ -403,7 +403,7 @@
   }
 }
 
-:is(.pokemon-editor, .wild-editor, .trainer-fields, .template-pool, .move-animation) .pokemon-choice {
+:is(.pokemon-editor, .wild-editor, .trainer-fields, .template-pool, .move-editor) .pokemon-choice {
   display: flex;
   justify-content: space-between;
   align-items: center;
