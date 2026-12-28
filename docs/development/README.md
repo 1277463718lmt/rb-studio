@@ -15,7 +15,7 @@ nvm use 20.19.3
 
 ## 本地启动
 
-在仓库根目录执行 `npm ci`。要用桌面端编辑数据，请先将自备的 Run&Bun 1.07 原版放在 `resources/rom/base.gba`。汉化版的指纹不同，不能替代。底版和 `.rbproj` 均不纳入 Git。
+在仓库根目录执行 `npm ci`。Git 检出代码时会一并提供 Run&Bun 1.07 只读底版 `resources/rom/base.gba`。首次启动前执行资源校验，确认底版与当前版本的配置匹配。导出的 ROM 和 `.rbproj` 工程文件保留在本地。
 
 ```powershell
 npm run verify:resources
@@ -64,7 +64,7 @@ npm run check
 
 ## 更新文档截图
 
-在具备桌面环境的 Windows 上准备好[本地底版](#本地启动)，然后执行：
+在具备桌面环境的 Windows 上完成[底版校验](#本地启动)，然后执行：
 
 ```powershell
 npm run docs:capture
