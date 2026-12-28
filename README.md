@@ -36,13 +36,13 @@ npm ci
 npm run check
 ```
 
-自动化检查使用合成数据，不需要 ROM。要启动完整编辑功能或打包，请先将自备的 Run&Bun 1.07 原版放在 `resources/rom/base.gba`，再执行：
+仓库包含 Run&Bun 1.07 只读底版 `resources/rom/base.gba`。自动化检查使用合成数据。首次启动桌面端时，先校验底版再启动应用。
 
 ```powershell
 npm run verify:resources
 npm run dev
 ```
 
-底版不纳入 Git。分发包含底版的构建前，请确认具备相应授权。
+分发包含底版的构建前，请确认具备相应授权。
 
 更多信息：[项目目录](docs/development/project-structure.md) · [工程规范](docs/development/standards.md) · [工程格式](docs/reference/project-format.md) · [打包与发布](docs/development/README.md#打包)

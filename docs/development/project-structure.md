@@ -128,7 +128,7 @@ rb-studio/
 │   └── release/                     解包应用、安装包和便携版
 ├── resources/                       项目独立维护的内置资源
 │   └── rom/
-│       └── base.gba                 本地只读底版，随应用打包
+│       └── base.gba                 Git 跟踪的只读底版，随应用打包
 ├── shared/
 │   └── ipc/desktop.ts               跨进程命令、返回值和桥接接口
 ├── scripts/                         启动、资源校验和自动化测试

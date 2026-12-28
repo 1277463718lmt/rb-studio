@@ -53,7 +53,7 @@ nvm use 20.19.3
 - `views/<模块名>/index.vue` 是模块唯一公开入口。跨模块通过 props、emits、services 或 stores 通信。
 - 不创建无职责的 `common`、`misc`、`helpers`、`temp` 目录；无法归类的代码先补充职责说明再落盘。
 
-`shared/ipc/desktop.ts` 维护跨进程接口、命令和结果类型。`scripts/` 仅用于开发验证，不包含在最终安装包中。底版放在 `resources/rom/base.gba`，本地维护且不入库。宝可梦名称从底版读取，`desktop/src/assets/translations/zh-CN/pokemon.json` 仅供显示和检索。
+`shared/ipc/desktop.ts` 维护跨进程接口、命令和结果类型。`scripts/` 仅用于开发验证，不包含在最终安装包中。Git 仅跟踪只读底版 `resources/rom/base.gba`，更新底版时须同步核对版本配置并执行 `npm run verify:resources`。宝可梦名称从底版读取，`desktop/src/assets/translations/zh-CN/pokemon.json` 仅供显示和检索。
 
 ## 架构边界
 
@@ -183,5 +183,5 @@ npm run dist
 - 文档与实现同步，使用相对链接复用说明。新增文档时更新[文档中心](docs/README.md)。
 - 不提交 `node_modules/`、`output/` 或临时截图。
 - 除非用户明确要求，不修改本仓库以外的工程。
-- 使用 Git 时，提交前检查变更和未跟踪文件，排除敏感信息、本地 ROM、存档和备份。
+- 使用 Git 时，提交前检查变更和未跟踪文件，排除敏感信息、指定底版以外的 ROM、工程文件、存档和备份。
 - 改动 IPC、数据格式或写入行为时，说明兼容性、验证结果和恢复方案。
