@@ -3,6 +3,7 @@ import type { PokemonArtwork } from "../../desktop/src/core/pokemon/artwork.js"
 import type { SessionData } from "../../desktop/src/core/project/session.js"
 import type { ScriptPreview } from "../../desktop/src/core/script/analyze.js"
 import type { EventKind } from "../../desktop/src/core/event/events.js"
+import type { UpdateBridge } from "./updater.js"
 
 export interface ScriptRequest {
   document: ProjectDocument
@@ -40,6 +41,7 @@ export type ProjectResult<Data = SessionData | { name: string }> =
 
 /** preload 暴露给 renderer 的最小桌面能力集合，不包含原始 IPC 或文件系统访问。 */
 export interface RBStudioDesktop {
+  updater: UpdateBridge
   platform: string
   versions: { chrome: string; electron: string }
   setWindowTheme(theme: Theme): void

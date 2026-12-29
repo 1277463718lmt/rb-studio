@@ -8,10 +8,6 @@
         />
       </label>
       <small>ROM 原值 · 非百分比</small>
-      <button type="button" class="editor-action" :aria-pressed="levelBatch" :disabled="busy" @click="levelBatch = !levelBatch">
-        批量调等级
-      </button>
-      <button class="wild-delete" type="button" :disabled="busy" @click="$emit('remove')">删除{{ wildTypes[field].label }}遭遇</button>
     </div>
     <div v-if="levelBatch" class="wild-level-batch" role="region" aria-label="整表等级批量调整">
       <div class="wild-level-group">
@@ -87,12 +83,12 @@ const props = defineProps<{
   original: number[]
   species: PokemonOption[]
   busy: boolean
+  levelBatch: boolean
   highlight?: number
 }>()
-const emit = defineEmits<{ update: [value: number[]]; remove: [] }>()
+const emit = defineEmits<{ update: [value: number[]] }>()
 const weights = computed(() => baseWeights[props.field])
 const elements = useTemplateRef<HTMLTableRowElement[]>("elements")
-const levelBatch = ref(false)
 const customDelta = ref(5)
 const uniformMin = ref(props.value[1] ?? 5)
 const uniformMax = ref(props.value[2] ?? 5)

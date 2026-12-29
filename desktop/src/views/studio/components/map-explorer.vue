@@ -20,6 +20,20 @@
       <option value="">全部类型</option><option v-for="field in wildKinds" :key="field" :value="field">{{ wildTypes[field].label }}</option>
     </select>
   </div>
+  <div v-else class="wild-filters">
+    <select v-model="mapFilter" aria-label="筛选地图" class="map-filter">
+      <option v-for="(label, key) in filterLabels" :key="key" :value="key">{{ label }}</option>
+    </select>
+    <button class="icon-button" title="收藏地图" aria-label="收藏地图" :aria-pressed="mapFilter === 'favorite'" @click="mapFilter = mapFilter === 'favorite' ? 'all' : 'favorite'">
+      <AppIcon name="star" />
+    </button>
+  </div>
+  <ContextPopup ref="menu">
+    <template v-if="contextMap">
+      <button v-for="(label, page) in pages" :key="page" @click="emit('locate', { module: 'map', id: contextMap.id, mapPage: page })">{{ label }}</button>
+      <button @click="toggleFavorite(contextMap.id)">{{ favorites.includes(contextMap.id) ? '取消收藏' : '收藏地图' }}</button>
+    </template>
+  </ContextPopup>
   <div class="tree-heading">
     <span>{{ keyword ? '搜索结果' : '地图区域' }}</span>
     <small>{{ groups.length }} 个区域 · {{ count }} 张</small>
@@ -36,6 +50,7 @@
       :aria-current="row.entry ? row.entry.id === selectedId : undefined"
       :title="row.title"
       @click="row.entry ? selectEntry(row.entry) : toggle(row.group.id)"
+      @contextmenu.prevent="row.entry && !wild && openMenu(row.entry, $event)"
       @dblclick="row.entry && emit('keep', row.entry.id)"
       @keydown.down.prevent="focusRow(index + 1)"
       @keydown.up.prevent="focusRow(index - 1)"
@@ -46,6 +61,7 @@
       <AppIcon v-else :name="expanded.has(row.group.id) ? 'chevron-down' : 'chevron-right'" />
       <span class="resource-name">{{ row.label }}</span>
       <span v-if="row.entry && changed.has(row.entry.id)" class="wild-modified" title="已修改">●</span>
+      <AppIcon v-if="!wild && row.entry && favorites.includes(row.entry.id)" name="star" title="已收藏" />
       <AppIcon v-if="row.entry && tables.get(row.entry.id)?.length" name="wild" title="有野生遭遇" />
       <span v-if="!row.entry" class="resource-id">{{ row.group.entries.length }}</span>
     </button>
@@ -55,6 +71,8 @@
 
 <script setup lang="ts">
 import { computed, nextTick, ref, watch } from "vue"
+import ContextPopup from "@/components/context-popup/index.vue"
+import { useMapHistory } from "@/composables/use-map-history"
 import type { MapEntry, MapIndex } from "@/core/map/map-repository"
 import { isMapChange } from "@/core/map/changes"
 import type { ProjectSession } from "@/core/project/session"
@@ -88,8 +106,36 @@ function findTable(entry: MapEntry): WildLocation | undefined {
   }
 }
 
+const pages = { map: "地图画面", wild: "野生遭遇", events: "地图事件", connections: "地图连接", region: "区域资料" }
+const menu = ref<InstanceType<typeof ContextPopup>>()
+const contextMap = ref<MapEntry>()
+function openMenu(map: MapEntry, event: MouseEvent) {
+  contextMap.value = map
+  menu.value?.open(event)
+}
+const { favorites, recent, toggleFavorite, remember } = useMapHistory(() => "maps")
+const filterLabels = {
+  all: "全部地图", recent: "最近访问", favorite: "收藏地图", changed: "已修改", wild: "有野生遭遇", trainer: "有训练家",
+  warp: "有传送点", links: "有地图连接", inside: "室内", outside: "室外", shared: "共用布局",
+}
+const mapFilter = ref<keyof typeof filterLabels>("all")
+function inScope(entry: MapEntry) {
+  switch (mapFilter.value) {
+    case "recent": return recent.value.includes(entry.id)
+    case "favorite": return favorites.value.includes(entry.id)
+    case "changed": return changed.value.has(entry.id)
+    case "wild": return !!tables.value.get(entry.id)?.length
+    case "trainer": return entry.events.object.some(item => item.trainer)
+    case "warp": return !!entry.events.warp.length
+    case "links": return !!entry.connections.length
+    case "inside": return entry.mapType === 8
+    case "outside": return [1, 2, 3, 6].includes(entry.mapType)
+    case "shared": return (props.maps.layouts.get(entry.blocksOffset)?.length ?? 0) > 1
+    default: return true
+  }
+}
 function visibleEntry(entry: MapEntry): boolean {
-  if (!props.wild) return matches(entry)
+  if (!props.wild) return inScope(entry) && matches(entry)
   if (scope.value === "changed" && !changed.value.has(entry.id)) return false
   if (scope.value !== "existing" && !kind.value && matches(entry)) return true
   return !!findTable(entry)
@@ -157,8 +203,8 @@ function focusSearch(): void {
   search.value?.select()
 }
 
-watch(keyword, async text => {
-  expanded.value = new Set(text ? groups.value.map(group => group.id) : selected.value ? [selected.value.region.id] : [])
+watch([keyword, mapFilter], async ([text]) => {
+  expanded.value = new Set(text || !props.wild && mapFilter.value !== "all" ? groups.value.map(group => group.id) : selected.value ? [selected.value.region.id] : [])
   await nextTick()
   if (text && list.value) list.value.scrollTop = 0
   else list.value?.children.item(tabIndex.value)?.scrollIntoView({ block: "nearest" })
@@ -167,6 +213,10 @@ watch(keyword, async text => {
 watch(() => props.wild, () => { query.value = "" })
 watch([selected, () => props.visible, () => props.wild, () => selected.value?.region.id], async ([entry, visible]) => {
   if (!entry || !visible) return
+  if (!props.wild) {
+    remember(entry.id)
+    if (!inScope(entry)) mapFilter.value = "all"
+  }
   if (!visibleEntry(entry)) query.value = ""
   if (props.wild && !visibleEntry(entry)) {
     kind.value = ""

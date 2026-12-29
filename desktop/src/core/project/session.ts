@@ -11,6 +11,7 @@ import { validateTypeChange, type Multiplier } from "../pokemon/type-chart.js"
 import { isWorldChange, sameValue, validateWorldChange, worldFields, worldModules, type EncounterField, type WorldData } from "../world/records.js"
 import { MapIndex, type MapEntry, type MapRegion } from "../map/map-repository.js"
 import { trainerAreaHints, trainerRegionOrder } from "../profiles/trainer-groups.js"
+import type { Connection } from "../map/connections.js"
 import { applyMapChange, isMapChange, mapOriginal, validateMapChange } from "../map/changes.js"
 import { validateTrainer, type Trainer } from "../world/trainers.js"
 import type { ObjectSprite } from "../event/sprites.js"
@@ -31,7 +32,9 @@ export interface SessionData {
   document: ProjectDocument
 }
 
-export type ProjectEdit = ProjectChange | { id: number; field: "pokemonArtwork"; value: PokemonArtwork } | { id: number; field: "wildBatch"; value: WildChange[] }
+export type ConnectionEdit = { id: number; field: "connections"; value: Connection[] }
+export type ConnectionBatch = { id: number; field: "connectionBatch"; value: ConnectionEdit[] }
+export type ProjectEdit = ProjectChange | ConnectionBatch | { id: number; field: "pokemonArtwork"; value: PokemonArtwork } | { id: number; field: "wildBatch"; value: WildChange[] }
 
 interface TrainerArea {
   region: MapRegion
@@ -390,6 +393,20 @@ export class ProjectSession {
 
   /** 验证并记录一次编辑；新编辑会清除已有的重做历史。 */
   edit(change: ProjectEdit): void {
+    if (change.field === "connectionBatch") {
+      const operation: EditOperation = { before: [], after: [] }
+      const ids = new Set<number>()
+      for (const edit of change.value) {
+        if (ids.has(edit.id)) throw new Error("同一地图的连接不能重复提交。")
+        ids.add(edit.id)
+        validateMapChange(this.baseMaps, edit)
+        const before = this.changes.get("map:" + edit.id + ":connections") ?? this.original(edit)
+        if (sameValue(before.value, edit.value)) continue
+        operation.before.push(copyChange(before))
+        operation.after.push(copyChange(edit))
+      }
+      return this.record(operation)
+    }
     if (change.field === "wildBatch") return this.editWild(change.value)
     if (isWildChange(change)) return this.editWild([change])
     if (change.field === "pokemonArtwork") return this.replacePokemonArtwork(change.id, change.value)

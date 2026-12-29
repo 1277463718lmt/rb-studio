@@ -36,7 +36,7 @@ export function useProject(onSelect: (moduleId: string, change?: ProjectChange) 
   ])
   const history = computed<ProjectAction[]>(() => [
     { id: "undo", label: "撤销", shortcut: "Ctrl+Z", reason: needsProject.value || (session.value?.undoStack.length ? "" : "没有可撤销的修改") },
-    { id: "redo", label: "重做", shortcut: "Ctrl+Y", reason: needsProject.value || (session.value?.redoStack.length ? "" : "没有可重做的修改") },
+    { id: "redo", label: "重做", shortcut: "Ctrl+Shift+Z", reason: needsProject.value || (session.value?.redoStack.length ? "" : "没有可重做的修改") },
   ])
   const changes = computed<ProjectChange[]>(() => Array.from(session.value?.changes.values() ?? []))
 
@@ -259,6 +259,15 @@ export function useProject(onSelect: (moduleId: string, change?: ProjectChange) 
     }
   }
 
+  async function prepareInstall(): Promise<string> {
+    if (document.activeElement instanceof HTMLElement) document.activeElement.blur()
+    if (busy.value) return "正在处理工程，请稍后再安装。"
+    if (!session.value?.dirty) return ""
+    const save = actions.value.find(action => action.id === "save")!
+    await execute(save)
+    return session.value?.dirty ? notice.value || "工程尚未保存，已暂停安装。" : ""
+  }
+
   function guardClose(event: BeforeUnloadEvent): void {
     if (document.activeElement instanceof HTMLElement) document.activeElement.blur()
     if (session.value?.dirty || busy.value) {
@@ -280,7 +289,7 @@ export function useProject(onSelect: (moduleId: string, change?: ProjectChange) 
     if (spaceTimer !== null) window.clearTimeout(spaceTimer)
   })
   return {
-    session, busy, notice, changes, actions, history, recentProjects, spaceReport,
+    session, busy, notice, changes, actions, history, recentProjects, spaceReport, prepareInstall,
     edit, fillMoves, randomize, execute, openRecent, openDropped, removeRecent, clearRecent, refreshSpace,
   }
 }
