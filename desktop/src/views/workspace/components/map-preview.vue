@@ -27,14 +27,15 @@
       >
         <AppIcon name="wild" />
       </button>
+      <button v-if="stamp && !events" class="editor-action" title="使用框选画笔 · Ctrl+V" :aria-pressed="tool === 'stamp'" @click="selectTool('stamp')">
+        <AppIcon name="map-select" />{{ stamp.width }} × {{ stamp.cells.length / stamp.width }}
+      </button>
+      <label v-if="tool === 'stamp' && stamp?.attributes"><input v-model="copyAttributes" type="checkbox" />含碰撞与高度</label>
       <span v-if="overlay" class="wild-legend">地面</span><span v-if="overlay" class="wild-legend water">水面</span>
       <span v-if="result.missing.length" class="map-warning" role="status" :title="`缺少静态图块 ${result.missing.join('、')}`">
         缺少 {{ result.missing.length }} 种图块
       </span>
-      <select v-model="zoom" aria-label="地图缩放" title="滚轮缩放 · 中键拖动 · 画布上按 0 适应窗口" @change="revealCell">
-        <option :value="0">适应窗口</option>
-        <option v-for="scale in scales" :key="scale" :value="scale">{{ scale * 100 }}%</option>
-      </select>
+      <MapZoom v-model="zoom" label="地图缩放" @change="revealCell" />
     </div>
     <div
       ref="viewport"
@@ -55,20 +56,22 @@
           :aria-label="`${mapName(entry)}，点击或使用方向键选择图块，加减键缩放，0 适应窗口`"
           @click="pick"
           @pointerdown.left="startStroke"
+          @keyup.space="space = false" @blur="space = false" @pointerleave="hover = null"
           @pointermove="drawStroke"
           @pointerup.left="finishStroke"
           @lostpointercapture="stroke = null"
           @contextmenu.prevent="pick($event); !events && sample()"
           @dblclick="openTerrain"
           @keydown.enter="openTerrain"
-          @keydown="onZoomKey"
+          @keydown="onToolKey"
           @keydown.left.prevent="move(-1, 0)"
           @keydown.right.prevent="move(1, 0)"
           @keydown.up.prevent="move(0, -1)"
           @keydown.down.prevent="move(0, 1)"
         ></canvas>
+        <div v-if="ghost && hover !== null" class="map-stamp-clip"><canvas v-stamp="ghost" class="map-stamp" :style="ghostStyle"></canvas></div>
         <slot :size="size" />
-        <span ref="marker" class="map-marker" :style="{ left: `${column * size}px`, top: `${row * size}px` }"></span>
+        <span v-show="!ghost || hover === null" ref="marker" class="map-marker" :style="{ left: `${column * size}px`, top: `${row * size}px` }"></span>
       </div>
     </div>
     <footer v-if="cell" class="map-selection">
@@ -77,6 +80,7 @@
         <button v-if="!events" type="button" title="拾取当前格" :disabled="busy" @click="sample">图块 #{{ cell.block }}</button>
         <span v-else>图块 #{{ cell.block }}</span>
         <span>{{ collisionLabels[cell.collision] ?? `原始碰撞值 ${cell.collision}` }}</span><span>高度 {{ cell.elevation }}</span>
+        <span v-if="hoverReadout">{{ hoverReadout }}</span>
         <span v-if="tool !== 'view' && shared.length > 1" class="map-warning">{{ shared.length }} 张地图共用此布局</span>
         <button v-if="overlay && terrain" type="button" class="editor-action" @click="openTerrain">{{ terrain === 1 ? '地面' : '水面' }}遭遇</button>
       </div>
@@ -91,28 +95,42 @@
       </Teleport>
       <Teleport defer to="#inspector-tools">
         <MapLibrary
-          v-model:scroll-top="libraryScroll" v-model:collapsed="collapsed"
-          :visible="panel === 'library'" :entry="entry" :selected="block"
-          :busy="busy" @choose="chooseBlock"
+          v-model:scroll-top="libraryScroll"
+          :visible="panel === 'library'" :entry="entry" :selected="block" :stamp="tool === 'stamp' ? stamp : undefined"
+          :busy="busy" @choose="chooseBlock" @stamp="useStamp"
         />
         <section v-if="panel === 'collision'" class="map-collision inspector-exclusive" aria-label="碰撞画笔">
-          <label>透明度 <input v-model.number="opacity" type="range" min="0" max="100" />{{ opacity }}%</label>
+          <strong>绘制模式</strong>
+          <div class="map-modes">
+            <button v-for="mode in modes" :key="mode.id" class="editor-action" :aria-pressed="paintMode === mode.id" @click="paintMode = mode.id">{{ mode.label }}</button>
+          </div>
           <div class="map-collision-status" role="status">
-            <span v-if="collisionLabels[collision]">当前画笔 · {{ collisionLabels[collision] }} · 高度 {{ elevation }}</span>
+            <span v-if="paintMode === 'height' || collisionLabels[collision]">{{ paintMode === 'height' ? '保留通行状态' : collisionLabels[collision] }} · {{ paintMode === 'passage' ? '保留高度' : '高度 ' + elevation }}</span>
             <span v-else class="map-warning">原始碰撞值 {{ collision }}，请选择通行状态和高度后再绘制。</span>
           </div>
-          <div class="map-collision-columns">
-            <div v-for="(label, value) in collisionLabels" :key="value" :class="value ? 'blocked' : 'passable'">
-              <strong>{{ label }}</strong>
-              <button
-                v-for="height in heights" :key="height" type="button" :disabled="busy"
-                :aria-label="`${label}，高度 ${height}`" :aria-pressed="collision === value && elevation === height"
-                @click="collision = value; elevation = height"
-              >
-                {{ height }}
-              </button>
-            </div>
+          <div class="map-modes">
+            <button
+              v-for="(label, value) in collisionLabels" :key="label" class="editor-action" :aria-pressed="collision === value"
+              :disabled="busy || paintMode === 'height'" @click="collision = value"
+            >
+              {{ label }}
+            </button>
           </div>
+          <strong>高度</strong>
+          <div class="map-heights">
+            <button
+              v-for="height in heights" :key="height" class="editor-action" :disabled="busy || paintMode === 'passage'"
+              :aria-pressed="height === elevation" :aria-label="'高度 ' + height" @click="elevation = height"
+            >
+              {{ height }}
+            </button>
+          </div>
+          <strong>显示设置</strong>
+          <label>透明度 <input v-model.number="opacity" type="range" min="0" max="100" />{{ opacity }}%</label>
+          <select v-model="shade" aria-label="通行着色"><option value="passage">按碰撞着色</option><option value="height">按高度着色</option><option value="none">关闭着色</option></select>
+          <label><input v-model="numbers" type="checkbox" />显示高度数字</label>
+          <label><input v-model="onlyHeight" type="checkbox" />仅显示当前高度</label>
+          <label><input v-model="onlyBlocked" type="checkbox" />仅显示不可通行</label>
         </section>
         <section v-if="panel === 'properties' && cell" class="map-cell-inspector">
           <div class="tree-heading">图块 #{{ cell.block }} <span>行为 #{{ cell.behavior }}</span></div>
@@ -149,37 +167,44 @@
 </template>
 
 <script setup lang="ts">
-import { computed, nextTick, onActivated, onBeforeUnmount, onDeactivated, onMounted, ref, watch, watchPostEffect } from "vue"
+import { computed, nextTick, onActivated, onDeactivated, ref, watch, watchPostEffect, type DirectiveBinding } from "vue"
 import { cellSize, mapCell, mapPalette, renderMap, type MapLayer } from "@/core/map/map-renderer"
 import type { MapEntry } from "@/core/map/map-repository"
 import type { ProjectSession } from "@/core/project/session"
-import { paintedCells, type MapChange } from "@/core/map/changes"
+import { fillArea, line, rectangle, stampCells, type Stamp } from "@/core/map/brush"
+import { paintedCells, type PaintMode, type MapChange } from "@/core/map/changes"
 import { mapName } from "@/utils/map-name"
+import { useMapZoom } from "../composables/use-map-zoom"
 import MapLibrary from "./map-library.vue"
+import MapZoom from "./map-zoom.vue"
 
 const props = defineProps<{ entry: MapEntry; session: ProjectSession; busy: boolean; events?: boolean; visible?: boolean }>()
 const emit = defineEmits<{ encounter: [field: "land" | "water"]; edit: [change: MapChange]; position: [column: number, row: number]; showInspector: [] }>()
 const tools = [
   { id: "view", icon: "map-pointer", label: "查看", hint: "查看 · 单击选择格子，中键拖动画布" },
   { id: "paint", icon: "map-pencil", label: "绘制图块", hint: "绘制图块 · 左键绘制，右键拾取" },
+  { id: "select", icon: "map-select", label: "框选", hint: "框选复制 · 拖动选区后点击盖印" },
+  { id: "fill", icon: "map-fill", label: "填充", hint: "填充连续图块 · G" },
+  { id: "rect", icon: "map-rect", label: "矩形", hint: "矩形 · R" },
+  { id: "line", icon: "map-line", label: "直线", hint: "直线 · L" },
   { id: "pick", icon: "map-picker", label: "拾取", hint: "拾取 · 单击地图取样后切回画笔" },
   { id: "collision", icon: "map-collision", label: "碰撞 / 高度", hint: "碰撞 / 高度 · 右键拾取通行属性" },
   { id: "restore", icon: "map-eraser", label: "还原笔刷", hint: "还原笔刷 · 恢复底版图块、碰撞和高度" },
 ] as const
-type MapTool = typeof tools[number]["id"]
+type MapTool = typeof tools[number]["id"] | "stamp"
 const tool = ref<MapTool>("view")
 const active = ref(true)
 const panel = ref<"library" | "collision" | "properties">("library")
 const libraryScroll = ref(0)
-const collapsed = ref<number[]>([])
 onActivated(() => { active.value = true })
 onDeactivated(() => { active.value = false })
 
 function selectTool(id: MapTool) {
+  stroke.value = null
   tool.value = id
   if (id === "collision") overlay.value = false
-  if (id === "paint" || id === "collision") {
-    panel.value = id === "paint" ? "library" : "collision"
+  if (["paint", "collision", "fill", "rect", "line", "stamp"].includes(id)) {
+    panel.value = id === "collision" ? "collision" : "library"
     emit("showInspector")
   } else if (panel.value === "collision") panel.value = "library"
 }
@@ -196,6 +221,48 @@ function toggleTerrain() {
 const block = ref(0)
 const collisionLabels = ["可通行", "不可通行"] as const
 const heights = Array.from({ length: 16 }, (_, height) => height)
+const modes = [
+  { id: "passage", label: "仅碰撞" }, { id: "height", label: "仅高度" }, { id: "collision", label: "同时" },
+] as const
+const paintMode = ref<typeof modes[number]["id"]>("passage")
+const shade = ref("passage")
+const numbers = ref(true)
+const onlyHeight = ref(false)
+const onlyBlocked = ref(false)
+const space = ref(false)
+const stamp = ref<Stamp>()
+const copyAttributes = ref(false)
+const hover = ref<number | null>(null)
+const origin = ref(0)
+const indexAtCursor = computed(() => row.value * props.entry.width + column.value)
+const hoverReadout = computed(() => {
+  if (tool.value !== "collision" || hover.value === null) return ""
+  const raw = props.entry.cells[hover.value]!
+  const before = raw >> 10 & 3
+  const high = raw >> 12
+  const after = paintMode.value === "height" ? before : collision.value
+  const next = paintMode.value === "passage" ? high : elevation.value
+  return "碰撞 " + before + " → " + after + " · 高度 " + high + " → " + next
+})
+const ghost = computed(() => tool.value === "stamp" && stamp.value ? renderMap({
+  primary: props.entry.primary, secondary: props.entry.secondary, width: stamp.value.width,
+  height: stamp.value.cells.length / stamp.value.width, cells: stamp.value.cells,
+}) : null)
+const ghostStyle = computed(() => ({
+  left: (hover.value! % props.entry.width) * size.value + "px", top: Math.floor(hover.value! / props.entry.width) * size.value + "px",
+  width: stamp.value!.width * size.value + "px", height: stamp.value!.cells.length / stamp.value!.width * size.value + "px",
+}))
+function vStamp(element: HTMLCanvasElement, { value, oldValue }: DirectiveBinding<ReturnType<typeof renderMap>>) {
+  if (value === oldValue) return
+  element.width = value.width
+  element.height = value.height
+  element.getContext("2d")?.putImageData(new ImageData(value.pixels, value.width, value.height), 0, 0)
+}
+function useStamp(value: Stamp) {
+  stamp.value = value
+  copyAttributes.value = false
+  selectTool("stamp")
+}
 const collision = ref(1)
 const elevation = ref(3)
 const opacity = ref(48)
@@ -217,16 +284,10 @@ function openTerrain(): void {
   if (overlay.value && terrain.value) emit("encounter", terrain.value === 1 ? "land" : "water")
 }
 const canvas = ref<HTMLCanvasElement>()
-const viewport = ref<HTMLDivElement>()
+const { viewport, zoom, size, pan, onWheel, onZoomKey, startPan, movePan } = useMapZoom(canvas, () => props.entry)
 const marker = ref<HTMLSpanElement>()
 const layer = ref<MapLayer>("both")
 const grid = ref(false)
-const scales = [0.5, 0.75, 1, 1.25, 1.5, 2, 2.5, 3, 3.5, 4]
-const zoom = ref(0)
-const pan = ref<{ pointerId: number; left: number; top: number } | null>(null)
-let wheelDelta = 0
-let lastWheel = 0
-const available = ref({ width: 0, height: 0 })
 const row = ref(0)
 const column = ref(0)
 const selectedPart = ref(0)
@@ -237,9 +298,6 @@ const result = computed(() => {
     return { error: error instanceof Error ? error.message : "无法绘制地图。", missing: [], width: 0, height: 0, pixels: null }
   }
 })
-const size = computed(() => zoom.value ? zoom.value * cellSize : Math.max(1, Math.floor(Math.min(
-  available.value.width / props.entry.width, available.value.height / props.entry.height, cellSize * 4,
-))))
 const sheetStyle = computed(() => ({
   width: `${props.entry.width * size.value}px`, height: `${props.entry.height * size.value}px`, "--cell-size": `${size.value}px`,
 }))
@@ -261,48 +319,87 @@ function pick(event: MouseEvent): void {
 
 function sample() {
   if (!cell.value || props.busy) return
-  collision.value = cell.value.collision
-  elevation.value = cell.value.elevation
+  if (tool.value !== "collision" || paintMode.value !== "height") collision.value = cell.value.collision
+  if (tool.value !== "collision" || paintMode.value !== "passage") elevation.value = cell.value.elevation
   if (tool.value !== "collision") chooseBlock(cell.value.block)
 }
 
 function chooseBlock(id: number) {
   block.value = id
-  tool.value = "paint"
+  if (!["rect", "line", "fill"].includes(tool.value)) tool.value = "paint"
   panel.value = "library"
 }
 
 function startStroke(event: PointerEvent) {
+  if (space.value) return startPan(event)
   if (props.busy || props.events || tool.value === "view" || tool.value === "pick") return
-  if (tool.value === "collision" && !collisionLabels[collision.value]) {
+  if (tool.value === "collision" && paintMode.value !== "height" && !collisionLabels[collision.value]) {
     selectTool("collision")
     return
   }
-  if (!confirmed.value && shared.value.length > 1 && !window.confirm(`绘制将同步修改共用布局的 ${shared.value.length} 张地图。继续？`)) return
-  confirmed.value = true
+  canvas.value?.focus({ preventScroll: true })
   canvas.value?.setPointerCapture(event.pointerId)
+  pick(event)
+  origin.value = indexAtCursor.value
   stroke.value = new Set()
   drawStroke(event)
 }
 
 function drawStroke(event: PointerEvent) {
+  if (props.events || pan.value || (!stroke.value && !["stamp", "collision"].includes(tool.value))) return
+  const width = props.entry.width
+  const horizontal = Math.max(0, Math.min(width - 1, Math.floor(event.offsetX / size.value)))
+  const vertical = Math.max(0, Math.min(props.entry.height - 1, Math.floor(event.offsetY / size.value)))
+  hover.value = vertical * width + horizontal
   if (!stroke.value) return
-  const left = column.value
-  const top = row.value
+  const previous = indexAtCursor.value
   pick(event)
-  const steps = stroke.value.size ? Math.max(Math.abs(column.value - left), Math.abs(row.value - top), 1) : 1
-  for (let step = 1; step <= steps; step++) {
-    const horizontal = Math.round(left + (column.value - left) * step / steps)
-    const vertical = Math.round(top + (row.value - top) * step / steps)
-    stroke.value.add(vertical * props.entry.width + horizontal)
-  }
+  const end = indexAtCursor.value
+  if (tool.value === "fill") {
+    if (!stroke.value.size) stroke.value = fillArea(props.entry, origin.value)
+  } else if (tool.value === "rect" || tool.value === "select") {
+    stroke.value = new Set(rectangle(width, origin.value, end).indices)
+  } else if (tool.value === "line") stroke.value = new Set(line(width, origin.value, end))
+  else if (tool.value !== "stamp") for (const position of line(width, previous, end)) stroke.value.add(position)
 }
 
 function finishStroke() {
-  if (!stroke.value || tool.value === "view" || tool.value === "pick") return
-  const brush = tool.value === "collision" ? collision.value << 10 | elevation.value << 12 : block.value
-  emit("edit", paintedCells(base.value, props.entry, stroke.value, tool.value, brush))
+  if (!stroke.value || props.busy) return
+  let positions = stroke.value
   stroke.value = null
+  if (tool.value === "select") {
+    const box = rectangle(props.entry.width, origin.value, indexAtCursor.value)
+    useStamp({ width: box.width, cells: Uint16Array.from(box.indices, index => props.entry.cells[index]!), attributes: true })
+    return
+  }
+  let mode: PaintMode = tool.value === "restore" ? "restore" : "paint"
+  let brush: number | Map<number, number> = block.value
+  if (tool.value === "collision") {
+    mode = paintMode.value
+    brush = collision.value << 10 | elevation.value << 12
+  } else if (tool.value === "stamp" && stamp.value) {
+    brush = stampCells(props.entry, indexAtCursor.value, stamp.value)
+    positions = new Set(brush.keys())
+    if (copyAttributes.value && stamp.value.attributes) mode = "stamp"
+  }
+  if (!confirmed.value && shared.value.length > 1 && !window.confirm("绘制将同步修改共用布局的 " + shared.value.length + " 张地图。继续？")) return
+  confirmed.value = true
+  emit("edit", paintedCells(base.value, props.entry, positions, mode, brush))
+}
+
+function onToolKey(event: KeyboardEvent) {
+  if (props.events || props.busy) return onZoomKey(event)
+  const key = event.key.toLowerCase()
+  const shortcuts: Record<string, MapTool> = { s: "select", v: "view", b: "paint", i: "pick", r: "rect", g: "fill", l: "line", e: "restore", escape: "view" }
+  if (event.ctrlKey && key === "v" && stamp.value) selectTool("stamp")
+  else if (event.ctrlKey && key === "c" && tool.value !== "stamp") {
+    useStamp({ width: 1, cells: Uint16Array.of(props.entry.cells[indexAtCursor.value]!), attributes: true })
+  }
+  else if (event.ctrlKey || event.metaKey || event.altKey) return
+  else if (key === " ") space.value = true
+  else if (shortcuts[key]) selectTool(shortcuts[key])
+  else return onZoomKey(event)
+  event.preventDefault()
 }
 
 function resetLayout() {
@@ -328,65 +425,11 @@ async function revealCell(): Promise<void> {
   marker.value?.scrollIntoView({ block: "nearest", inline: "nearest" })
 }
 
-async function stepZoom(increase: boolean, clientX: number, clientY: number): Promise<void> {
-  const surface = canvas.value
-  const container = viewport.value
-  if (!surface || !container) return
-  const current = size.value / cellSize
-  const next = increase ? scales.find(scale => scale > current) : [...scales].reverse().find(scale => scale < current)
-  if (!next) return
-  const before = surface.getBoundingClientRect()
-  const anchorX = Math.max(0, Math.min(before.width, clientX - before.left)) / before.width
-  const anchorY = Math.max(0, Math.min(before.height, clientY - before.top)) / before.height
-  zoom.value = next
-  await nextTick()
-  if (surface.clientWidth !== props.entry.width * size.value) await new Promise(resolve => requestAnimationFrame(resolve))
-  const after = surface.getBoundingClientRect()
-  container.scrollLeft += after.left + after.width * anchorX - clientX
-  container.scrollTop += after.top + after.height * anchorY - clientY
-}
-
-function onWheel(event: WheelEvent): void {
-  if (!event.deltaY || !canvas.value) return
-  event.preventDefault()
-  if (pan.value) return
-  if (event.timeStamp - lastWheel > 180 || wheelDelta * event.deltaY < 0) wheelDelta = 0
-  lastWheel = event.timeStamp
-  wheelDelta += event.deltaY
-  if (event.deltaMode === WheelEvent.DOM_DELTA_PIXEL && Math.abs(wheelDelta) < 32) return
-  stepZoom(wheelDelta < 0, event.clientX, event.clientY)
-  wheelDelta = 0
-}
-
-function onZoomKey(event: KeyboardEvent): void {
-  if (event.ctrlKey || event.altKey || event.metaKey || !["+", "=", "-", "0"].includes(event.key)) return
-  event.preventDefault()
-  if (event.key === "0") {
-    zoom.value = 0
-    return
-  }
-  const bounds = viewport.value!.getBoundingClientRect()
-  stepZoom(event.key !== "-", bounds.left + bounds.width / 2, bounds.top + bounds.height / 2)
-}
-
-function startPan(event: PointerEvent): void {
-  const container = viewport.value!
-  if (container.scrollWidth <= container.clientWidth && container.scrollHeight <= container.clientHeight) return
-  container.setPointerCapture(event.pointerId)
-  pan.value = { pointerId: event.pointerId, left: container.scrollLeft + event.clientX, top: container.scrollTop + event.clientY }
-}
-
-function movePan(event: PointerEvent): void {
-  if (pan.value?.pointerId !== event.pointerId) return
-  viewport.value?.scrollTo(pan.value.left - event.clientX, pan.value.top - event.clientY)
-}
-
-const observer = new ResizeObserver(([bounds]) => {
-  if (bounds && bounds.target.isConnected) available.value = { width: bounds.contentRect.width, height: bounds.contentRect.height }
-})
-onMounted(() => observer.observe(viewport.value!))
-onBeforeUnmount(() => observer.disconnect())
 watch(() => props.entry, () => {
+  stamp.value = undefined
+  hover.value = null
+  confirmed.value = false
+  selectTool("view")
   column.value = row.value = 0
   selectedPart.value = layer.value === "upper" ? 4 : 0
   viewport.value?.scrollTo(0, 0)
@@ -417,11 +460,15 @@ watchPostEffect(() => {
     if (!drawing && !collisions && (!overlay.value || !(flag & 1))) return
     const left = index % props.entry.width * cellSize
     const top = Math.floor(index / props.entry.width) * cellSize
-    const blocked = drawing ? collision.value : raw >> 10 & 3
-    context.fillStyle = collisions ? shades[blocked ? 1 : 0]! : drawing ? accent : colors[flag >> 1]!
-    context.fillRect(left, top, cellSize, cellSize)
-    if (collisions) {
-      const height = String(drawing ? elevation.value : raw >> 12)
+    const blocked = drawing && paintMode.value !== "height" ? collision.value : raw >> 10 & 3
+    const level = drawing && paintMode.value !== "passage" ? elevation.value : raw >> 12
+    if (collisions && !drawing && ((onlyHeight.value && level !== elevation.value) || (onlyBlocked.value && !blocked))) return
+    if (!collisions || shade.value !== "none") {
+      context.fillStyle = collisions ? shade.value === "height" ? "hsl(" + level * 22 + " 70% 48%)" : shades[blocked ? 1 : 0]! : drawing ? accent : colors[flag >> 1]!
+      context.fillRect(left, top, cellSize, cellSize)
+    }
+    if (collisions && numbers.value) {
+      const height = String(level)
       context.globalAlpha = Math.min(1, opacity.value / 25)
       context.strokeText(height, left + cellSize / 2, top + cellSize / 2)
       context.fillStyle = foreground

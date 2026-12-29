@@ -11,7 +11,9 @@ import { profile } from "#core/profiles/run-bun.js"
 import { mapProfile } from "#core/profiles/run-bun-map.js"
 import { mapId, MapIndex, readMaps } from "#core/map/map-repository.js"
 import { mapCell, renderMap } from "#core/map/map-renderer.js"
+import { fillArea, line, rectangle, stampCells } from "#core/map/brush.js"
 import { paintedCells } from "#core/map/changes.js"
+import { connectionPreview, connectionStatus } from "#core/map/connections.js"
 import { newEvent } from "#core/event/events.js"
 import { analyzeScript } from "#core/script/analyze.js"
 import { newTemplate, templateOptions, templates, type TemplateKind } from "#core/script/templates.js"
@@ -193,6 +195,41 @@ test("trainer party changes keep per-member bytes and can be undone and reopened
   }
   session.edit({ id: 1, field: "trainer", value: original })
   assert.equal(session.dirty, false)
+})
+
+test("map brushes preserve independent attributes, clip stamps and stop at fill boundaries", () => {
+  const { data } = editorFixture()
+  const map = { ...data.maps[0]!, width: 3, height: 2, cells: Uint16Array.of(0x7a00, 2, 0, 0, 2, 0) }
+  const cells = new Set([0])
+  assert.deepEqual(paintedCells(map, map, cells, "height", 0xf400).value, [0, 0xfa00])
+  assert.deepEqual(paintedCells(map, map, cells, "passage", 0xf400).value, [0, 0x7600])
+  assert.deepEqual(paintedCells(map, map, cells, "paint", 1).value, [0, 0x7801])
+  assert.deepEqual([...fillArea(map, 2)], [2, 5])
+  assert.deepEqual(rectangle(3, 5, 1), { width: 2, indices: [1, 2, 4, 5] })
+  assert.deepEqual(line(3, 0, 5), [0, 4, 5])
+  const stamp = { cells: Uint16Array.of(1, 2, 3, 4), width: 2, attributes: true }
+  assert.deepEqual([...stampCells(map, 2, stamp)], [[2, 1], [5, 3]])
+  assert.deepEqual(paintedCells(map, map, cells, "stamp", stampCells(map, 0, stamp)).value, [0, 1])
+})
+
+test("paired map connections validate before either side changes and undo together", () => {
+  const { session, base } = editorFixture()
+  const other = mapId(1, 0)
+  const first = { id: 0, field: "connections" as const, value: [{ target: other, displacement: -3, direction: 2 }] }
+  const second = { id: other, field: "connections" as const, value: [{ target: 0, displacement: 3, direction: 1 }] }
+  const batch = { id: 0, field: "connectionBatch" as const, value: [first, second] }
+  assert.throws(() => session.edit({ ...batch, value: [first, { ...second, value: Array(7).fill(second.value[0]) }] }), /最多/)
+  assert.equal(session.changes.size, 0)
+  assert.equal(session.undoStack.length, 0)
+  session.edit(batch)
+  assert.equal(session.changes.size, 2)
+  const rebuilt = new MapIndex(readMaps(buildRom(validateDocument(session.serialize(), base), base)))
+  assert.deepEqual(rebuilt.byId.get(other)?.connections, second.value)
+  session.undo()
+  assert.equal(session.changes.size, 0)
+  session.redo()
+  assert.deepEqual(session.maps.byId.get(0)?.connections, first.value)
+  assert.deepEqual(session.maps.byId.get(other)?.connections, second.value)
 })
 
 test("maps share painted cells, isolate event tables and round-trip metadata, links and scripts", () => {
@@ -419,6 +456,48 @@ test("map preview combines flipped 4bpp tiles, secondary palettes and transparen
   assert.deepEqual(renderMap(entry).missing, [513])
   entry.cells[0] = 511
   assert.throws(() => renderMap(entry), /组合图块/)
+})
+
+test("connection status distinguishes overlap, direction, displacement and dive links", () => {
+  const current = { id: 1, width: 8, height: 6 }
+  const row = { direction: 1, target: 2, displacement: 3 }
+  const back = { direction: 2, target: 1, displacement: -3 }
+  const target = { width: 4, height: 5, connections: [back] }
+  assert.equal(connectionStatus(current, target, row).kind, "paired")
+  assert.equal(connectionStatus(current, { ...target, connections: [] }, row).kind, "single")
+  assert.equal(connectionStatus(current, target, { ...row, direction: 3 }).label, "方向异常")
+  assert.equal(connectionStatus(current, target, { ...row, displacement: -2 }).label, "偏移异常")
+  assert.equal(connectionStatus(current, target, { ...row, displacement: 8 }).label, "无重叠")
+  const underwater = { ...target, connections: [{ ...back, direction: 6, displacement: -10 }] }
+  assert.equal(connectionStatus(current, underwater, { ...row, direction: 5, displacement: 10 }).kind, "paired")
+})
+
+test("connection previews use only the adjacent three rows or columns within the shared edge", () => {
+  const current = { width: 4, height: 3 }
+  const target = { width: 5, height: 4, cells: Uint16Array.from({ length: 20 }, (_, index) => index) }
+  function preview(direction: number, displacement: number) {
+    return connectionPreview(current, target, { direction, displacement, target: 1 })
+  }
+  assert.deepEqual(preview(1, 2), {
+    left: 2, top: 3, width: 2, height: 3, cells: Uint16Array.of(0, 1, 5, 6, 10, 11),
+  })
+  assert.deepEqual(preview(2, -2), {
+    left: 0, top: -3, width: 3, height: 3, cells: Uint16Array.of(7, 8, 9, 12, 13, 14, 17, 18, 19),
+  })
+  assert.deepEqual(preview(3, -1), {
+    left: -3, top: 0, width: 3, height: 3, cells: Uint16Array.of(7, 8, 9, 12, 13, 14, 17, 18, 19),
+  })
+  assert.deepEqual(preview(4, 1), {
+    left: 4, top: 1, width: 3, height: 2, cells: Uint16Array.of(0, 1, 2, 5, 6, 7),
+  })
+  assert.equal(preview(1, 4), null)
+  assert.equal(preview(3, -4), null)
+  assert.equal(preview(5, 0), null)
+  assert.equal(preview(6, 0), null)
+  const small = { width: 2, height: 1, cells: Uint16Array.of(10, 11) }
+  assert.deepEqual(connectionPreview(current, small, { direction: 2, displacement: 1, target: 1 }), {
+    ...small, left: 1, top: -1,
+  })
 })
 
 test("map parser rejects invalid group bounds, pointers, dimensions and names", () => {

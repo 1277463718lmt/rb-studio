@@ -25,7 +25,17 @@
   .wild-link { color: var(--accent); }
   .wild-delete:hover,
   .wild-link:hover { text-decoration: underline; }
-  .wild-empty { padding-block: var(--space-4); }
+  .wild-empty {
+    padding-block: var(--space-4);
+
+    > strong { display: flex; align-items: center; gap: var(--space-1); }
+    [role="img"] {
+      color: var(--text-secondary);
+      font-size: var(--icon-default);
+      cursor: help;
+      &:hover { color: var(--text-active); }
+    }
+  }
 }
 
 .wild-heading,
@@ -52,7 +62,15 @@
   border-bottom: var(--divider);
 
   strong { font-size: var(--font-heading); user-select: text; }
-  button:first-of-type { margin-left: auto; }
+  .wild-actions { margin-left: auto; }
+}
+
+.wild-actions {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: var(--space-1);
+  color: var(--text-primary);
 }
 
 .wild-batch {
@@ -106,6 +124,8 @@
     margin-left: auto;
     padding-block: var(--space-1);
   }
+
+  .wild-actions { padding-block: var(--space-1); }
 
   > span ~ .wild-clipboard-actions {
     margin-left: var(--space-1);

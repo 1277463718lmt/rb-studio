@@ -29,7 +29,7 @@
           @keydown.down.prevent="focusOption(index + 1)"
           @keydown.up.prevent="focusOption(index - 1)"
         >
-          <small>{{ resourceCode(entry.id) }}</small>
+          <small>{{ entry.code ?? resourceCode(entry.id) }}</small>
           <PixelImage v-if="entry.icon" :pixels="entry.icon()" :size="kind === 'item' ? itemIconSize : pokemonIconSize" aria-hidden="true" />
           <span>{{ entry.label }}</span>
           <small v-if="entry.name && entry.name !== entry.label">{{ entry.name }}</small>
@@ -62,7 +62,7 @@ export interface PickerSubset {
 
 const props = defineProps<{
   title: string
-  options: PokemonOption[]
+  options: (PokemonOption & { code?: string })[]
   busy: boolean
   skipZero?: boolean
   value?: number

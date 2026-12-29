@@ -1,12 +1,23 @@
 <template>
   <section class="wild-editor" aria-label="野生遭遇编辑">
-    <div class="wild-heading">
-      <strong>{{ embedded ? mapName(entry) : regionName(entry.region) }}</strong>
-      <small v-if="!embedded">{{ populated.length }} / {{ siblings.length }} 张地图有遭遇</small>
-      <button type="button" class="editor-action" :aria-pressed="batch" @click="batch = !batch">批量替换</button>
-      <button v-if="embedded" type="button" class="editor-action" @click="jump('wild')">在遭遇编辑器打开</button>
-      <button v-else type="button" class="editor-action" @click="jump('map')">查看地图</button>
+    <div v-if="!embedded" class="wild-heading">
+      <strong>{{ regionName(entry.region) }}</strong>
+      <small>{{ populated.length }} / {{ siblings.length }} 张地图有遭遇</small>
+      <WildActions
+        :active="batch || levelBatch" @batch="batchMenu?.open($event)"
+        @more="more?.open($event)" @jump="jump('map')"
+      />
     </div>
+    <ContextPopup ref="batchMenu">
+      <button class="wild-replace" @click="levelBatch = false; batch = !batch">{{ batch ? '收起替换' : '批量替换物种' }}</button>
+      <button :disabled="!value.length" @click="batch = false; levelBatch = !levelBatch">{{ levelBatch ? '收起等级调整' : '批量调整等级' }}</button>
+    </ContextPopup>
+    <ContextPopup ref="more">
+      <button :disabled="busy || !modifiedType" @click="restoreType">还原当前类型</button>
+      <button class="wild-restore-map" :disabled="busy || !modified" @click="restoreMap">还原当前地图</button>
+      <button class="wild-remove-type" :disabled="busy || !value.length" @click="removeType">删除当前{{ label }}遭遇</button>
+      <button class="wild-remove-map" :disabled="busy || !tables.length" @click="removeMap">删除全部遭遇</button>
+    </ContextPopup>
     <div v-if="batch" class="wild-batch">
       <select v-model="range" aria-label="批量替换范围">
         <option value="map">当前地图</option><option value="region">整个区域</option><option value="all">全部地图</option>
@@ -37,20 +48,17 @@
         <option v-for="item in empty" :key="item.id" :value="item.id">{{ mapCode(item) }} · {{ mapName(item) }}</option>
       </select>
     </div>
-    <div class="wild-controls wild-context-bar">
-      <code>{{ mapCode(entry) }}</code><strong>{{ mapName(entry) }}</strong>
+    <div v-if="!embedded || ids.length > 1" class="wild-controls wild-context-bar">
+      <template v-if="!embedded"><code>{{ mapCode(entry) }}</code><strong>{{ mapName(entry) }}</strong></template>
       <select v-if="ids.length > 1" v-model="id" aria-label="变化洞窟状态" @change="selectFirst">
         <option v-for="(option, index) in ids" :key="option" :value="option">状态 {{ index }}</option>
       </select>
-      <button v-if="modified" type="button" class="wild-link" :disabled="busy" @click="restoreMap">还原地图</button>
-      <button v-if="tables.length" type="button" class="wild-delete" :disabled="busy" @click="removeMap">删除全部遭遇</button>
     </div>
     <div class="wild-kinds wild-section-tabs">
       <button v-for="kind in wildKinds" :key="kind" type="button" :aria-pressed="field === kind" @click="chooseKind(kind)">
         {{ wildTypes[kind].label }} <small>{{ session.wildValue(id, kind).length ? wildTypes[kind].slots : '＋' }}</small>
       </button>
       <span v-if="modifiedType">{{ !value.length ? '已删除' : original.length ? '已修改' : '已新增' }}</span>
-      <button v-if="modifiedType" class="wild-link" type="button" :disabled="busy" @click="restoreType">还原此类型</button>
       <div class="wild-clipboard-actions">
         <button
           v-if="value.length" type="button" class="editor-action" :disabled="busy"
@@ -67,15 +75,21 @@
           粘贴整表
         </button>
       </div>
+      <WildActions
+        v-if="embedded" embedded :active="batch || levelBatch"
+        @batch="batchMenu?.open($event)" @more="more?.open($event)" @jump="jump('wild')"
+      />
     </div>
     <WildTable
       v-if="value.length" :key="`${id}:${field}`" :session="session" :field="field"
       :value="value" :original="original" :species="species" :busy="busy"
-      :highlight="highlight" @update="update" @remove="removeType"
+      :highlight="highlight" :level-batch="levelBatch" @update="update"
     />
     <div v-else class="wild-empty">
-      <strong>{{ tables.length ? `尚未配置${label}遭遇` : '这张地图没有野生遭遇' }}</strong>
-      <p>选择初始物种填充 {{ wildTypes[field].slots }} 个固定槽位，创建后可逐项修改。实际触发取决于地形和游戏逻辑。</p>
+      <strong>
+        {{ tables.length ? `尚未配置${label}遭遇` : '这张地图没有野生遭遇' }}
+        <span role="img" :aria-label="createHint" :title="createHint"><AppIcon name="info-small" /></span>
+      </strong>
       <div class="wild-controls">
         <label>遭遇率 <input v-model.number="rate" type="number" min="1" max="255" /></label>
         <label>初始等级 <input v-model.number="level" type="number" min="1" max="100" /></label>
@@ -97,6 +111,7 @@
 
 <script setup lang="ts">
 import { computed, ref, watch } from "vue"
+import ContextPopup from "@/components/context-popup/index.vue"
 import { encounterRandomizationEnabled } from "@/constants/editor-features"
 import type { ProjectEdit, ProjectSession } from "@/core/project/session"
 import { replaceWild, wildIds, wildKinds, wildTypes, type WildChange, type WildKind } from "@/core/wild/encounters"
@@ -105,6 +120,7 @@ import { mapCode, mapName, regionName } from "@/utils/map-name"
 import { usePokemonOptions } from "../composables/use-pokemon-options"
 import { useWildClipboard } from "../composables/use-wild-clipboard"
 import PokemonChoice from "./pokemon-choice.vue"
+import WildActions from "./wild-actions.vue"
 import WildTable from "./wild-table.vue"
 
 const props = defineProps<{ session: ProjectSession; selectedId: number; busy: boolean; embedded?: boolean; location?: WildLocation }>()
@@ -120,6 +136,7 @@ const id = ref(props.selectedId)
 const field = ref<WildKind>("land")
 const highlight = ref<number>()
 const label = computed(() => wildTypes[field.value].label)
+const createHint = computed(() => `选择初始物种填充 ${wildTypes[field.value].slots} 个固定槽位，创建后可逐项修改。实际触发取决于地形和游戏逻辑。`)
 const value = computed(() => props.session.wildValue(id.value, field.value))
 const original = computed(() => props.session.wild.get(`wild:${id.value}:${field.value}`) ?? [])
 const modifiedType = computed(() => props.session.changes.has(`wild:${id.value}:${field.value}`))
@@ -128,7 +145,11 @@ const rate = ref(20)
 const level = ref(5)
 const initial = ref<number>()
 const validDefaults = computed(() => Number.isInteger(rate.value) && rate.value >= 1 && rate.value <= 255 && Number.isInteger(level.value) && level.value >= 1 && level.value <= 100)
+const batchMenu = ref<InstanceType<typeof ContextPopup>>()
+const more = ref<InstanceType<typeof ContextPopup>>()
 const batch = ref(false)
+const levelBatch = ref(false)
+watch([field, id], () => { levelBatch.value = false })
 const range = ref("map")
 const filter = ref<WildKind | "">("")
 const source = ref<number>()

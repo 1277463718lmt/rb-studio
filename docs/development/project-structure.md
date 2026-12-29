@@ -51,11 +51,13 @@ rb-studio/
 │       ├── components/              跨模块通用组件
 │       │   ├── index.ts
 │       │   ├── app-icon/
+│       │   ├── context-popup/      资源树、地图事件和遭遇操作共用的浮动菜单
 │       │   ├── move-split-icon/     技能分类筛选与详情共用的图标
 │       │   ├── pixel-image/         列表与详情共用的像素图组件
 │       │   ├── resource-filters/    列表和选择弹窗共用的背包分类、属性与技能分类筛选
 │       │   └── type-icon/           宝可梦、技能和属性克制表共用的属性图标
 │       ├── composables/             公共 Vue 组合式函数
+│       │   ├── use-map-history.ts   按地图或图块集管理本机收藏和最近使用
 │       │   ├── use-resource-filters.ts  搜索、组合筛选和候选数量统计
 │       │   └── use-theme.ts         主题切换与偏好恢复
 │       ├── constants/               公共常量和枚举
@@ -64,7 +66,7 @@ rb-studio/
 │       │   ├── rom/                 字节读写、指针、空间分配和共用图片编解码
 │       │   ├── project/             项目会话、修改记录和撤销
 │       │   ├── profiles/            ROM 版本、地址和结构配置
-│       │   ├── map/                 地图头、布局绘制、区域索引、连接和地图画面合成
+│       │   ├── map/                 地图头、画笔选区、布局绘制、区域索引、连接和地图画面合成
 │       │   ├── event/               对象形象、NPC、传送、坐标和背景事件
 │       │   ├── tileset/             主副图块集、组合图块及调色板解析
 │       │   ├── wild/                野生遭遇表解析、变更校验、批量替换与导出回读
@@ -98,7 +100,7 @@ rb-studio/
 │           └── workspace/           编辑工作区
 │               ├── index.vue
 │               ├── components/
-│               ├── composables/     工作区选项、译名、搜索与野生遭遇剪贴板
+│               ├── composables/     工作区选项、地图与训练家检索、译名和野生遭遇剪贴板
 │               └── style/           工作区入口及按模块拆分的局部样式（_sheet、_tabs、_pokemon 等）
 │                   └── index.scss
 ├── docs/
