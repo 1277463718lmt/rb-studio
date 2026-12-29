@@ -194,7 +194,7 @@ const shortcutGroups = [
     title: "编辑与工作区",
     rows: [
       ["撤销上一次工程修改", "Ctrl + Z"],
-      ["重做已撤销的修改", "Ctrl + Y"],
+      ["重做已撤销的修改", "Ctrl + Shift + Z"],
       ["搜索当前资源", "Ctrl + K"],
       ["工程修改总览与空间监控", "Ctrl + Shift + M"],
       ["切换到上次使用的标签", "Ctrl + Tab"],

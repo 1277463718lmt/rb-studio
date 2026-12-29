@@ -36,7 +36,7 @@ export function useProject(onSelect: (moduleId: string, change?: ProjectChange) 
   ])
   const history = computed<ProjectAction[]>(() => [
     { id: "undo", label: "撤销", shortcut: "Ctrl+Z", reason: needsProject.value || (session.value?.undoStack.length ? "" : "没有可撤销的修改") },
-    { id: "redo", label: "重做", shortcut: "Ctrl+Y", reason: needsProject.value || (session.value?.redoStack.length ? "" : "没有可重做的修改") },
+    { id: "redo", label: "重做", shortcut: "Ctrl+Shift+Z", reason: needsProject.value || (session.value?.redoStack.length ? "" : "没有可重做的修改") },
   ])
   const changes = computed<ProjectChange[]>(() => Array.from(session.value?.changes.values() ?? []))
 
