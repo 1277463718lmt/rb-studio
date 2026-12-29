@@ -1282,11 +1282,21 @@ async function checkStudio(window: BrowserWindow) {
       Array.from(document.querySelectorAll('.menu-action')).find(button => button.textContent.trim() === '更新日志').click()
       await waitFor(() => document.querySelector('.changelog-dialog')?.clientWidth)
       const changelog = document.querySelector('.changelog-dialog')
-      if (!changelog.textContent.includes('0.1.0') || document.querySelector('.guide-dialog')?.clientWidth) {
+      const version = ${JSON.stringify(process.env.npm_package_version ?? "0.9.0")}
+      if (!changelog.textContent.includes(version) || !changelog.textContent.includes('0.1.0') || document.querySelector('.guide-dialog')?.clientWidth) {
         throw new Error('Expected a separate changelog dialog with version history')
       }
       changelog.closest('.el-dialog').querySelector('.el-dialog__headerbtn').click()
       await waitFor(() => !document.querySelector('.changelog-dialog'))
+      helpMenu.click()
+      await waitFor(() => document.querySelector('.menu-action'))
+      Array.from(document.querySelectorAll('.menu-action')).find(button => button.textContent.trim() === '关于 RB Studio').click()
+      await waitFor(() => document.querySelector('.about-dialog')?.clientWidth)
+      const about = document.querySelector('.about-dialog')
+      const label = version.startsWith('0.') ? version + ' · 内测版' : version
+      if (!about.textContent.includes(label)) throw new Error('Unexpected application version')
+      about.closest('.el-dialog').querySelector('.el-dialog__headerbtn').click()
+      await waitFor(() => !document.querySelector('.about-dialog')?.clientWidth)
     })()`)
     await checkTheme(window, "dark")
     if (importArtworkArchive(fs.readFileSync(exportedIcon)) !== replacement) throw new Error("Unexpected icon ZIP export")
