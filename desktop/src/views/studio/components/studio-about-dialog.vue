@@ -16,7 +16,7 @@
       </div>
       <dl class="about-meta">
         <dt>版本</dt>
-        <dd>{{ appVersion }}</dd>
+        <dd>{{ appVersion }}<span v-if="appVersion.startsWith('0.')"> · 内测版</span></dd>
         <dt>运行环境</dt>
         <dd>{{ runtimeLabel }}</dd>
       </dl>
