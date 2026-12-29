@@ -259,6 +259,15 @@ export function useProject(onSelect: (moduleId: string, change?: ProjectChange) 
     }
   }
 
+  async function prepareInstall(): Promise<string> {
+    if (document.activeElement instanceof HTMLElement) document.activeElement.blur()
+    if (busy.value) return "正在处理工程，请稍后再安装。"
+    if (!session.value?.dirty) return ""
+    const save = actions.value.find(action => action.id === "save")!
+    await execute(save)
+    return session.value?.dirty ? notice.value || "工程尚未保存，已暂停安装。" : ""
+  }
+
   function guardClose(event: BeforeUnloadEvent): void {
     if (document.activeElement instanceof HTMLElement) document.activeElement.blur()
     if (session.value?.dirty || busy.value) {
@@ -280,7 +289,7 @@ export function useProject(onSelect: (moduleId: string, change?: ProjectChange) 
     if (spaceTimer !== null) window.clearTimeout(spaceTimer)
   })
   return {
-    session, busy, notice, changes, actions, history, recentProjects, spaceReport,
+    session, busy, notice, changes, actions, history, recentProjects, spaceReport, prepareInstall,
     edit, fillMoves, randomize, execute, openRecent, openDropped, removeRecent, clearRecent, refreshSpace,
   }
 }

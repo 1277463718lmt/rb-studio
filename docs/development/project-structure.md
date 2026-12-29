@@ -75,7 +75,8 @@ rb-studio/
 │       │   ├── script/              脚本解析、文本预览和事件模板编译
 │       │   └── text/                GBA 文本编解码
 │       ├── services/                渲染进程应用服务
-│       │   └── desktop.ts
+│       │   ├── desktop.ts
+│       │   └── updater.ts          更新状态桥接与版本号
 │       ├── stores/                  跨视图共享状态（预留）
 │       ├── style/                   全局样式和设计变量
 │       │   ├── _tokens.scss         字号、间距、圆角和控件尺寸
@@ -90,8 +91,8 @@ rb-studio/
 │       └── views/
 │           ├── studio/              桌面编辑器外壳
 │           │   ├── index.vue
-│           │   ├── components/      标题栏、活动栏、资源管理器、检查器、状态栏、修改总览、使用指南、更新日志与关于弹窗
-│           │   ├── composables/     工程命令、最近列表、空间估算、会话、工作区标签和未保存保护
+│           │   ├── components/      标题栏、活动栏、资源管理器、检查器、状态栏、修改总览、使用指南、更新日志、更新与关于弹窗
+│           │   ├── composables/     工程命令、最近列表、空间估算、会话、工作区标签、未保存保护和更新状态
 │           │   └── style/
 │           │       └── index.scss
 │           └── workspace/           编辑工作区
@@ -113,9 +114,11 @@ rb-studio/
 ├── electron/
 │   ├── ipc/                         通道注册、校验和处理器
 │   │   ├── project.ts               工程命令和关闭保护
+│   │   ├── updater.ts               更新命令、保护与发布来源
 │   │   └── window-theme.ts          原生窗口配色同步
 │   ├── services/                    文件读写和系统服务
 │   │   ├── project-files.ts         底版校验、工程读写、空间估算和导出
+│   │   ├── updater.ts               更新状态机、取消、重试与安装约束
 │   │   └── recent-projects.ts       最近打开工程持久化存储
 │   ├── icon.ico
 │   ├── main.ts
@@ -130,16 +133,20 @@ rb-studio/
 │   └── rom/
 │       └── base.gba                 Git 跟踪的只读底版，随应用打包
 ├── shared/
-│   └── ipc/desktop.ts               跨进程命令、返回值和桥接接口
+│   └── ipc/                          跨进程命令、返回值和桥接接口
+│       ├── desktop.ts                桌面桥接组合入口
+│       └── updater.ts                更新命令、状态和错误类型
 ├── scripts/                         启动、资源校验和自动化测试
 │   ├── capture-docs.ts              文档截图与标志同步
 │   ├── check-structure.cjs
+│   ├── dev-update.ts                本地模拟更新窗口入口
 │   ├── item-fixture.ts
 │   ├── map-fixture.ts
 │   ├── pokemon-fixture.ts
 │   ├── world-fixture.ts
 │   ├── launch-electron.ts
 │   ├── project.test.ts
+│   ├── update-fixture.ts            更新测试用的合成发布清单
 │   ├── smoke.ts
 │   └── verify-resources.ts
 ├── .editorconfig
@@ -163,6 +170,7 @@ rb-studio/
 - `check-structure.cjs` 检查模块类型、文件后缀、组件和图标目录约定。
 - 除 `check-structure.cjs` 外，开发脚本使用 TypeScript 并编译到 `output/node/scripts/`。
 - `launch-electron.ts` 统一启动 Electron，并处理可能影响启动的环境变量。
+- `dev-update.ts` 通过 `update-fixture.ts` 提供的模拟客户端验证更新交互，参见[本地模拟更新](README.md#本地模拟更新)。
 - `capture-docs.ts` 用临时工程操作实际桌面界面，更新[文档截图](README.md#更新文档截图)，不随应用打包。
 - `verify-resources.ts` 复用桌面端加载逻辑，校验项目内的只读底版和业务数据表。
 - `world-fixture.ts` 为商店、定点、游走和交换测试构造合成数据。

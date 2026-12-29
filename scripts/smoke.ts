@@ -12,6 +12,7 @@ import { encodeMoveName, moveOffset, readMoves } from "#core/move/moves.js"
 import { exportArtworkArchive, importArtworkArchive } from "#core/item/artwork-archive.js"
 import { packArtwork } from "#core/item/icon.js"
 import { registerWindowTheme } from "#electron/ipc/window-theme.js"
+import { registerUpdateCommands } from "#electron/ipc/updater.js"
 import { registerProject } from "#electron/ipc/project.js"
 import { appPaths } from "#electron/paths.js"
 import { createWindowOptions, windowThemes } from "#electron/window-options.js"
@@ -24,6 +25,7 @@ import { createEditorFixture, setTestTrainer, setTestWild } from "./map-fixture.
 import { readWild } from "#core/wild/encounters.js"
 import { setTestWorld } from "./world-fixture.js"
 import { setTestPokemon, setTestPokemonArtwork } from "./pokemon-fixture.js"
+import { createUpdateSimulation, updateFixture } from "./update-fixture.js"
 
 app.disableHardwareAcceleration()
 app.commandLine.appendSwitch("disable-renderer-backgrounding")
@@ -73,6 +75,13 @@ async function checkStudio(window: BrowserWindow) {
   base.fill(0, profile.typeChartStart, profile.typeChartStart + profile.typeCount ** 2 * 2)
   new DataView(base.buffer).setUint16(profile.typeChartStart + (10 * 19 + 12) * 2, 8192, true)
   let closeGuardShown = false
+  let updateAvailable = false
+  let installAttempted = false
+  registerUpdateCommands(window, "installer", {
+    checkForUpdates: async () => updateFixture(updateAvailable),
+    downloadUpdate: async () => ["installer.exe"],
+    quitAndInstall: () => { installAttempted = true },
+  })
   registerProject(window, {
     showSaveDialog: async options => ({ filePath: options.defaultPath === "pokemon-0001.zip" ? exportedPokemon :
       options.defaultPath === "item-0001.zip" ? exportedIcon : options.defaultPath?.endsWith(".gba") ? output : filename }),
@@ -1132,6 +1141,33 @@ async function checkStudio(window: BrowserWindow) {
     window.close()
     await new Promise(resolve => setTimeout(resolve, 350))
     if (!closeGuardShown || window.isDestroyed()) throw new Error("Unsaved project closed without confirmation")
+    updateAvailable = true
+    fs.appendFileSync(filename, "\n")
+    await window.webContents.executeJavaScript(`(async () => {
+      const waitFor = async condition => {
+        const deadline = performance.now() + 8000
+        while (!condition()) {
+          if (performance.now() > deadline) throw new Error("Update dialog timeout: " + condition)
+          await new Promise(resolve => setTimeout(resolve, 25))
+        }
+      }
+      const action = label => Array.from(document.querySelectorAll('.studio-update button')).find(button => button.textContent.trim() === label)
+      Array.from(document.querySelectorAll('.menu-trigger')).find(button => button.textContent.trim() === '帮助(H)').click()
+      await waitFor(() => document.querySelector('.menu-action'))
+      Array.from(document.querySelectorAll('.menu-action')).find(button => button.textContent.trim() === '检查更新…').click()
+      await waitFor(() => document.querySelector('.studio-update-notes')?.textContent === '更新测试')
+      action('立即下载').click()
+      await waitFor(() => action('稍后安装'))
+      action('稍后安装').click()
+      await waitFor(() => !document.querySelector('.studio-update'))
+      Array.from(document.querySelectorAll('.statusbar button')).find(button => button.textContent.includes('重启以完成更新')).click()
+      await waitFor(() => action('保存工程并重启'))
+      action('保存工程并重启').click()
+      await waitFor(() => document.querySelector('.studio-update-warning')?.textContent.includes('其他程序修改'))
+      action('稍后安装').click()
+      await waitFor(() => !document.querySelector('.studio-update'))
+    })()`)
+    if (installAttempted) throw new Error("Installer launched after a failed save")
     await window.webContents.executeJavaScript('window.dispatchEvent(new KeyboardEvent("keydown", { key: "z", ctrlKey: true }))')
     const clean = await window.webContents.executeJavaScript('document.querySelector(".statusbar").textContent.includes("已保存")')
     if (!clean) throw new Error("Undo did not restore saved revision")
@@ -1148,6 +1184,61 @@ async function checkStudio(window: BrowserWindow) {
     return shell
   } finally {
     fs.rmSync(directory, { recursive: true, force: true })
+  }
+}
+
+async function checkUpdateSimulation() {
+  const options = createWindowOptions()
+  options.webPreferences = { ...options.webPreferences, partition: "studio-update-smoke", backgroundThrottling: false }
+  const preview = new BrowserWindow(options)
+  const client = createUpdateSimulation(percent => service.progress(percent), 12)
+  const service = registerUpdateCommands(preview, "simulation", client)
+  registerWindowTheme(preview)
+  registerProject(preview)
+  try {
+    await preview.loadFile(appPaths.renderer)
+    await preview.webContents.executeJavaScript(`(async () => {
+      const waitFor = async condition => {
+        const deadline = performance.now() + 10000
+        while (!condition()) {
+          if (performance.now() > deadline) throw new Error("Update simulation timeout: " + condition)
+          await new Promise(resolve => setTimeout(resolve, 25))
+        }
+      }
+      const action = label => Array.from(document.querySelectorAll('.studio-update button')).find(button => button.textContent.trim() === label)
+      await waitFor(() => action('立即下载') && document.querySelector('.studio-update-notes')?.textContent.includes('本地模拟'))
+      action('立即下载').click()
+      const progress = () => document.querySelector('.studio-update [role="progressbar"]')
+      for (const threshold of [10, 55]) {
+        await waitFor(() => Number(progress()?.getAttribute('aria-valuenow')) >= threshold)
+        const track = progress()
+        const fill = track.firstElementChild
+        const percent = Number(track.getAttribute('aria-valuenow'))
+        const expected = track.clientWidth * percent / 100
+        if (!fill.clientHeight || !fill.clientWidth || Math.abs(fill.clientWidth - expected) > 1 ||
+          getComputedStyle(fill).backgroundColor === getComputedStyle(track).backgroundColor ||
+          !document.querySelector('.studio-update h2').textContent.includes(percent + '%')) {
+          throw new Error('Update progress bar does not match ' + percent + '%')
+        }
+      }
+      action('取消下载').click()
+      await waitFor(() => action('立即下载'))
+      action('立即下载').click()
+      await waitFor(() => action('后台下载'))
+      action('后台下载').click()
+      const ready = () => Array.from(document.querySelectorAll('.statusbar button')).find(button => button.textContent.includes('模拟重启'))
+      await waitFor(() => !document.querySelector('.studio-update') && ready())
+      ready().click()
+      await waitFor(() => action('模拟重启并安装'))
+      action('模拟重启并安装').click()
+      await waitFor(() => action('再次模拟'))
+      action('再次模拟').click()
+      await waitFor(() => action('跳过此版本'))
+      action('跳过此版本').click()
+      await waitFor(() => !document.querySelector('.studio-update') && !document.querySelector('.statusbar')?.textContent.includes('发现新版本'))
+    })()`)
+  } finally {
+    preview.destroy()
   }
 }
 
@@ -1243,6 +1334,7 @@ app.whenReady().then(async () => {
   })
 
   const result = await checkStudio(window)
+  if (!process.env.RB_STUDIO_URL) await checkUpdateSimulation()
   if (errors.length) {
     throw new Error(`Renderer errors: ${errors.join(" | ")}`)
   }

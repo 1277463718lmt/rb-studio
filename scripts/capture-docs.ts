@@ -3,6 +3,7 @@ import os from "node:os"
 import path from "node:path"
 import { app, BrowserWindow } from "electron"
 import { registerProject } from "#electron/ipc/project.js"
+import { registerUpdater } from "#electron/ipc/updater.js"
 import { registerWindowTheme } from "#electron/ipc/window-theme.js"
 import { appPaths } from "#electron/paths.js"
 import { createWindowOptions } from "#electron/window-options.js"
@@ -154,6 +155,7 @@ app.whenReady().then(async () => {
   const options = createWindowOptions({ width: 1440, height: 900, show: false })
   options.webPreferences = { ...options.webPreferences, partition: "studio-docs", backgroundThrottling: false }
   const window = new BrowserWindow(options)
+  registerUpdater(window, "disabled")
   const directory = await fs.mkdtemp(path.join(os.tmpdir(), "rb-studio-docs-"))
   const filename = path.join(directory, "Example.rbproj")
   try {

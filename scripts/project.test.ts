@@ -30,6 +30,8 @@ import { exportArtworkArchive, importArtworkArchive } from "#core/item/artwork-a
 import { encodeGameText, normalizeGameText } from "#core/text/game-text.js"
 import { createProjectFiles } from "#electron/services/project-files.js"
 import { createRecentProjects } from "#electron/services/recent-projects.js"
+import { createUpdater } from "#electron/services/updater.js"
+import { updateFixture } from "./update-fixture.js"
 import { setTestDescriptions, setTestItemIcon } from "./item-fixture.js"
 import { readWorld } from "#core/world/records.js"
 import { setTestWorld } from "./world-fixture.js"
@@ -42,6 +44,68 @@ import { exportPokemonArchive, importPokemonArchive } from "#core/pokemon/artwor
 import { setTestPokemon, setTestPokemonArtwork } from "./pokemon-fixture.js"
 
 const world = { stocks: [], encounters: {}, randomPool: [] }
+
+test("updater: serialize checks and downloads, cancel, retry and install only on request", async () => {
+  const changes: string[] = []
+  let downloads = 0
+  let installs = 0
+  const service = createUpdater("installer", {
+    checkForUpdates: async () => updateFixture(),
+    downloadUpdate: async token => {
+      downloads++
+      if (downloads === 1) return token!.createPromise<string[]>(() => undefined)
+      if (downloads === 2) throw new Error("offline")
+      return ["installer.exe"]
+    },
+    quitAndInstall: () => { installs++ },
+  }, state => changes.push(state.status), async () => assert.fail())
+  const { run } = service
+  await run("download")
+  await Promise.all([run("check"), run("check")])
+  assert.deepEqual(changes, ["checking", "available"])
+  const download = run("download")
+  service.progress(43.9)
+  assert.equal((await run("download")).percent, 43)
+  assert.equal((await run("check")).status, "downloading")
+  await run("install")
+  assert.equal(installs, 0)
+  await run("cancel")
+  assert.equal((await download).status, "available")
+  assert.equal((await run("download")).error, "DOWNLOAD_FAILED")
+  await run("check")
+  assert.equal((await run("download")).status, "downloaded")
+  assert.equal(installs, 0)
+  await Promise.all([run("install"), run("install")])
+  assert.equal(installs, 1)
+  service.installFailed()
+  assert.equal((await run("state")).error, "INSTALL_FAILED")
+})
+
+test("updater: disabled and portable builds cannot install, invalid releases cannot download", async () => {
+  let opened = 0
+  let result = updateFixture(false)
+  const client = {
+    checkForUpdates: async () => result,
+    downloadUpdate: async () => assert.fail(),
+    quitAndInstall: () => assert.fail(),
+  }
+  const disabled = createUpdater("disabled", client, () => assert.fail(), async () => assert.fail())
+  assert.equal((await disabled.run("check")).status, "idle")
+  const { run } = createUpdater("portable", client, () => undefined, async () => { opened++ })
+  assert.equal((await run("check")).status, "current")
+  result = updateFixture()
+  result.updateInfo.files[0]!.url = "wrong.exe"
+  assert.equal((await run("check")).error, "CHECK_FAILED")
+  await run("open-release")
+  assert.equal(opened, 0)
+  result = updateFixture()
+  assert.equal((await run("check")).release?.version, "0.2.0")
+  await run("download")
+  await run("install")
+  await run("open-release")
+  assert.equal(opened, 1)
+})
+
 const typeChart = Array<0>(361).fill(0)
 
 const change: PokemonStatChange = { id: 1, field: "hp", value: 100 }

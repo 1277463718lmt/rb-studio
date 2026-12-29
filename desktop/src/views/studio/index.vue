@@ -130,6 +130,8 @@
       :session="session"
       :notice="busy ? '正在处理工程…' : notice"
       :space-report="spaceReport"
+      :update-label="statusLabel"
+      @open-update="showUpdate"
       @open-overview="openOverview"
     />
 
@@ -152,6 +154,17 @@
     />
     <StudioGuideDialog v-model="guideVisible" />
     <StudioChangelogDialog v-model="changelogVisible" />
+    <StudioUpdateDialog
+      v-model="updateVisible"
+      :state="updateState"
+      :warning="updateWarning"
+      :preparing="preparing"
+      :busy="busy"
+      :dirty="Boolean(session?.dirty)"
+      @request="requestUpdate"
+      @skip="skipUpdate"
+      @install="installUpdate"
+    />
     <StudioAboutDialog v-model="aboutVisible" :runtime-label="runtimeLabel" />
   </div>
 </template>
@@ -173,8 +186,10 @@ import StudioStatusbar from "./components/studio-statusbar.vue"
 import StudioOverviewDialog from "./components/studio-overview-dialog.vue"
 import StudioGuideDialog from "./components/studio-guide-dialog.vue"
 import StudioChangelogDialog from "./components/studio-changelog-dialog.vue"
+import StudioUpdateDialog from "./components/studio-update-dialog.vue"
 import StudioAboutDialog from "./components/studio-about-dialog.vue"
 import { useProject } from "./composables/use-project"
+import { useUpdater } from "./composables/use-updater"
 import { useWorkspaceTabs } from "./composables/use-workspace-tabs"
 import "./style/index.scss"
 
@@ -198,12 +213,17 @@ const modules: [EditorModule, ...EditorModule[]] = [
 
 const { theme, toggleTheme } = useTheme()
 const {
-  session, busy, notice, changes, actions, history, recentProjects, spaceReport,
+  session, busy, notice, changes, actions, history, recentProjects, spaceReport, prepareInstall,
   edit, fillMoves, randomize, execute, openRecent, openDropped, removeRecent, clearRecent, refreshSpace,
 } = useProject(
   (moduleId, change) => switchModule(moduleId, change),
 )
 const { tabs, activeId, activeModule, activeModuleId, selectedId, generation, location, locate, select, switchModule, switchRecent, activate, keep, close } = useWorkspaceTabs(session, modules)
+
+const {
+  state: updateState, visible: updateVisible, warning: updateWarning, preparing, statusLabel,
+  check: checkUpdate, show: showUpdate, skip: skipUpdate, install: installUpdate, request: requestUpdate,
+} = useUpdater(prepareInstall)
 
 const recentMenuPrefix = "recent:"
 
@@ -262,6 +282,7 @@ const menus = computed<EditorMenu[]>(() => [
       { id: "guide", label: "使用指南", shortcut: "F1" },
       { id: "changelog", label: "更新日志" },
       { id: "help-separator", separator: true },
+      { id: "update", label: "检查更新…", reason: electronVersion ? "" : "请在桌面端检查更新" },
       { id: "about", label: "关于 RB Studio" },
     ],
   },
@@ -550,6 +571,10 @@ function handleMenuAction(item: MenuActionItem): void {
     changelogVisible.value = true
     return
   }
+  if (item.id === "update") {
+    checkUpdate()
+    return
+  }
   if (item.id === "about") {
     aboutVisible.value = true
     return
@@ -562,7 +587,7 @@ function handleShellPointerDown(event: PointerEvent): void {
 }
 
 function handleKeyDown(event: KeyboardEvent): void {
-  if (event.isComposing || event.defaultPrevented || changelogVisible.value) return
+  if (event.isComposing || event.defaultPrevented || changelogVisible.value || updateVisible.value) return
   if (event.key === "F1" && !event.ctrlKey && !event.metaKey && !event.altKey && !event.shiftKey) {
     event.preventDefault()
     if (!event.repeat) {
