@@ -30,7 +30,7 @@
       </div>
       <p v-if="state.status === 'simulated'">当前工程可继续编辑。点击「再次模拟」可重新体验更新流程。</p>
       <p v-else-if="notes" class="studio-update-notes" tabindex="0">{{ notes }}</p>
-      <p v-if="state.mode === 'portable' && state.status === 'available'">请在发布页下载便携版，退出后替换原来的 EXE 文件。</p>
+      <p v-if="state.mode === 'portable' && state.status === 'available'">便携版仅供本地测试。请在发布页下载安装版，或从源码重新构建便携版。</p>
       <p v-if="ready && busy">正在处理工程，请稍后安装。</p>
       <p v-else-if="ready && dirty">{{ simulation ? '确认后会将修改写入当前工程文件。' : '重启前将保存当前工程。选择稍后安装可继续编辑。' }}</p>
       <p v-if="warning" class="studio-update-warning" role="alert">{{ warning }}</p>

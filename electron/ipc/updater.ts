@@ -14,7 +14,7 @@ export function registerUpdateCommands(window: BrowserWindow, mode: UpdateMode, 
   const contents = window.webContents
   const service = createUpdater(mode, client, state => {
     if (!contents.isDestroyed()) contents.send("updater:changed:v1", state)
-  }, () => shell.openExternal("https://github.com/1277463718lmt/rb-studio-releases/releases/latest"))
+  }, () => shell.openExternal("https://github.com/1277463718lmt/rb-studio/releases/latest"))
 
   for (const command of updateCommands) {
     contents.ipc.handle(`updater:${command}:v1`, (event, ...args: unknown[]) => {
