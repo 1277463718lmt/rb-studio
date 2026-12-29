@@ -3,6 +3,7 @@ import os from "node:os"
 import path from "node:path"
 import { app, BrowserWindow } from "electron"
 import { registerProject } from "#electron/ipc/project.js"
+import { registerUpdater } from "#electron/ipc/updater.js"
 import { registerWindowTheme } from "#electron/ipc/window-theme.js"
 import { appPaths } from "#electron/paths.js"
 import { createWindowOptions } from "#electron/window-options.js"
@@ -103,6 +104,7 @@ async function capture(window: BrowserWindow) {
   `)
   await shot("workspace/overview-light", "await theme()")
   await shot("map/collision", "await theme(); click('[aria-label=\"碰撞 / 高度\"]')")
+  await shot("map/region", "click('.map-details nav button', '区域资料'); await wait(() => find('.region-browser'))", ".editor-area")
   await shot("map/connections", "click('.map-details nav button', '地图连接'); await wait(() => find('.connection-piece.current'))", ".editor-area")
   await shot("map/events", `
     await select('#0-17')
@@ -114,8 +116,8 @@ async function capture(window: BrowserWindow) {
     zoom.dispatchEvent(new Event('change'))
     await frame()
     find('.event-marker.active').scrollIntoView({ block: 'center', inline: 'center' })
-  `, ".editor-area")
-  await shot("map/script", "click('.event-panel button', '查看脚本'); await wait(() => find('.script-content'))", ".el-dialog")
+  `)
+  await shot("map/script", "click('.event-panel button', '查看脚本'); await wait(() => find('.script-content')); await wait(() => !find('.script-content').closest('.el-overlay').className.includes('enter')); await frame()", ".el-dialog:has(.script-content)")
   await run("click('.el-dialog__headerbtn'); await wait(() => !find('.script-content'))")
   await shot("trainer/overview", "click('.event-panel button', '编辑训练家队伍'); await wait(() => find('.trainer-party button'))")
   await shot("wild/overview", "await open('遭遇', '.wild-table'); await select('#0-17'); await wait(() => find('.wild-table tbody tr'))")
@@ -154,6 +156,7 @@ app.whenReady().then(async () => {
   const options = createWindowOptions({ width: 1440, height: 900, show: false })
   options.webPreferences = { ...options.webPreferences, partition: "studio-docs", backgroundThrottling: false }
   const window = new BrowserWindow(options)
+  registerUpdater(window, "disabled")
   const directory = await fs.mkdtemp(path.join(os.tmpdir(), "rb-studio-docs-"))
   const filename = path.join(directory, "Example.rbproj")
   try {

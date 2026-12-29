@@ -2,6 +2,7 @@ import path from "node:path"
 import { app, BrowserWindow, Menu, shell } from "electron"
 import { registerWindowTheme } from "./ipc/window-theme.js"
 import { registerProject } from "./ipc/project.js"
+import { registerUpdater } from "./ipc/updater.js"
 import { createRecentProjects } from "./services/recent-projects.js"
 import { appPaths } from "./paths.js"
 import { createWindowOptions } from "./window-options.js"
@@ -35,6 +36,7 @@ function createWindow() {
   mainWindow = window
   const recent = createRecentProjects(path.join(app.getPath("userData"), "recent-projects.json"))
   registerWindowTheme(window)
+  registerUpdater(window)
   registerProject(window, undefined, undefined, {
     recent,
     takePendingPath: () => {

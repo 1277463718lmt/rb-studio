@@ -12,6 +12,7 @@ import { encodeMoveName, moveOffset, readMoves } from "#core/move/moves.js"
 import { exportArtworkArchive, importArtworkArchive } from "#core/item/artwork-archive.js"
 import { packArtwork } from "#core/item/icon.js"
 import { registerWindowTheme } from "#electron/ipc/window-theme.js"
+import { registerUpdateCommands } from "#electron/ipc/updater.js"
 import { registerProject } from "#electron/ipc/project.js"
 import { appPaths } from "#electron/paths.js"
 import { createWindowOptions, windowThemes } from "#electron/window-options.js"
@@ -24,6 +25,7 @@ import { createEditorFixture, setTestTrainer, setTestWild } from "./map-fixture.
 import { readWild } from "#core/wild/encounters.js"
 import { setTestWorld } from "./world-fixture.js"
 import { setTestPokemon, setTestPokemonArtwork } from "./pokemon-fixture.js"
+import { createUpdateSimulation, updateFixture } from "./update-fixture.js"
 
 app.disableHardwareAcceleration()
 app.commandLine.appendSwitch("disable-renderer-backgrounding")
@@ -73,6 +75,13 @@ async function checkStudio(window: BrowserWindow) {
   base.fill(0, profile.typeChartStart, profile.typeChartStart + profile.typeCount ** 2 * 2)
   new DataView(base.buffer).setUint16(profile.typeChartStart + (10 * 19 + 12) * 2, 8192, true)
   let closeGuardShown = false
+  let updateAvailable = false
+  let installAttempted = false
+  registerUpdateCommands(window, "installer", {
+    checkForUpdates: async () => updateFixture(updateAvailable),
+    downloadUpdate: async () => ["installer.exe"],
+    quitAndInstall: () => { installAttempted = true },
+  })
   registerProject(window, {
     showSaveDialog: async options => ({ filePath: options.defaultPath === "pokemon-0001.zip" ? exportedPokemon :
       options.defaultPath === "item-0001.zip" ? exportedIcon : options.defaultPath?.endsWith(".gba") ? output : filename }),
@@ -88,6 +97,7 @@ async function checkStudio(window: BrowserWindow) {
     maps: readMaps(createEditorFixture()), wild: readWild(new DataView(base.buffer)),
     trainers: [readTrainer(new DataView(base.buffer), 1), { ...readTrainer(new DataView(base.buffer), 1), name: "Bob" }],
     trainerPortraits: readTrainerPortraits(new DataView(base.buffer)),
+    sprites: [{ width: 16, height: 32, pixels: new Uint8ClampedArray(16 * 32 * 4).fill(255, 11 * 16 * 4, 31 * 16 * 4) }],
   }))
   try {
     const shell = await checkShell(window)
@@ -101,7 +111,8 @@ async function checkStudio(window: BrowserWindow) {
           await new Promise(resolve => setTimeout(resolve, 25))
         }
       }
-      const shortcut = key => window.dispatchEvent(new KeyboardEvent("keydown", { key, ctrlKey: true }))
+      const shortcut = (key, shiftKey = false) => window.dispatchEvent(new KeyboardEvent("keydown", { key, ctrlKey: true, shiftKey }))
+      const redo = () => shortcut("Z", true)
       const status = text => document.querySelector(".statusbar").textContent.includes(text)
       const fileAction = async label => {
         document.querySelector('.menu-trigger').click()
@@ -351,6 +362,9 @@ async function checkStudio(window: BrowserWindow) {
       shortcut('z')
       await waitFor(() => dexDescription()?.value === 'An electric mouse.')
       shortcut('y')
+      await settleStyles()
+      if (dexDescription()?.value !== 'An electric mouse.') throw new Error('Ctrl+Y should not redo project changes')
+      redo()
       await waitFor(() => dexDescription()?.value === 'One\\nTwo')
       resetField(dexDescription())
       await waitFor(() => status('2 处修改') && dexDescription()?.value === 'An electric mouse.')
@@ -517,8 +531,30 @@ async function checkStudio(window: BrowserWindow) {
       const brushButton = () => document.querySelector('.map-toolbar [aria-label="绘制图块"]')
       const activeBrush = () => document.querySelector('.map-library-sheet [aria-pressed="true"]')?.getAttribute('aria-label')
       await waitFor(() => document.querySelector('.inspector .map-library')?.clientHeight && activeBrush() === '选择图块 #0')
+      const libraryTile = id => document.querySelector('.map-library [aria-label="选择图块 #' + id + '"]')
+      const chosenTiles = () => Array.from(document.querySelectorAll('.map-library-sheet [aria-pressed="true"]'), tile => tile.title).join(',')
+      if (document.querySelector('.map-library [aria-label="缩略图大小"]')) throw new Error('Unexpected tile size control')
+      const extendBrush = id => libraryTile(id).dispatchEvent(new MouseEvent('click', { bubbles: true, shiftKey: true }))
+      if (document.querySelectorAll('.map-library-sheet').length !== 1 || document.querySelector('.map-library .tree-heading')) {
+        throw new Error('Expected one continuous tile library')
+      }
+      libraryTile(0).click()
+      extendBrush(520)
+      await waitFor(() => chosenTiles() === '图块 #0,图块 #512,图块 #519,图块 #520')
+      libraryTile(512).click()
+      await waitFor(() => chosenTiles() === '图块 #512')
+      extendBrush(521)
+      await waitFor(() => document.querySelector('.map-pattern')?.textContent.includes('2 × 2'))
+      extendBrush(522)
+      libraryTile(522).closest('.map-library-sheet').dispatchEvent(new MouseEvent('mouseleave'))
+      await waitFor(() => document.querySelector('.map-pattern')?.textContent.includes('3 × 2'))
+      const stampPreview = document.querySelector('.map-pattern canvas')
+      if (stampPreview.width !== 48 || stampPreview.height !== 32 || !libraryTile(522).matches('.edge-right.edge-bottom') ||
+          chosenTiles() !== '图块 #512,图块 #513,图块 #514,图块 #520,图块 #521,图块 #522') {
+        throw new Error('The active stamp should retain its six tiles, outline and 3 × 2 preview')
+      }
       document.querySelector('.map-library [aria-label="选择图块 #512"]').click()
-      await waitFor(() => activeBrush() === '选择图块 #512' && brushButton().getAttribute('aria-pressed') === 'true')
+      await waitFor(() => chosenTiles() === '图块 #512' && !document.querySelector('.map-pattern') && brushButton().getAttribute('aria-pressed') === 'true')
       document.querySelector('.map-library [aria-label="选择图块 #0"]').click()
       await waitFor(() => activeBrush() === '选择图块 #0')
       document.querySelector('.map-readout button').click()
@@ -528,22 +564,22 @@ async function checkStudio(window: BrowserWindow) {
       brushButton().click()
       await waitFor(() => document.querySelector('.map-library')?.clientWidth && activeBrush() === '选择图块 #512')
       const collisionTool = () => document.querySelector('.map-toolbar [aria-label="碰撞 / 高度"]')
-      const collisionBrush = () => document.querySelector('.map-collision-columns [aria-pressed="true"]')?.getAttribute('aria-label')
       collisionTool().click()
       await waitFor(() => document.querySelector('.inspector .map-collision')?.clientWidth && !document.querySelector('.map-library').clientWidth)
-      for (const label of ['可通行', '不可通行']) {
-        const options = document.querySelectorAll('.map-collision-columns [aria-label^="' + label + '，"]')
-        if (options.length !== 16 || Array.from(options).some((button, height) => Number(button.textContent) !== height)) {
-          throw new Error('Incomplete collision heights: ' + label)
-        }
-      }
-      await waitFor(() => !collisionBrush() && document.querySelector('.map-collision-status').textContent.includes('原始碰撞值 2'))
-      document.querySelector('.map-collision [aria-label="可通行，高度 15"]').click()
-      await waitFor(() => collisionBrush() === '可通行，高度 15')
-      document.querySelector('.map-collision [aria-label="不可通行，高度 0"]').click()
-      await waitFor(() => collisionBrush() === '不可通行，高度 0')
+      if (document.querySelectorAll('.map-heights button').length !== 16) throw new Error('Incomplete collision heights')
+      await waitFor(() => document.querySelector('.map-collision-status').textContent.includes('原始碰撞值 2'))
+      const paintAction = label => Array.from(document.querySelectorAll('.map-modes button')).find(button => button.textContent.trim() === label)
+      paintAction('仅高度').click()
+      await waitFor(() => paintAction('可通行').disabled)
+      document.querySelector('.map-heights [aria-label="高度 15"]').click()
+      await waitFor(() => document.querySelector('.map-collision-status').textContent.includes('高度 15'))
+      paintAction('同时').click()
+      await waitFor(() => !paintAction('不可通行').disabled)
+      paintAction('不可通行').click()
+      document.querySelector('.map-heights [aria-label="高度 0"]').click()
+      await waitFor(() => document.querySelector('.map-collision-status').textContent.includes('不可通行 · 高度 0'))
       document.querySelector('.map-readout button').click()
-      await waitFor(() => !collisionBrush() && document.querySelector('.map-readout').textContent.includes('原始碰撞值 2') && status('1 处修改'))
+      await waitFor(() => document.querySelector('.map-readout').textContent.includes('原始碰撞值 2') && status('1 处修改'))
       document.querySelector('.map-inspector-tabs button:first-child').click()
       await waitFor(() => document.querySelector('.map-library')?.clientWidth && collisionTool().getAttribute('aria-pressed') === 'false')
       document.querySelector('.map-inspector-tabs button:nth-child(2)').click()
@@ -558,8 +594,12 @@ async function checkStudio(window: BrowserWindow) {
       document.querySelector('.map-inspector-tabs button:first-child').click()
       document.querySelector('.map-toolbar [aria-label="网格"]').click()
       const zoomControl = document.querySelector('[aria-label="地图缩放"]')
+      const fitIcon = () => document.querySelector('.map-zoom > [data-icon="map-fit"]')
+      if (!zoomControl.querySelector('option[value="0"][aria-label="适应窗口"] [data-icon="map-fit"]')) {
+        throw new Error('Missing fit-to-window option icon')
+      }
       choose(zoomControl, '2')
-      await waitFor(() => document.querySelector('.map-sheet.show-grid') && mapCanvas().clientWidth === 960)
+      await waitFor(() => !fitIcon() && document.querySelector('.map-sheet.show-grid') && mapCanvas().clientWidth === 960)
       await settleStyles()
       const bounds = mapCanvas().getBoundingClientRect()
       const clientX = Math.round(bounds.left + 320)
@@ -588,7 +628,7 @@ async function checkStudio(window: BrowserWindow) {
       zoomKey('-')
       await waitFor(() => zoomControl.value === '2')
       zoomKey('0')
-      await waitFor(() => zoomControl.value === '0' && mapCanvas().clientWidth < 960)
+      await waitFor(() => zoomControl.value === '0' && fitIcon()?.clientWidth && mapCanvas().clientWidth < 960)
       if (!document.querySelector('.map-readout').textContent.includes('图块 #512')) throw new Error('Zoom changed map selection')
       doubleClick(document.querySelector('.map-tree .explorer-resource.active'))
       choose(zoomControl, '3')
@@ -609,16 +649,28 @@ async function checkStudio(window: BrowserWindow) {
       }
       document.querySelector('.map-details nav button:last-of-type').click()
       await waitFor(() => document.querySelector('.map-information button') && !document.querySelector('.map-library') && document.querySelector('.map-properties')?.clientWidth)
-      choose(document.querySelector('.map-metadata select'), '3')
-      await waitFor(() => status('2 处修改') && document.querySelector('.map-properties dd:nth-of-type(4)').textContent === '#3')
+      const weatherSelect = document.querySelector('.region-weather select')
+      const weatherIcon = () => document.querySelector('.region-weather > .app-icon')
+      const weatherBounds = weatherIcon().getBoundingClientRect()
+      if (document.elementFromPoint(weatherBounds.left + weatherBounds.width / 2, weatherBounds.top + weatherBounds.height / 2) !== weatherSelect ||
+          weatherSelect.querySelectorAll('option .app-icon').length !== weatherSelect.options.length ||
+          !weatherSelect.querySelector('option[value="5"] [data-icon="weather-rain"]') || !weatherSelect.querySelector('option[value="6"] [data-icon="weather-cloud"]')) {
+        throw new Error('Expected clickable inline weather icon and matching icons in the dropdown')
+      }
+      choose(weatherSelect, '3')
+      await waitFor(() => status('2 处修改') && weatherIcon().dataset.icon === 'weather-rain' && document.querySelector('.map-properties dd:nth-of-type(4)').textContent === '#3')
       shortcut('z')
-      await waitFor(() => status('1 处修改') && document.querySelector('.map-metadata select').value === '0')
-      document.querySelector('.map-information button').click()
+      await waitFor(() => status('1 处修改') && weatherSelect.value === '0' && weatherIcon().dataset.icon === 'weather-cloud')
+      document.querySelector('.region-browser button').click()
       await waitFor(() => !mapSearch.value && selected() === "石之洞窟1F" && status("1 处修改"))
       if (!document.querySelector('.map-properties')) throw new Error("Missing map details")
       document.querySelector('.map-details nav button:nth-child(2)').click()
       await waitFor(() => document.querySelectorAll('.wild-table tbody tr').length === 12)
-      document.querySelector('.wild-heading button').click()
+      if (document.querySelector('.wild-editor .wild-heading, .wild-editor .wild-context-bar strong')) {
+        throw new Error('Embedded encounters should not repeat the map heading')
+      }
+      document.querySelector('.wild-kinds .wild-actions button').click()
+      document.querySelector('.wild-replace').click()
       await waitFor(() => document.querySelector('.wild-batch'))
       if (document.querySelector('.wild-batch').textContent.includes('随机化非空槽位')) throw new Error('Wild randomization should be hidden')
       await pick(document.querySelector('.wild-batch [aria-label="原物种"]'), '0001')
@@ -628,25 +680,33 @@ async function checkStudio(window: BrowserWindow) {
       await waitFor(() => status('2 处修改') && document.querySelector('.wild-table .changed'))
       shortcut('z')
       await waitFor(() => status('1 处修改') && !document.querySelector('.wild-table .changed'))
-      document.querySelector('.wild-heading button').click()
+      document.querySelector('.wild-kinds .wild-actions button').click()
+      document.querySelector('.wild-replace').click()
       document.querySelector('.wild-kinds button:nth-child(2)').click()
       await waitFor(() => document.querySelector('.wild-empty'))
+      const wildHint = document.querySelector('.wild-empty strong [title]')
+      if (!wildHint?.querySelector('[data-icon="info-small"]') || !wildHint.title.includes('5 个固定槽位') || document.querySelector('.wild-empty').textContent.includes('固定槽位')) {
+        throw new Error('Expected the wild encounter slot instructions only in the info tooltip')
+      }
       await pick(document.querySelector('.wild-empty .pokemon-choice'), 'Test1233')
       document.querySelector('.wild-empty .editor-action').click()
       await waitFor(() => document.querySelectorAll('.wild-table tbody tr').length === 5 && status('2 处修改'))
-      document.querySelector('.wild-heading button:last-child').click()
+      document.querySelector('.wild-kinds .wild-actions button:last-child').click()
       await waitFor(() => document.querySelector('.wild-filters') && document.querySelectorAll('.wild-table tbody tr').length === 5)
       enterText(document.querySelector('[aria-label="搜索遭遇"]'), 'Test1233')
       await waitFor(() => document.querySelectorAll('.map-tree .explorer-resource').length === 1)
       document.querySelector('.map-tree .explorer-resource').click()
       await waitFor(() => document.querySelector('.wild-table .located'))
-      document.querySelector('.wild-table .wild-delete').click()
+      document.querySelector('[aria-label="更多遭遇操作"]').click()
+      document.querySelector('.wild-remove-type').click()
       await waitFor(() => document.querySelector('.wild-empty') && status('1 处修改'))
       shortcut('z')
       await waitFor(() => document.querySelectorAll('.wild-table tbody tr').length === 5 && status('2 处修改'))
-      document.querySelector('.wild-controls .wild-delete').click()
+      document.querySelector('[aria-label="更多遭遇操作"]').click()
+      document.querySelector('.wild-remove-map').click()
       await waitFor(() => document.querySelector('.wild-empty') && status('2 处修改'))
-      document.querySelector('.wild-controls .wild-link').click()
+      document.querySelector('[aria-label="更多遭遇操作"]').click()
+      document.querySelector('.wild-restore-map').click()
       await waitFor(() => status('1 处修改'))
       window.confirm = originalConfirm
       document.querySelector('.wild-heading button:last-child').click()
@@ -697,11 +757,54 @@ async function checkStudio(window: BrowserWindow) {
       await waitFor(() => status('1 处修改') && teamSize() === 1)
       document.querySelector('.trainer-links button').click()
       await waitFor(() => document.querySelector('.event-marker.active.trainer') && tab().includes('#0-0'))
+      const battleBadge = () => document.querySelector('.event-marker.active.trainer [data-icon="event-battle"]')
+      if (!battleBadge()) throw new Error('Missing B marker for a trainer without a sprite')
+      for (const theme of ["light", "dark"]) {
+        root.dataset.theme = theme
+        await settleStyles()
+        const badge = battleBadge()
+        if (getComputedStyle(badge.parentElement).backgroundColor !== 'rgb(220, 38, 38)' || getComputedStyle(badge).backgroundColor !== 'rgb(255, 255, 255)') {
+          throw new Error('Expected a white B on a red trainer marker in ' + theme + ' mode')
+        }
+      }
+      root.dataset.theme = originalTheme
+      const graphicInput = document.querySelector('.event-graphic input')
+      graphicInput.value = '0'
+      graphicInput.dispatchEvent(new Event('change', { bubbles: true }))
+      await waitFor(() => document.querySelector('.event-marker.active.trainer canvas') && !document.querySelector('.event-marker.active .event-badge'))
+      const graphicButton = document.querySelector('.event-graphic button')
+      if (!graphicButton.querySelector('canvas') || graphicButton.textContent.trim() || graphicInput.offsetTop !== graphicButton.offsetTop) {
+        throw new Error('Expected a single graphic number with an inline sprite preview')
+      }
+      const spriteBounds = graphicButton.querySelector('canvas').getBoundingClientRect()
+      const arrowBounds = graphicButton.querySelector('.app-icon').getBoundingClientRect()
+      const visibleCenter = spriteBounds.top + spriteBounds.height * 21 / 32
+      if (Math.abs(visibleCenter - arrowBounds.top - arrowBounds.height / 2) > 0.5) {
+        throw new Error('Expected visible sprite pixels to be centered beside the picker arrow')
+      }
+      shortcut('z')
+      await waitFor(() => battleBadge() && status('1 处修改'))
+      graphicButton.click()
+      await waitFor(() => document.querySelector('.event-sprites button')?.clientHeight)
+      document.querySelector('.event-sprites button').click()
+      await waitFor(() => graphicInput.value === '0' && graphicButton.querySelector('canvas') && !document.querySelector('.event-sprites')?.clientHeight)
+      shortcut('z')
+      await waitFor(() => battleBadge() && status('1 处修改'))
       const action = (container, label) => Array.from(document.querySelectorAll(container + ' button')).find(button => button.textContent.trim() === label)
+      const eventRow = () => document.querySelector('.event-list button[aria-pressed="true"]')
+      if (!document.querySelector('.inspector .event-panel') || !eventRow()) throw new Error('Missing event inspector or selection')
+      const initialPosition = eventRow().textContent
+      eventRow().dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowRight', bubbles: true }))
+      await waitFor(() => eventRow().textContent !== initialPosition && status('2 处修改'))
+      shortcut('z')
+      await waitFor(() => eventRow().textContent === initialPosition && status('1 处修改'))
+      eventRow().dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, clientX: 350, clientY: 400 }))
+      await waitFor(() => action('.context-popup:popover-open', '编辑训练家队伍'))
+      document.querySelector('.context-popup:popover-open').hidePopover()
       action('.event-panel', '用模板').click()
       await waitFor(() => document.querySelector('.el-dialog .trainer-fields select'))
       choose(document.querySelector('.el-dialog .trainer-fields select'), 'battle')
-      await waitFor(() => document.querySelectorAll('.el-dialog .trainer-fields select').length === 2)
+      await waitFor(() => document.querySelector('.el-dialog [aria-label="模板训练家"]'))
       action('.el-dialog', '创建对象').click()
       await waitFor(() => status('2 处修改') && document.querySelectorAll('.event-marker.trainer').length === 2)
       shortcut('z')
@@ -715,7 +818,94 @@ async function checkStudio(window: BrowserWindow) {
       action('.map-details nav', '地图连接').click()
       await waitFor(() => document.querySelector('.connection-piece.current'))
       action('.map-links', '新增连接').click()
+      await waitFor(() => action('.map-add-link', '确认新增') && status('1 处修改'))
+      const draftDirection = document.querySelector('.map-add-link .connection-direction select')
+      if (draftDirection.querySelectorAll('option .app-icon').length !== 6) throw new Error('Missing direction option icons')
+      choose(draftDirection, '5')
+      await waitFor(() => draftDirection.parentElement.querySelector(':scope > [data-icon="map-depth"]'))
+      action('.map-add-link', '取消').click()
+      await waitFor(() => !document.querySelector('.map-add-link')?.clientHeight && status('1 处修改'))
+      action('.map-links', '新增连接').click()
+      await waitFor(() => action('.map-add-link', '确认新增')?.clientHeight)
+      action('.map-add-link', '确认新增').click()
       await waitFor(() => status('2 处修改') && document.querySelectorAll('.connection-piece').length === 2)
+      const mainCanvas = document.querySelector('.connection-piece.current canvas')
+      const eastCanvas = document.querySelector('.connection-piece:not(.current) canvas')
+      if (mainCanvas.width !== 480 || mainCanvas.height !== 320 || eastCanvas.width !== 48 || eastCanvas.height !== 320) {
+        throw new Error('Expected a full 30 × 20 map and a 3 × 20 eastern strip')
+      }
+      const eastPiece = eastCanvas.closest('.connection-piece')
+      if (Array.from(document.querySelectorAll('.connection-piece')).some(piece => piece.textContent.trim())) {
+        throw new Error('Map previews should not overlay labels on tiles')
+      }
+      const eastSeam = eastPiece.querySelector('.connection-seam.left')
+      if (!eastSeam || getComputedStyle(eastSeam).borderWidth !== '0px 0px 0px 2px' || getComputedStyle(mainCanvas).filter !== 'none') {
+        throw new Error('Expected a straight left seam without end ticks and an undimmed main map')
+      }
+      const linkRow = document.querySelector('.connection-row')
+      const directionSelect = linkRow.querySelector('.connection-direction select')
+      const directionIcon = linkRow.querySelector('.connection-direction > .app-icon')
+      await waitFor(() => {
+        const bounds = directionIcon.getBoundingClientRect()
+        return document.elementFromPoint(bounds.left + bounds.width / 2, bounds.top + bounds.height / 2) === directionSelect
+      })
+      linkRow.dispatchEvent(new MouseEvent('mouseenter'))
+      await waitFor(() => eastPiece.classList.contains('highlighted') && getComputedStyle(eastCanvas).filter === 'none')
+      linkRow.dispatchEvent(new MouseEvent('mouseleave'))
+      await waitFor(() => getComputedStyle(eastCanvas).filter === 'brightness(0.6)')
+      eastPiece.dispatchEvent(new MouseEvent('mouseenter'))
+      await waitFor(() => linkRow.classList.contains('highlighted') && document.querySelector('.connection-target').textContent === eastPiece.title)
+      eastPiece.dispatchEvent(new MouseEvent('mouseleave'))
+      const [gridToggle, seamToggle] = document.querySelectorAll('.connection-toolbar button')
+      gridToggle.click()
+      seamToggle.click()
+      await waitFor(() => document.querySelector('.connection-sheet.show-grid') && !document.querySelector('.connection-seam'))
+      if (getComputedStyle(eastCanvas).filter !== 'none') throw new Error('Seamless preview should restore neighbour brightness')
+      seamToggle.click()
+      gridToggle.click()
+      await waitFor(() => eastPiece.querySelector('.connection-seam.left'))
+      const linksPanel = document.querySelector('.connection-panel')
+      const linksDivider = document.querySelector('.connection-splitter')
+      const originalHeight = linksPanel.clientHeight
+      linksDivider.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowUp' }))
+      await waitFor(() => linksPanel.clientHeight > originalHeight)
+      linksDivider.dispatchEvent(new MouseEvent('dblclick'))
+      await waitFor(() => linksPanel.clientHeight === originalHeight)
+      const linkZoom = document.querySelector('.connection-toolbar [aria-label="地图连接缩放"]')
+      const linkStage = document.querySelector('.connection-stage')
+      const linkSheet = document.querySelector('.connection-sheet')
+      const fitsStage = () => linkSheet.clientWidth <= linkStage.clientWidth && linkSheet.clientHeight <= linkStage.clientHeight
+      await waitFor(() => linkZoom.value === '0' && fitsStage())
+      choose(linkZoom, '2')
+      await waitFor(() => mainCanvas.clientWidth === 960 && eastCanvas.clientWidth === 96 && linksPanel.clientHeight === originalHeight)
+      eastPiece.setPointerCapture = () => {}
+      eastPiece.dispatchEvent(new PointerEvent('pointerdown', { button: 0, clientY: 100, bubbles: true }))
+      eastPiece.dispatchEvent(new PointerEvent('pointermove', { clientY: 132, bubbles: true }))
+      await waitFor(() => document.querySelector('.connection-target').textContent.includes('偏移 1 ·'))
+      eastPiece.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }))
+      delete eastPiece.setPointerCapture
+      await waitFor(() => eastCanvas.clientHeight === 640 && !document.querySelector('.connection-target').textContent.includes('偏移'))
+      const linkBounds = linkStage.getBoundingClientRect()
+      linkStage.dispatchEvent(new WheelEvent('wheel', { deltaY: 100, clientX: linkBounds.left + 100, clientY: linkBounds.top + 100, cancelable: true }))
+      await waitFor(() => linkZoom.value === '1.5' && mainCanvas.clientWidth === 720 && eastCanvas.clientWidth === 72)
+      linkStage.dispatchEvent(new KeyboardEvent('keydown', { key: '0' }))
+      await waitFor(() => linkZoom.value === '0' && fitsStage() && linksPanel.clientHeight === originalHeight)
+      const [outgoingTab, incomingTab] = document.querySelectorAll('.connection-bar > button')
+      incomingTab.click()
+      await waitFor(() => document.querySelector('.connection-head.inbound') && !document.querySelector('.connection-add'))
+      outgoingTab.click()
+      await waitFor(() => document.querySelector('.connection-row .connection-map'))
+      document.querySelector('.connection-row [aria-label="更多操作"]').click()
+      await waitFor(() => document.querySelector('.connection-menu:popover-open'))
+      document.querySelector('.connection-menu:popover-open').hidePopover()
+      const targetButton = document.querySelector('.connection-row .connection-map')
+      targetButton.click()
+      await waitFor(() => document.querySelector('.world-picker input:focus'))
+      const targetSearch = document.querySelector('.world-picker input')
+      enterText(targetSearch, targetButton.querySelector('small').textContent)
+      await waitFor(() => document.querySelector('.world-options button small')?.textContent === targetSearch.value)
+      document.querySelector('.world-options button').click()
+      await waitFor(() => !document.querySelector('.world-picker'))
       shortcut('z')
       await waitFor(() => status('1 处修改') && document.querySelectorAll('.connection-piece').length === 1)
       await openModule("商店编辑器")
@@ -981,7 +1171,7 @@ async function checkStudio(window: BrowserWindow) {
       }
       shortcut("z")
       await waitFor(() => fling()?.value === "45" && status("2 处修改"))
-      shortcut("y")
+      redo()
       await waitFor(() => fling()?.value === "80" && status("3 处修改"))
       const nameInput = () => document.querySelector('.item-fields input[aria-label="名称"]')
       const description = () => document.querySelector('.item-fields textarea[aria-label="描述"]')
@@ -995,13 +1185,13 @@ async function checkStudio(window: BrowserWindow) {
       await waitFor(() => tab() === "New Ball" && selected() === "New Ball")
       shortcut("z")
       await waitFor(() => tab() === "精灵球" && selected() === "精灵球" && nameInput()?.value === "Poké Ball")
-      shortcut("y")
+      redo()
       await waitFor(() => tab() === "New Ball" && selected() === "New Ball" && nameInput()?.value === "New Ball")
       enterText(description(), "New text!\\nSecond line.")
       await waitFor(() => status("5 处修改"))
       shortcut("z")
       await waitFor(() => description()?.value === "A\\nB")
-      shortcut("y")
+      redo()
       await waitFor(() => description()?.value === "New text!\\nSecond line.")
       document.querySelector('.activity-item[title="技能编辑器"]').click()
       await waitFor(() => power()?.value === "40")
@@ -1092,11 +1282,21 @@ async function checkStudio(window: BrowserWindow) {
       Array.from(document.querySelectorAll('.menu-action')).find(button => button.textContent.trim() === '更新日志').click()
       await waitFor(() => document.querySelector('.changelog-dialog')?.clientWidth)
       const changelog = document.querySelector('.changelog-dialog')
-      if (!changelog.textContent.includes('0.1.0') || document.querySelector('.guide-dialog')?.clientWidth) {
+      const version = ${JSON.stringify(process.env.npm_package_version ?? "0.9.0")}
+      if (!changelog.textContent.includes(version) || !changelog.textContent.includes('0.1.0') || document.querySelector('.guide-dialog')?.clientWidth) {
         throw new Error('Expected a separate changelog dialog with version history')
       }
       changelog.closest('.el-dialog').querySelector('.el-dialog__headerbtn').click()
       await waitFor(() => !document.querySelector('.changelog-dialog'))
+      helpMenu.click()
+      await waitFor(() => document.querySelector('.menu-action'))
+      Array.from(document.querySelectorAll('.menu-action')).find(button => button.textContent.trim() === '关于 RB Studio').click()
+      await waitFor(() => document.querySelector('.about-dialog')?.clientWidth)
+      const about = document.querySelector('.about-dialog')
+      const label = version.startsWith('0.') ? version + ' · 内测版' : version
+      if (!about.textContent.includes(label)) throw new Error('Unexpected application version')
+      about.closest('.el-dialog').querySelector('.el-dialog__headerbtn').click()
+      await waitFor(() => !document.querySelector('.about-dialog')?.clientWidth)
     })()`)
     await checkTheme(window, "dark")
     if (importArtworkArchive(fs.readFileSync(exportedIcon)) !== replacement) throw new Error("Unexpected icon ZIP export")
@@ -1132,6 +1332,33 @@ async function checkStudio(window: BrowserWindow) {
     window.close()
     await new Promise(resolve => setTimeout(resolve, 350))
     if (!closeGuardShown || window.isDestroyed()) throw new Error("Unsaved project closed without confirmation")
+    updateAvailable = true
+    fs.appendFileSync(filename, "\n")
+    await window.webContents.executeJavaScript(`(async () => {
+      const waitFor = async condition => {
+        const deadline = performance.now() + 8000
+        while (!condition()) {
+          if (performance.now() > deadline) throw new Error("Update dialog timeout: " + condition)
+          await new Promise(resolve => setTimeout(resolve, 25))
+        }
+      }
+      const action = label => Array.from(document.querySelectorAll('.studio-update button')).find(button => button.textContent.trim() === label)
+      Array.from(document.querySelectorAll('.menu-trigger')).find(button => button.textContent.trim() === '帮助(H)').click()
+      await waitFor(() => document.querySelector('.menu-action'))
+      Array.from(document.querySelectorAll('.menu-action')).find(button => button.textContent.trim() === '检查更新…').click()
+      await waitFor(() => document.querySelector('.studio-update-notes')?.textContent === '更新测试')
+      action('立即下载').click()
+      await waitFor(() => action('稍后安装'))
+      action('稍后安装').click()
+      await waitFor(() => !document.querySelector('.studio-update'))
+      Array.from(document.querySelectorAll('.statusbar button')).find(button => button.textContent.includes('重启以完成更新')).click()
+      await waitFor(() => action('保存工程并重启'))
+      action('保存工程并重启').click()
+      await waitFor(() => document.querySelector('.studio-update-warning')?.textContent.includes('其他程序修改'))
+      action('稍后安装').click()
+      await waitFor(() => !document.querySelector('.studio-update'))
+    })()`)
+    if (installAttempted) throw new Error("Installer launched after a failed save")
     await window.webContents.executeJavaScript('window.dispatchEvent(new KeyboardEvent("keydown", { key: "z", ctrlKey: true }))')
     const clean = await window.webContents.executeJavaScript('document.querySelector(".statusbar").textContent.includes("已保存")')
     if (!clean) throw new Error("Undo did not restore saved revision")
@@ -1148,6 +1375,61 @@ async function checkStudio(window: BrowserWindow) {
     return shell
   } finally {
     fs.rmSync(directory, { recursive: true, force: true })
+  }
+}
+
+async function checkUpdateSimulation() {
+  const options = createWindowOptions()
+  options.webPreferences = { ...options.webPreferences, partition: "studio-update-smoke", backgroundThrottling: false }
+  const preview = new BrowserWindow(options)
+  const client = createUpdateSimulation(percent => service.progress(percent), 12)
+  const service = registerUpdateCommands(preview, "simulation", client)
+  registerWindowTheme(preview)
+  registerProject(preview)
+  try {
+    await preview.loadFile(appPaths.renderer)
+    await preview.webContents.executeJavaScript(`(async () => {
+      const waitFor = async condition => {
+        const deadline = performance.now() + 10000
+        while (!condition()) {
+          if (performance.now() > deadline) throw new Error("Update simulation timeout: " + condition)
+          await new Promise(resolve => setTimeout(resolve, 25))
+        }
+      }
+      const action = label => Array.from(document.querySelectorAll('.studio-update button')).find(button => button.textContent.trim() === label)
+      await waitFor(() => action('立即下载') && document.querySelector('.studio-update-notes')?.textContent.includes('本地模拟'))
+      action('立即下载').click()
+      const progress = () => document.querySelector('.studio-update [role="progressbar"]')
+      for (const threshold of [10, 55]) {
+        await waitFor(() => Number(progress()?.getAttribute('aria-valuenow')) >= threshold)
+        const track = progress()
+        const fill = track.firstElementChild
+        const percent = Number(track.getAttribute('aria-valuenow'))
+        const expected = track.clientWidth * percent / 100
+        if (!fill.clientHeight || !fill.clientWidth || Math.abs(fill.clientWidth - expected) > 1 ||
+          getComputedStyle(fill).backgroundColor === getComputedStyle(track).backgroundColor ||
+          !document.querySelector('.studio-update h2').textContent.includes(percent + '%')) {
+          throw new Error('Update progress bar does not match ' + percent + '%')
+        }
+      }
+      action('取消下载').click()
+      await waitFor(() => action('立即下载'))
+      action('立即下载').click()
+      await waitFor(() => action('后台下载'))
+      action('后台下载').click()
+      const ready = () => Array.from(document.querySelectorAll('.statusbar button')).find(button => button.textContent.includes('模拟重启'))
+      await waitFor(() => !document.querySelector('.studio-update') && ready())
+      ready().click()
+      await waitFor(() => action('模拟重启并安装'))
+      action('模拟重启并安装').click()
+      await waitFor(() => action('再次模拟'))
+      action('再次模拟').click()
+      await waitFor(() => action('跳过此版本'))
+      action('跳过此版本').click()
+      await waitFor(() => !document.querySelector('.studio-update') && !document.querySelector('.statusbar')?.textContent.includes('发现新版本'))
+    })()`)
+  } finally {
+    preview.destroy()
   }
 }
 
@@ -1243,6 +1525,7 @@ app.whenReady().then(async () => {
   })
 
   const result = await checkStudio(window)
+  if (!process.env.RB_STUDIO_URL) await checkUpdateSimulation()
   if (errors.length) {
     throw new Error(`Renderer errors: ${errors.join(" | ")}`)
   }

@@ -132,6 +132,13 @@
   --action-foreground: #ffffff;
   --map-passable: #22c55e;
   --map-blocked: #ef4444;
+  --map-event-object: #2563eb;
+  --map-event-trainer: #dc2626;
+  --map-event-warp: #9333ea;
+  --map-event-coord: #16a34a;
+  --map-event-bg: #ea580c;
+  --map-event-border: rgba(255, 255, 255, 0.86);
+  --map-event-highlight: rgba(250, 204, 21, 0.95);
   --focus-ring: 1px solid var(--focus-border);
   --divider: 1px solid var(--border-divider);
   --card-border: 1px solid var(--border-card);

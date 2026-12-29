@@ -34,6 +34,7 @@ export function createEditorFixture(): Uint8Array {
   base.fill(255, profile.freeStart, profile.freeEnd)
   setTestTrainer(base)
   const view = new DataView(base.buffer)
+  view.setUint32(0x320 + 16, romPointerBase + 0x820 + 16 * 16, true)
   for (const address of mapProfile.menuReferences) view.setUint32(address, romPointerBase + mapProfile.menuTable, true)
   view.setUint32(0x1004, romPointerBase + 0x220, true)
   base[0x220] = 1

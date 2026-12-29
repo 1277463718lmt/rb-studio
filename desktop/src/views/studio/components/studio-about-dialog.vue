@@ -16,7 +16,7 @@
       </div>
       <dl class="about-meta">
         <dt>版本</dt>
-        <dd>0.1.0</dd>
+        <dd>{{ appVersion }}<span v-if="appVersion.startsWith('0.')"> · 内测版</span></dd>
         <dt>运行环境</dt>
         <dd>{{ runtimeLabel }}</dd>
       </dl>
@@ -25,6 +25,8 @@
 </template>
 
 <script setup lang="ts">
+import { appVersion } from "@/services/updater"
+
 defineOptions({
   name: "StudioAboutDialog",
 })

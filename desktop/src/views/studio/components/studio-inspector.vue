@@ -40,21 +40,23 @@
             <dt>音乐编号</dt><dd>#{{ currentMap.music }}</dd>
             <dt>区域尺寸</dt><dd>{{ currentMap.region.width }} × {{ currentMap.region.height }}</dd>
           </dl>
-          <div class="tree-heading">ROM 文件偏移</div>
-          <dl class="map-properties">
-            <dt>地图头</dt><dd>{{ hex(currentMap.headerOffset) }}</dd>
-            <dt>布局</dt><dd>{{ hex(currentMap.layoutOffset) }}</dd>
-            <dt>图块</dt><dd>{{ hex(currentMap.blocksOffset) }}</dd>
-            <dt>事件</dt><dd>{{ hex(currentMap.eventsOffset) }}</dd>
-          </dl>
-          <template v-for="(asset, index) in [currentMap.primary, currentMap.secondary]" :key="asset.offset">
-            <div class="tree-heading">{{ index ? '副图块集' : '主图块集' }}<small>{{ asset.compressed ? 'LZ77' : '未压缩' }}</small></div>
+          <details class="map-addresses">
+            <summary class="tree-heading">ROM 文件偏移与图块集</summary>
             <dl class="map-properties">
-              <dt>图块数据</dt><dd>{{ hex(asset.tilesOffset) }}</dd>
-              <dt>调色板</dt><dd>{{ hex(asset.palettesOffset) }}</dd>
-              <dt>组合图块</dt><dd>{{ hex(asset.blocksOffset) }}</dd>
+              <dt>地图头</dt><dd>{{ hex(currentMap.headerOffset) }}</dd>
+              <dt>布局</dt><dd>{{ hex(currentMap.layoutOffset) }}</dd>
+              <dt>图块</dt><dd>{{ hex(currentMap.blocksOffset) }}</dd>
+              <dt>事件</dt><dd>{{ hex(currentMap.eventsOffset) }}</dd>
             </dl>
-          </template>
+            <template v-for="(asset, index) in [currentMap.primary, currentMap.secondary]" :key="asset.offset">
+              <div class="tree-heading">{{ index ? '副图块集' : '主图块集' }}<small>{{ asset.compressed ? 'LZ77' : '未压缩' }}</small></div>
+              <dl class="map-properties">
+                <dt>图块数据</dt><dd>{{ hex(asset.tilesOffset) }}</dd>
+                <dt>调色板</dt><dd>{{ hex(asset.palettesOffset) }}</dd>
+                <dt>组合图块</dt><dd>{{ hex(asset.blocksOffset) }}</dd>
+              </dl>
+            </template>
+          </details>
         </template>
         <div v-else class="tree-heading">
           <span>{{ module.short }}修改</span><small>{{ changes.length }}</small>

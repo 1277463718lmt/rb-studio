@@ -1,117 +1,176 @@
 <template>
-  <section class="map-links">
-    <header class="studio-line connection-toolbar">
-      <strong>连接预览</strong><span>{{ entry.connections.length }} / 6</span>
-      <label><input v-model="grid" type="checkbox" /> 网格</label>
-      <button class="editor-action" :disabled="busy || entry.connections.length >= 6" @click="add">新增连接</button>
-      <button v-if="modified" class="editor-action" :disabled="busy" @click="reset">还原连接</button>
+  <section ref="workspace" class="map-links" @keydown.esc="moving = null">
+    <header class="connection-toolbar">
+      <button class="icon-button" title="网格" aria-label="网格" :aria-pressed="grid" @click="grid = !grid">
+        <AppIcon name="map-grid" />
+      </button>
+      <button class="icon-button" title="区分邻图" aria-label="区分邻图" :aria-pressed="distinguish" @click="distinguish = !distinguish">
+        <AppIcon name="layers" />
+      </button>
+      <span class="connection-target">{{ moving ? '偏移 ' + moving.offset + ' · ' : '' }}{{ highlightedMap ? mapLabel(highlightedMap) : "" }}</span>
+      <MapZoom v-model="zoom" label="地图连接缩放" />
     </header>
-    <div class="connection-stage">
-      <div class="connection-sheet" :class="{ 'show-grid': grid }" :style="{ aspectRatio: `${bounds.width}/${bounds.height}`, '--grid-width': `${100 / bounds.width}%`, '--grid-height': `${100 / bounds.height}%` }">
+    <div
+      ref="viewport" class="connection-stage" :class="{ 'is-panning': pan }" tabindex="0" aria-label="地图连接预览"
+      @wheel="!moving && onWheel($event)" @keydown="!moving && onZoomKey($event)"
+      @pointerdown.middle.prevent="!moving && startPan($event)" @pointermove="movePan" @lostpointercapture="pan = null"
+    >
+      <div ref="sheet" class="connection-sheet" :class="{ 'show-grid': grid, distinguish }" :style="sheetStyle">
         <button
-          v-for="(piece, index) in pieces" :key="index" class="connection-piece" :class="{ current: index === 0 }"
-          :title="`${mapCode(piece.map)} ${mapName(piece.map)}`" :style="pieceStyle(piece)" @click="index && jump(piece.map.id)"
+          v-for="piece in pieces" :key="piece.slot" class="connection-piece"
+          :class="{ current: piece.slot === -1, highlighted: piece.slot === highlighted }"
+          :title="mapLabel(piece.map)" :aria-label="mapLabel(piece.map)" :style="pieceStyle(piece)"
+          :tabindex="piece.slot === -1 ? -1 : 0"
+          @mouseenter="hovered = piece.slot" @mouseleave="hovered = null"
+          @focus="focused = piece.slot" @blur="focused = null"
+          @pointerdown.left="beginMove(piece, $event)" @pointermove="moveLink" @pointerup.left="endMove"
+          @lostpointercapture="moving = null" @click="piece.slot !== -1 && (!suppress || !$event.detail) && jump(piece.map.id)"
         >
-          <canvas :ref="element => draw(element, piece.map)"></canvas>
-          <span>{{ mapCode(piece.map) }}</span>
+          <canvas v-draw="piece"></canvas>
+          <span v-if="distinguish && piece.edge" class="connection-seam" :class="piece.edge" aria-hidden="true"></span>
         </button>
       </div>
     </div>
-    <p v-if="!entry.connections.length">此地图没有连接。新增后选择方向、偏移和目标地图。</p>
-    <div v-for="(row, index) in entry.connections" :key="index" class="studio-line connection-row">
-      <select :value="row.direction" aria-label="连接方向" :disabled="busy" @change="update(index, { direction: numberValue($event) })">
-        <option v-for="id in 6" :key="id" :value="id">{{ directions[id] }}</option>
-      </select>
-      <label>偏移 <input type="number" :value="row.displacement" :disabled="busy" @change="update(index, { displacement: numberValue($event) })" /></label>
-      <select :value="row.target" aria-label="连接目标地图" :disabled="busy" @change="update(index, { target: numberValue($event) })">
-        <option v-for="map in maps" :key="map.id" :value="map.id">{{ mapCode(map) }} {{ mapName(map) }}</option>
-      </select>
-      <button class="editor-action" @click="jump(row.target)">跳转</button>
-      <button class="editor-action" :disabled="busy" @click="remove(index)">删除</button>
-      <span>{{ reverse(row) }}</span>
-    </div>
-    <div class="studio-line">
-      <strong>指向此地图 · {{ incoming.length }}</strong>
-      <button v-for="map in incoming" :key="map.id" class="editor-action" @click="jump(map.id)">{{ mapCode(map) }} {{ mapName(map) }}</button>
-    </div>
+    <div
+      class="connection-splitter" role="separator" tabindex="0" aria-label="调整连接面板高度"
+      aria-orientation="horizontal" aria-valuemin="20" aria-valuemax="75" :aria-valuenow="panelPercent"
+      @pointerdown="startResize" @pointermove="resize" @lostpointercapture="drag = null"
+      @keydown.up.prevent="setPanel(panelPercent + 5)" @keydown.down.prevent="setPanel(panelPercent - 5)"
+      @dblclick="panelPercent = 30"
+    ></div>
+    <MapConnectionPanel
+      :style="{ '--panel-size': panelPercent + '%' }" :entry="entry" :session="session"
+      :busy="busy" :highlighted="highlighted" @hover="hovered = $event" @focus-row="focused = $event"
+      @edit="emit('edit', $event)" @jump="jump"
+    />
   </section>
 </template>
 
 <script setup lang="ts">
-import { computed, ref } from "vue"
-import { directions, opposite, type Connection } from "@/core/map/connections"
+import { computed, ref, watch, type DirectiveBinding } from "vue"
+import { connectionPreview } from "@/core/map/connections"
 import type { MapChange } from "@/core/map/changes"
 import type { MapEntry } from "@/core/map/map-repository"
 import { renderMap } from "@/core/map/map-renderer"
-import type { ProjectSession } from "@/core/project/session"
+import type { ProjectSession, ConnectionBatch } from "@/core/project/session"
 import type { WildLocation } from "@/types/wild-location"
 import { mapCode, mapName } from "@/utils/map-name"
+import { useMapZoom } from "../composables/use-map-zoom"
+import MapConnectionPanel from "./map-connection-panel.vue"
+import MapZoom from "./map-zoom.vue"
 
 const props = defineProps<{ session: ProjectSession; entry: MapEntry; busy: boolean }>()
-const emit = defineEmits<{ edit: [change: MapChange]; locate: [target: WildLocation] }>()
+const emit = defineEmits<{ edit: [change: MapChange | ConnectionBatch]; locate: [target: WildLocation] }>()
 const grid = ref(false)
-const maps = computed(() => Array.from(props.session.maps.byId.values()))
-const incoming = computed(() => maps.value.filter(map => map.connections.some(row => row.target === props.entry.id)))
-const modified = computed(() => props.session.changes.has(`map:${props.entry.id}:connections`))
+const distinguish = ref(true)
+const hovered = ref<number | null>(null)
+const focused = ref<number | null>(null)
+const highlighted = computed(() => hovered.value ?? focused.value)
+const highlightedMap = computed(() => {
+  const row = props.entry.connections[highlighted.value ?? -1]
+  return row && props.session.maps.byId.get(row.target)
+})
+const seamEdges = ["", "top", "bottom", "right", "left"]
+watch(() => props.entry.id, () => {
+  hovered.value = null
+  focused.value = null
+  viewport.value?.scrollTo(0, 0)
+})
+const workspace = ref<HTMLElement>()
+const panelPercent = ref(30)
+const drag = ref<{ start: number; percent: number; height: number } | null>(null)
+
+function setPanel(percent: number) {
+  panelPercent.value = Math.max(20, Math.min(75, Math.round(percent)))
+}
+function startResize(event: PointerEvent) {
+  if (event.button !== 0 || !workspace.value || !(event.currentTarget instanceof HTMLElement)) return
+  event.currentTarget.setPointerCapture(event.pointerId)
+  drag.value = { start: event.clientY, percent: panelPercent.value, height: workspace.value.clientHeight }
+}
+function resize(event: PointerEvent) {
+  if (!drag.value) return
+  const { start, percent, height } = drag.value
+  setPanel(percent + 100 * (start - event.clientY) / height)
+}
+const moving = ref<{ slot: number; offset: number; origin: number; scale: number; horizontal: boolean } | null>(null)
+let suppress = false
+function beginMove(piece: Piece, event: PointerEvent) {
+  suppress = false
+  const link = props.entry.connections[piece.slot]
+  if (props.busy || !link || !(event.currentTarget instanceof HTMLElement)) return
+  const horizontal = link.direction <= 2
+  const rect = event.currentTarget.getBoundingClientRect()
+  event.currentTarget.setPointerCapture(event.pointerId)
+  moving.value = { slot: piece.slot, offset: link.displacement, horizontal, origin: horizontal ? event.clientX : event.clientY,
+    scale: horizontal ? rect.width / piece.width : rect.height / piece.height }
+}
+function moveLink(event: PointerEvent) {
+  const state = moving.value
+  if (!state) return
+  const link = props.entry.connections[state.slot]!
+  const target = props.session.maps.byId.get(link.target)!
+  const delta = Math.round(((state.horizontal ? event.clientX : event.clientY) - state.origin) / state.scale)
+  if (delta) suppress = true
+  const dimension = state.horizontal ? "width" : "height"
+  state.offset = Math.max(1 - target[dimension], Math.min(props.entry[dimension] - 1, link.displacement + delta))
+}
+function endMove() {
+  const state = moving.value
+  moving.value = null
+  if (!state || !suppress || props.busy) return
+  const value = props.entry.connections.map((row, index) => index === state.slot ? { ...row, displacement: state.offset } : row)
+  emit("edit", { id: props.entry.id, field: "connections", value })
+}
 const pieces = computed(() => {
   const current = props.entry
-  const rows = [{ map: current, left: 0, top: 0 }]
-  for (const { direction, target, displacement } of current.connections) {
-    const map = props.session.maps.byId.get(target)
-    if (!map || direction > 4) continue
-    const left = direction === 4 ? current.width : direction === 3 ? -map.width : displacement
-    const top = direction === 1 ? current.height : direction === 2 ? -map.height : displacement
-    rows.push({ map, left, top })
+  const rows = [{ map: current, slot: -1, edge: "", left: 0, top: 0, width: current.width, height: current.height, cells: current.cells }]
+  for (const [slot, connection] of current.connections.entries()) {
+    const map = props.session.maps.byId.get(connection.target)
+    if (!map) continue
+    const preview = connectionPreview(current, map, moving.value?.slot === slot ? { ...connection, displacement: moving.value.offset } : connection)
+    if (preview) rows.push({ map, slot, edge: seamEdges[connection.direction]!, ...preview })
   }
   return rows
 })
 const bounds = computed(() => {
   const left = Math.min(...pieces.value.map(piece => piece.left))
   const top = Math.min(...pieces.value.map(piece => piece.top))
-  const width = Math.max(...pieces.value.map(piece => piece.left + piece.map.width)) - left
-  const height = Math.max(...pieces.value.map(piece => piece.top + piece.map.height)) - top
+  const width = Math.max(...pieces.value.map(piece => piece.left + piece.width)) - left
+  const height = Math.max(...pieces.value.map(piece => piece.top + piece.height)) - top
   return { left, top, width, height }
 })
+const sheet = ref<HTMLDivElement>()
+const { viewport, zoom, size, pan, onWheel, onZoomKey, startPan, movePan } = useMapZoom(sheet, () => bounds.value)
+const sheetStyle = computed(() => ({
+  width: bounds.value.width * size.value + "px",
+  height: bounds.value.height * size.value + "px",
+  "--cell-size": size.value + "px",
+}))
 
-function pieceStyle(piece: typeof pieces.value[number]) {
+type Piece = typeof pieces.value[number]
+
+function mapLabel(map: MapEntry) {
+  return [mapCode(map), mapName(map)].join(" ")
+}
+function pieceStyle(piece: Piece) {
   const { width, height, left, top } = bounds.value
   return {
     left: `${100 * (piece.left - left) / width}%`, top: `${100 * (piece.top - top) / height}%`,
-    width: `${100 * piece.map.width / width}%`, height: `${100 * piece.map.height / height}%`,
+    width: `${100 * piece.width / width}%`, height: `${100 * piece.height / height}%`,
   }
 }
-function draw(element: unknown, map: MapEntry) {
-  if (!(element instanceof HTMLCanvasElement)) return
-  const result = renderMap(map)
+function vDraw(element: HTMLCanvasElement, { value: piece, oldValue }: DirectiveBinding<Piece>) {
+  if (piece === oldValue) return
+  const { primary, secondary } = piece.map
+  const result = renderMap({ ...piece, primary, secondary })
   element.width = result.width
   element.height = result.height
   element.getContext("2d")?.putImageData(new ImageData(result.pixels, result.width, result.height), 0, 0)
 }
-function reverse(row: Connection) {
-  const back = props.session.maps.byId.get(row.target)?.connections.filter(item => item.target === props.entry.id) ?? []
-  return back.some(item => item.direction === opposite[row.direction] && item.displacement === -row.displacement) ? "双向匹配" : back.length ? "反向方向或偏移不匹配" : "单向连接"
-}
+
 function jump(id: number) {
   emit("locate", { module: "map", id, connections: true })
 }
-function numberValue(event: Event) {
-  const element = event.target as HTMLInputElement | HTMLSelectElement
-  return element instanceof HTMLInputElement ? element.valueAsNumber : Number(element.value)
-}
-function commit(value: Connection[]) {
-  emit("edit", { id: props.entry.id, field: "connections", value })
-}
-function add() {
-  const target = maps.value.find(map => map.id !== props.entry.id)
-  if (target) commit([...props.entry.connections, { direction: 4, displacement: 0, target: target.id }])
-}
-function update(index: number, patch: Partial<Connection>) {
-  commit(props.entry.connections.map((row, slot) => index === slot ? { ...row, ...patch } : row))
-}
-function remove(index: number) {
-  if (window.confirm("删除此连接？不会自动修改目标地图的反向连接。")) commit(props.entry.connections.filter((_, slot) => slot !== index))
-}
-function reset() {
-  if (window.confirm("还原当前地图的全部连接？")) commit(props.session.baseMaps.byId.get(props.entry.id)!.connections)
-}
+
 </script>

@@ -72,8 +72,6 @@
             </div>
           </div>
         </section>
-
-        <p v-if="!session" class="workspace-drop-hint">也可以将 .rbproj 工程文件直接拖入窗口打开</p>
       </div>
     </div>
     <KeepAlive v-for="tab in tabs" :key="tab.id">

@@ -159,11 +159,18 @@ export function applyMapChange(current: MapIndex, base: MapIndex, change: MapCha
   }
 }
 
-export function paintedCells(base: MapEntry, current: MapEntry, positions: Set<number>, mode: "paint" | "collision" | "restore", brush: number): MapChange {
+export type PaintMode = "paint" | "collision" | "passage" | "height" | "restore" | "stamp"
+const masks = { paint: 0x3ff, collision: 0xfc00, passage: 0xc00, height: 0xf000, stamp: 0xffff }
+
+export function paintedCells(base: MapEntry, current: MapEntry, positions: Set<number>, mode: PaintMode, brush: number | Map<number, number>): MapChange {
   const value: number[] = []
   current.cells.forEach((raw, position) => {
     let next = raw
-    if (positions.has(position)) next = mode === "restore" ? base.cells[position]! : mode === "paint" ? (raw & 0xfc00) | brush : (raw & 1023) | brush
+    if (positions.has(position)) {
+      const valueAt = typeof brush === "number" ? brush : brush.get(position)
+      if (mode === "restore") next = base.cells[position]!
+      else if (valueAt !== undefined) next = (raw & ~masks[mode]) | (valueAt & masks[mode])
+    }
     if (next !== base.cells[position]) value.push(position, next)
   })
   return { id: base.id, field: "cells", value }

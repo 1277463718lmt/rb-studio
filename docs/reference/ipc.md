@@ -69,3 +69,21 @@ sequenceDiagram
 图标交换使用单个 ZIP，主进程通过 `fflate` 在内存中读写根目录的 `icon.png` 和 `icon.pal`，通过 `fast-png` 编解码 24×24 索引图。导入保留像素索引并使用 PAL 中的 16 色，索引 0 透明。压缩包上限 256 KiB，两个条目各限 64 KiB，缺少或重复任一条目时拒绝替换。
 
 宝可梦使用同一套 ZIP 大小限制、索引校验和重复项检查。根目录包含 `front.png`、`back.png`、`icon.png`、`normal.pal`、`shiny.pal`。帧数及色板分组规则见[使用指南](../guide/pokemon.md#替换和导出宝可梦图片)。替换和还原按一次操作记录，任一块不合法则整包不生效。
+
+## 更新
+
+`shared/ipc/updater.ts` 中的 `UpdateBridge` 只暴露到 preload 的 `RBStudioDesktop.updater`。每个通道校验主窗口 main frame 且不接受参数，渲染层不能指定下载地址、版本号或安装路径。主进程负责读取发布清单、校验安装包及发起系统操作。
+
+| 通道 | 桥接方法 | 作用 |
+| --- | --- | --- |
+| `updater:state:v1` | `state()` | 返回当前更新状态、运行模式、版本信息、进度和错误码 |
+| `updater:check:v1` | `check()` | 检查稳定版本；重复检查或下载期间不会另起任务，出错后可重试 |
+| `updater:download:v1` | `download()` | 仅安装版且版本可用时下载，支持取消和重试 |
+| `updater:cancel:v1` | `cancel()` | 仅取消进行中的下载，保留已完成内容与当前状态 |
+| `updater:install:v1` | `install()` | 仅已下载的安装版可启动 NSIS 安装；渲染层必须先尝试保存工程，保存失败时不得调用 |
+| `updater:open-release:v1` | `openRelease()` | 仅便携版发现版本后可打开固定的公开 Releases 页面 |
+| `updater:changed:v1` | `onChanged(listener)` | 主进程向渲染层发送状态和下载进度，返回取消订阅函数 |
+
+状态包括 `idle`、`checking`、`current`、`available`、`downloading`、`canceling`、`downloaded`、`installing` 和 `error`。错误码为 `CHECK_FAILED`、`DOWNLOAD_FAILED`、`INSTALL_FAILED`、`OPEN_FAILED`，页面仅接收状态信息。真实更新仅在含 `app-update.yml` 的 Windows 发行版启用，常规开发窗口返回 `disabled`。
+
+[本地模拟更新](../development/README.md#本地模拟更新)使用单独的开发入口。主进程注入 `simulation` 客户端，复用上述通道。模拟下载完成后，`install()` 直接进入 `simulated` 状态，`check()` 可以再次开始模拟。工程保存仍走正常的 `project:save:v1` 通道。

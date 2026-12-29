@@ -53,7 +53,7 @@ nvm use 20.19.3
 - `views/<模块名>/index.vue` 是模块唯一公开入口。跨模块通过 props、emits、services 或 stores 通信。
 - 不创建无职责的 `common`、`misc`、`helpers`、`temp` 目录；无法归类的代码先补充职责说明再落盘。
 
-`shared/ipc/desktop.ts` 维护跨进程接口、命令和结果类型。`scripts/` 仅用于开发验证，不包含在最终安装包中。底版放在 `resources/rom/base.gba`，本地维护且不入库。宝可梦名称从底版读取，`desktop/src/assets/translations/zh-CN/pokemon.json` 仅供显示和检索。
+`shared/ipc/desktop.ts` 维护跨进程接口、命令和结果类型。`scripts/` 仅用于开发验证，不包含在最终安装包中。Git 仅跟踪只读底版 `resources/rom/base.gba`，更新底版时须同步核对版本配置并执行 `npm run verify:resources`。宝可梦名称从底版读取，`desktop/src/assets/translations/zh-CN/pokemon.json` 仅供显示和检索。
 
 ## 架构边界
 
@@ -167,9 +167,11 @@ npm run dist
 | 常规修复（含样式和交互问题） | `fix/move-effect-dropdown` | `develop` | `develop` |
 | 代码重构 | `refactor/editor-layout` | `develop` | `develop` |
 | 文档与规范 | `docs/branch-policy` | `develop` | `develop` |
+| 发布准备（版本号、日志、验证） | `release/0.9.0` | `develop` | `develop`，稳定版再由 `develop` 合入 `main` |
 | 已发布版本的紧急修复 | `hotfix/project-save` | `main` | `main`，随后同步到 `develop` |
 
 - `main` 用于稳定发布，`develop` 用于集成。禁止直接在这两个长期分支上开发或修复，即使只改一行样式也应使用工作分支。
+- 仅 `release/<主.次.修订>` 使用版本号命名。`0.x` 内测在 `develop`、稳定版在 `main` 的已验证合并提交上打标签，禁止移动已发布标签。按[发布更新](docs/development/README.md#发布更新)复核产物、资源分发授权和更新通道后再公开发布。
 - 每个工作分支只处理一个可独立验收的任务，名称使用小写英文和连字符。同一任务的连续调整复用原分支。新任务先检查本地和远端跟踪分支，确认没有对应分支后，在获得创建分支的授权时按表自动创建并切换。需要授权时先向用户确认。
 - 切换前核对未提交改动的归属。遇到可能覆盖或混入其他任务改动的情况，先与用户确认处理方式。禁止擅自丢弃、暂存或提交他人改动。
 - 提交前执行适用的[验证要求](#验证要求)和 `git diff --check`。仅暂存本次任务相关改动，使用 `git diff --cached` 复核提交内容。
@@ -183,5 +185,5 @@ npm run dist
 - 文档与实现同步，使用相对链接复用说明。新增文档时更新[文档中心](docs/README.md)。
 - 不提交 `node_modules/`、`output/` 或临时截图。
 - 除非用户明确要求，不修改本仓库以外的工程。
-- 使用 Git 时，提交前检查变更和未跟踪文件，排除敏感信息、本地 ROM、存档和备份。
+- 使用 Git 时，提交前检查变更和未跟踪文件，排除敏感信息、指定底版以外的 ROM、工程文件、存档和备份。
 - 改动 IPC、数据格式或写入行为时，说明兼容性、验证结果和恢复方案。

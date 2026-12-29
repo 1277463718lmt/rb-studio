@@ -27,6 +27,9 @@
     </template>
     <span v-else class="status-muted">未打开工程</span>
     <span class="studio-notice" role="status" :title="notice">{{ notice }}</span>
+    <button v-if="updateLabel" type="button" class="status-item status-button has-changes" @click="$emit('openUpdate')">
+      {{ updateLabel }}
+    </button>
   </footer>
 </template>
 
@@ -43,10 +46,11 @@ defineOptions({
 const props = withDefaults(defineProps<{
   session: ProjectSession | null
   notice?: string
+  updateLabel: string
   spaceReport?: RomSpaceReport | null
 }>(), { notice: "", spaceReport: null })
 
-defineEmits<{ openOverview: [] }>()
+defineEmits<{ openOverview: []; openUpdate: [] }>()
 
 const spaceRatio = computed(() => {
   const report = props.spaceReport

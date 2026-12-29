@@ -1,6 +1,6 @@
 {
   "name": "rb-studio",
-  "version": "0.1.0",
+  "version": "0.9.0",
   "description": "Run & Bun 综合 ROM 编辑器",
   "author": "LINMT",
   "private": true,
@@ -15,6 +15,7 @@
     "verify:resources": "npm run build:node && node output/node/scripts/verify-resources.js",
     "dev": "concurrently -k \"npm:dev:web\" \"npm:dev:desktop\"",
     "dev:web": "vite",
+    "dev:update": "concurrently -k --success first \"vite --port 5174\" \"wait-on http://127.0.0.1:5174 && npm run build:node && node output/node/scripts/launch-electron.js output/node/scripts/dev-update.js\"",
     "dev:desktop": "wait-on http://127.0.0.1:5173 && npm run electron",
     "vite": "vite",
     "electron": "npm run build:node && node output/node/scripts/launch-electron.js .",
@@ -25,8 +26,8 @@
     "build": "npm run build:node && vue-tsc -p desktop --noEmit && vite build",
     "prepack": "npm run verify:resources",
     "predist": "npm run verify:resources",
-    "pack": "npm run build && electron-builder --dir",
-    "dist": "npm run build && electron-builder",
+    "pack": "npm run build && electron-builder --dir --publish never",
+    "dist": "npm run build && electron-builder --publish never",
     "lint": "eslint . --max-warnings=0",
     "lint:fix": "npm run lint -- --fix",
     "check:structure": "node scripts/check-structure.cjs",
@@ -40,6 +41,11 @@
     "appId": "com.rbstudio.desktop",
     "productName": "RB Studio",
     "compression": "maximum",
+    "publish": {
+      "provider": "github",
+      "owner": "1277463718lmt",
+      "repo": "rb-studio"
+    },
     "npmRebuild": false,
     "directories": {
       "output": "output/release",
@@ -71,11 +77,17 @@
       }
     ],
     "nsis": {
+      "artifactName": "RB-Studio-Setup-${version}.exe",
+      "differentialPackage": true,
       "oneClick": false,
       "allowToChangeInstallationDirectory": true
+    },
+    "portable": {
+      "artifactName": "RB-Studio-Portable-${version}.exe"
     }
   },
   "dependencies": {
+    "electron-updater": "^6.8.11",
     "fast-png": "^8.0.0",
     "fflate": "^0.8.4"
   },
