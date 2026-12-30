@@ -164,7 +164,7 @@
       @skip="skipUpdate"
       @install="installUpdate"
     />
-    <StudioAboutDialog v-model="aboutVisible" :runtime-label="runtimeLabel" />
+    <StudioAboutDialog v-model="aboutVisible" />
   </div>
 </template>
 
@@ -421,7 +421,6 @@ const searchUnavailable = computed(() => {
 })
 
 const electronVersion = getElectronVersion()
-const runtimeLabel = electronVersion ? `Electron ${electronVersion}` : "浏览器预览"
 
 function toggleMenu(menuId: string): void {
   openMenu.value = openMenu.value === menuId ? "" : menuId

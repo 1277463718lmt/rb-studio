@@ -1355,8 +1355,10 @@ async function checkStudio(window: BrowserWindow) {
       Array.from(document.querySelectorAll('.menu-action')).find(button => button.textContent.trim() === '关于 RB Studio').click()
       await waitFor(() => document.querySelector('.about-dialog')?.clientWidth)
       const about = document.querySelector('.about-dialog')
-      const label = version.startsWith('0.') ? version + ' · 内测版' : version
-      if (!about.textContent.includes(label)) throw new Error('Unexpected application version')
+      const versionInfo = about.querySelector('.about-version').textContent
+      if (!versionInfo.includes(version) || !versionInfo.includes(version.startsWith('0.') ? '内测版' : '正式版')) {
+        throw new Error('Unexpected application version')
+      }
       about.closest('.el-dialog').querySelector('.el-dialog__headerbtn').click()
       await waitFor(() => !document.querySelector('.about-dialog')?.clientWidth)
     })()`)
