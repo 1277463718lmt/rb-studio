@@ -34,6 +34,17 @@ export function useResourceFilters<Entry extends FilterableResource>(entries: ()
   const query = computed(() => normalizeSearch(searchQuery.value.trim()))
   const filters = ref<ResourceFilters>({ pocket: 0, type: null, split: null })
   const hasFilters = computed(() => filters.value.pocket !== 0 || filters.value.type !== null || filters.value.split !== null)
+
+  function matchesSearchAndPocket(entry: Entry, pocket: number): boolean {
+    return entry.keywords.includes(query.value) && (!pocket || entry.pocket === pocket)
+  }
+
+  function matchesFilters(entry: Entry): boolean {
+    const { pocket, type, split } = filters.value
+    return matchesSearchAndPocket(entry, pocket) &&
+      (type === null || !!entry.types?.includes(type)) && (split === null || entry.split === split)
+  }
+
   const filtered = computed(() => {
     const { pocket, type, split } = filters.value
     const typeCounts = new Map<number | null, number>()
@@ -42,7 +53,7 @@ export function useResourceFilters<Entry extends FilterableResource>(entries: ()
     const source = entries()
     const results = source.filter(entry => {
       if (entry.pocket !== undefined) countChoice(pocketCounts, entry.pocket)
-      if (!entry.keywords.includes(query.value) || (pocket && entry.pocket !== pocket)) return false
+      if (!matchesSearchAndPocket(entry, pocket)) return false
       const matchesType = type === null || !!entry.types?.includes(type)
       const matchesSplit = split === null || entry.split === split
       if (matchesSplit && entry.types) {
@@ -68,5 +79,5 @@ export function useResourceFilters<Entry extends FilterableResource>(entries: ()
     filters.value = { pocket: 0, type: null, split: null }
   }
 
-  return { searchQuery, query, filters, hasFilters, filtered, results, updateFilters, resetFilters }
+  return { searchQuery, query, filters, hasFilters, filtered, results, updateFilters, resetFilters, matchesFilters }
 }

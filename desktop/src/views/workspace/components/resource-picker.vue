@@ -1,5 +1,5 @@
 <template>
-  <ElDialog v-model="visible" :title="title" width="min(480px, 94vw)" @opened="onOpened">
+  <ElDialog v-model="visible" append-to-body :title="title" width="min(480px, 94vw)" @opened="onOpened">
     <div class="world-picker">
       <input
         ref="search" v-model="searchQuery" type="search" aria-label="搜索候选项"
@@ -7,14 +7,12 @@
         @keydown.enter="chooseFirst"
         @keydown.down.prevent="focusOption(0)"
       />
-      <ResourceFilters v-if="kind" :filters="filters" :kind="kind" :counts="filtered" @change="updateFilters" />
+      <ResourceFilters v-if="kind" :filters="filters" :kind="kind" :counts="filtered" @change="updateFilters">
+        <FilterSelect v-if="subset" v-model="subsetSelection" label="技能" :choices="subsetChoices" :counts="subsetCounts" />
+      </ResourceFilters>
       <div class="resource-picker-summary">
         <span role="status">{{ results.length }} 个结果</span>
-        <button v-if="hasFilters || searchQuery || subsetOnly" type="button" @click="resetAll">重置筛选</button>
-        <label v-if="subset && subsetCount" class="picker-toggle">
-          <input v-model="subsetOnly" type="checkbox" />
-          {{ subset.label }} ({{ subsetCount }})
-        </label>
+        <button v-if="hasFilters || searchQuery || subsetSelection !== null" type="button" @click="resetAll">重置筛选</button>
         <label v-if="allowContinuous" class="picker-toggle" title="勾选后点击商品直接追加，不自动关闭窗口">
           <input v-model="continuous" type="checkbox" />
           连续添加
@@ -47,6 +45,7 @@
 import { computed, nextTick, ref, watch } from "vue"
 import MoveSplitIcon from "@/components/move-split-icon/index.vue"
 import PixelImage from "@/components/pixel-image/index.vue"
+import FilterSelect from "@/components/resource-filters/filter-select.vue"
 import ResourceFilters from "@/components/resource-filters/index.vue"
 import TypeIcon from "@/components/type-icon/index.vue"
 import { useResourceFilters } from "@/composables/use-resource-filters"
@@ -77,23 +76,24 @@ const search = ref<HTMLInputElement>()
 const list = ref<HTMLDivElement>()
 const pageSize = 80
 const limit = ref(pageSize)
-const subsetOnly = ref(false)
+const subsetSelection = ref<number | null>(null)
 const continuous = ref(false)
 const kind = computed(() => props.options[0]?.kind)
 const baseOptions = computed(() => props.skipZero ? props.options.filter(entry => entry.id !== 0) : props.options)
-const subsetCount = computed(() => {
-  const ids = props.subset?.ids
-  if (!ids?.size) return 0
-  return baseOptions.value.filter(entry => entry.id !== 0 && ids.has(entry.id)).length
-})
-const { searchQuery, filters, hasFilters, filtered, results, updateFilters, resetFilters } = useResourceFilters(() => {
-  const ids = subsetOnly.value ? props.subset?.ids : undefined
-  if (!ids?.size) return baseOptions.value
+const subsetChoices = computed(() => new Map(props.subset ? [[1, props.subset.label]] : []))
+const { searchQuery, filters, hasFilters, filtered, results, updateFilters, resetFilters, matchesFilters } = useResourceFilters(() => {
+  const ids = subsetSelection.value !== null ? props.subset?.ids : undefined
+  if (!ids) return baseOptions.value
   return baseOptions.value.filter(entry => entry.id === 0 || ids.has(entry.id))
+})
+const subsetCounts = computed(() => {
+  const entries = baseOptions.value.filter(entry => entry.id !== 0 && matchesFilters(entry))
+  const count = entries.filter(entry => props.subset?.ids.has(entry.id)).length
+  return new Map([[null, entries.length], [1, count]])
 })
 const displayed = computed(() => results.value.slice(0, limit.value))
 
-watch([searchQuery, filters, subsetOnly], () => {
+watch([searchQuery, filters, subsetSelection], () => {
   limit.value = pageSize
   if (list.value) list.value.scrollTop = 0
 })
@@ -108,7 +108,7 @@ async function onOpened(): Promise<void> {
 }
 
 function resetAll(): void {
-  subsetOnly.value = false
+  subsetSelection.value = null
   resetFilters()
 }
 
