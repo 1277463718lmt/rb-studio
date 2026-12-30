@@ -7,6 +7,17 @@ export function getElectronVersion(): string | undefined {
   return window.RBStudioDesktop?.versions?.electron
 }
 
+export function getRuntimeInfo() {
+  const desktop = window.RBStudioDesktop
+  if (!desktop) return undefined
+  const platforms: Record<string, string> = { win32: "Windows", darwin: "macOS", linux: "Linux" }
+  return {
+    system: platforms[desktop.platform] ?? desktop.platform,
+    electron: desktop.versions.electron,
+    chromium: desktop.versions.chrome,
+  }
+}
+
 export async function listRecentProjects(): Promise<RecentProject[]> {
   try {
     const result = await window.RBStudioDesktop?.listRecentProjects()
