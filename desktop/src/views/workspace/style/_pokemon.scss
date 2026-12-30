@@ -118,28 +118,61 @@
   }
 }
 
-.pokemon-details > .editor-field:has(> .pokemon-types) {
-  --label-width: 4em;
+.pokemon-type-choice {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  text-align: left;
+
+  > .app-icon:last-child { margin-left: auto; }
+  .type-label { gap: var(--space-1); white-space: nowrap; }
 }
 
-.pokemon-types {
-  grid-column: 2 / -1;
+.pokemon-type-picker-heading {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: var(--space-2);
+  margin-bottom: var(--space-3);
+  color: var(--text-muted);
+  font-size: var(--font-caption);
+
+  p { margin: 0; }
+  > span { flex: none; font-family: var(--font-mono); }
+}
+
+.pokemon-type-options {
   display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
+  grid-template-columns: repeat(3, minmax(0, 1fr));
   gap: var(--space-2);
 
-  .editor-field {
-    grid-template-columns: minmax(0, 1fr) var(--control-small);
-    > span { display: none; }
+  label {
+    display: flex;
+    align-items: center;
+    gap: var(--space-1);
+    min-height: var(--field-height);
+    padding: var(--space-1) var(--space-2);
+    border: 1px solid var(--border-control);
+    border-radius: var(--radius-control);
+    background: var(--surface-control);
+    color: var(--text-primary);
+    cursor: pointer;
+
+    &:hover:not(.unavailable) { background: var(--surface-control-hover); border-color: var(--border-hover); }
+    &:focus-within { outline: var(--focus-ring); outline-offset: -1px; }
+    &.selected { border-color: var(--focus-border); background: var(--surface-selected); color: var(--text-active); }
+    &.unavailable { opacity: 0.5; cursor: default; }
   }
 
-  .type-select > .type-icon { left: var(--space-1); }
+  input[type="checkbox"] { margin: 0; }
+  small { margin-left: auto; font-size: var(--font-caption); color: var(--text-muted); }
+}
 
-  .type-select .type-icon + select {
-    padding-inline: calc(var(--icon-type-select) + 2 * var(--space-1)) var(--space-1);
-  }
-
-  select::picker(select) { min-width: max-content; }
+.pokemon-type-picker-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: var(--space-2);
+  padding-top: var(--space-2);
 }
 
 .pokemon-traits section + section { margin-top: var(--space-5); }
@@ -422,12 +455,6 @@
   .pokemon-profile,
   .pokemon-dex-fields {
     grid-template-columns: minmax(0, 12fr) minmax(0, 13fr);
-  }
-}
-
-@container (min-width: 900px) {
-  .pokemon-details > .editor-field:has(> .pokemon-types) {
-    --label-width: 7.2em;
   }
 }
 

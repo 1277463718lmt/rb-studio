@@ -130,7 +130,7 @@ async function checkStudio(window: BrowserWindow) {
       const originalTheme = root.dataset.theme
       const pokemonName = () => document.querySelector('.pokemon-details input[aria-label="名称"]')
       const searchBox = document.querySelector(".search-box")
-      const controls = [pokemonName(), hp(), document.querySelector(".pokemon-details select"), document.querySelector(".pokemon-choice"), searchBox]
+      const controls = [pokemonName(), hp(), document.querySelector(".pokemon-type-choice"), document.querySelector(".pokemon-choice"), searchBox]
       const settleStyles = () => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))
       for (const theme of ["light", "dark"]) {
         root.dataset.theme = theme
@@ -306,12 +306,47 @@ async function checkStudio(window: BrowserWindow) {
       const resetFilter = select => choose(select, select.options[0].value)
       const resultCount = () => document.querySelectorAll('.explorer-resource').length
       if (typeFilter().options.length !== 19 || splitFilter()) throw new Error('Unexpected species filters')
-      const firstType = document.querySelector('.pokemon-details select[aria-label="第一属性"]')
-      if (resourceTypes() !== 'type-normal' || firstType.options.length !== 18 || firstType.querySelector('option[value="9"]')) {
+      const openTypes = async () => {
+        document.querySelector('.pokemon-type-choice').click()
+        await waitFor(() => document.querySelector('.pokemon-type-picker')?.clientWidth)
+        return document.querySelector('.pokemon-type-picker')
+      }
+      const pickTypes = async ids => {
+        const picker = await openTypes()
+        for (const checkbox of Array.from(picker.querySelectorAll('input:checked'))) {
+          checkbox.click()
+          await settleStyles()
+        }
+        for (const id of ids) {
+          picker.querySelector('input[value="' + id + '"]').click()
+          await settleStyles()
+        }
+        picker.closest('.el-dialog').querySelector('.pokemon-type-picker-actions .primary').click()
+        await waitFor(() => !picker.clientWidth)
+      }
+      const typePicker = await openTypes()
+      if (resourceTypes() !== 'type-normal' || typePicker.querySelectorAll('input').length !== 18 || typePicker.querySelector('input[value="9"]')) {
         throw new Error('Unexpected species type choices')
       }
-      choose(firstType, '12')
-      await waitFor(() => resourceTypes() === 'type-grass,type-normal' && icons('.pokemon-details .type-select > .type-icon') === 'type-grass,type-normal')
+      typePicker.querySelector('input:checked').click()
+      await settleStyles()
+      if (!typePicker.closest('.el-dialog').querySelector('.pokemon-type-picker-actions .primary').disabled) {
+        throw new Error('Empty type selection can be confirmed')
+      }
+      for (const id of [12, 0]) {
+        typePicker.querySelector('input[value="' + id + '"]').click()
+        await settleStyles()
+      }
+      const thirdType = typePicker.querySelector('input[value="13"]')
+      thirdType.click()
+      if (!thirdType.disabled || typePicker.querySelectorAll('input:checked').length !== 2 || resourceTypes() !== 'type-normal') {
+        throw new Error('Type picker does not limit or defer changes')
+      }
+      typePicker.closest('.el-dialog').querySelector('.pokemon-type-picker-actions button').click()
+      await waitFor(() => !typePicker.clientWidth)
+      if (resourceTypes() !== 'type-normal') throw new Error('Canceled type changes were applied')
+      await pickTypes([12, 0])
+      await waitFor(() => resourceTypes() === 'type-grass,type-normal' && icons('.pokemon-type-choice .type-icon') === 'type-grass,type-normal')
       choose(typeFilter(), '0')
       await waitFor(() => selected() === '妙蛙种子' && icons('.explorer .resource-filter > .type-icon') === 'type-normal')
       choose(typeFilter(), '12')
@@ -441,17 +476,14 @@ async function checkStudio(window: BrowserWindow) {
       const stats = editor.querySelector('.species-stats')
       const traits = editor.querySelector('.pokemon-traits')
       const growth = editor.querySelector('.pokemon-growth')
-      const [primary, secondary] = details.querySelectorAll('.pokemon-types select')
-      choose(primary, '13')
-      choose(secondary, '14')
-      await waitFor(() => details.querySelectorAll('.pokemon-types .editor-reset').length === 2)
+      const typeChoice = details.querySelector('.pokemon-type-choice')
+      await pickTypes([13, 14])
+      await waitFor(() => typeChoice.closest('.editor-field').querySelector('.editor-reset'))
       for (const width of [404, 744, 844]) {
         editor.style.width = width + 'px'
         await settleStyles()
-        const left = primary.getBoundingClientRect()
-        const right = secondary.getBoundingClientRect()
-        if (left.top !== right.top || left.right >= right.left || primary.scrollWidth > primary.clientWidth || secondary.scrollWidth > secondary.clientWidth) {
-          throw new Error('Unexpected Pokémon type layout at ' + width + 'px: ' + [left.top, right.top, left.right, right.left, primary.scrollWidth, primary.clientWidth, secondary.scrollWidth, secondary.clientWidth])
+        if (typeChoice.scrollWidth > typeChoice.clientWidth || typeChoice.getBoundingClientRect().right > details.getBoundingClientRect().right) {
+          throw new Error('Unexpected Pokémon type layout at ' + width + 'px: ' + [typeChoice.scrollWidth, typeChoice.clientWidth])
         }
         const aligned = width < 744 ? details.offsetLeft === artwork.offsetLeft && details.offsetTop < artwork.offsetTop :
           details.offsetLeft < artwork.offsetLeft && details.offsetTop === artwork.offsetTop && stats.offsetTop === traits.offsetTop
@@ -461,10 +493,12 @@ async function checkStudio(window: BrowserWindow) {
         }
       }
       editor.style.removeProperty('width')
-      resetField(primary)
-      await waitFor(() => primary.value === '0' && secondary.value === '14')
-      resetField(secondary)
-      await waitFor(() => secondary.value === '0' && status('1 处修改'))
+      resetField(typeChoice)
+      await waitFor(() => icons('.pokemon-type-choice .type-icon') === 'type-normal' && status('1 处修改'))
+      await pickTypes([11])
+      await waitFor(() => resourceTypes() === 'type-water' && status('3 处修改'))
+      shortcut('z')
+      await waitFor(() => resourceTypes() === 'type-normal' && status('1 处修改'))
       const artButton = label => Array.from(document.querySelectorAll('.pokemon-artwork button')).find(button => button.textContent === label)
       const firstPixel = selector => document.querySelector(selector)?.getContext("2d").getImageData(0, 0, 1, 1).data.join(",")
       const nextFrame = document.querySelector('.pokemon-frames figcaption button')

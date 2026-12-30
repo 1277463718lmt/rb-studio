@@ -1108,6 +1108,59 @@ test("invalid type charts and malformed multiplier differences are rejected", ()
   assert.throws(() => readTypeChart(base), /倍率/)
 })
 
+test("species type selections validate atomically and round-trip with grouped history", () => {
+  const base = Buffer.alloc(profile.size)
+  setTestPokemon(base)
+  const data = { name: "pokemon", species: readSpecies(base), items: [], moves: [], typeChart, world, maps: [] }
+  const session = new ProjectSession({ ...data, document: createDocument() })
+  const types = (project = session) => (["type1", "type2"] as const).map(field => project.speciesValue(1, field))
+  const original = types()
+  const selection = [10, 2]
+  session.edit({ id: 1, field: "pokemonTypes", value: selection })
+  selection[0] = 12
+  assert.deepEqual(types(), [10, 2])
+  assert.equal(session.undoStack.length, 1)
+  session.undo()
+  assert.deepEqual(types(), original)
+  assert.equal(session.dirty, false)
+  session.redo()
+  assert.deepEqual(types(), [10, 2])
+  session.edit({ id: 1, field: "pokemonTypes", value: [10, 2] })
+  assert.equal(session.undoStack.length, 1)
+  session.markSaved(data.name)
+  const saved = session.serialize()
+  for (const value of [[], [10, 2, 3], [11, 9], [11, 19], [-1], [1.5], [NaN]]) {
+    assert.throws(() => session.edit({ id: 1, field: "pokemonTypes", value }), RangeError)
+    assert.deepEqual(types(), [10, 2])
+    assert.deepEqual(session.serialize(), saved)
+    assert.equal(session.undoStack.length, 1)
+    assert.equal(session.dirty, false)
+  }
+  session.edit({ id: 1, field: "pokemonTypes", value: [11] })
+  assert.deepEqual(types(), [11, 11])
+  assert.equal(session.undoStack.length, 2)
+  session.undo()
+  assert.deepEqual(types(), [10, 2])
+  assert.equal(session.dirty, false)
+  session.redo()
+  const document = validateDocument(JSON.parse(JSON.stringify(session.serialize())), base)
+  assert.deepEqual(document.speciesChanges, [
+    { id: 1, field: "type1", value: 11 }, { id: 1, field: "type2", value: 11 },
+  ])
+  const reopened = new ProjectSession({ ...data, document })
+  assert.deepEqual(types(reopened), [11, 11])
+  const output = buildRom(reopened.serialize(), base)
+  const start = profile.speciesStart
+  const expected = new Uint8Array(base.subarray(start, start + profile.speciesStride * 2))
+  expected.set([11, 11], 6)
+  assert.deepEqual(output.subarray(start, start + expected.length), expected)
+  assert.deepEqual(Array.from(base.subarray(start + 6, start + 8)), original)
+  reopened.edit({ id: 1, field: "pokemonTypes", value: original })
+  assert.equal(reopened.changes.size, 0)
+  reopened.undo()
+  assert.deepEqual(types(reopened), [11, 11])
+})
+
 test("species data preserves raw names, shared dex entries and independent move pointers", () => {
   const base = Buffer.alloc(profile.size)
   setTestPokemon(base)

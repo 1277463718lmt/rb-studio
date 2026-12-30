@@ -34,7 +34,8 @@ export interface SessionData {
 
 export type ConnectionEdit = { id: number; field: "connections"; value: Connection[] }
 export type ConnectionBatch = { id: number; field: "connectionBatch"; value: ConnectionEdit[] }
-export type ProjectEdit = ProjectChange | ConnectionBatch | { id: number; field: "pokemonArtwork"; value: PokemonArtwork } | { id: number; field: "wildBatch"; value: WildChange[] }
+export type ProjectEdit = ProjectChange | ConnectionBatch | { id: number; field: "pokemonArtwork"; value: PokemonArtwork }
+  | { id: number; field: "pokemonTypes"; value: readonly number[] } | { id: number; field: "wildBatch"; value: WildChange[] }
 
 interface TrainerArea {
   region: MapRegion
@@ -247,6 +248,21 @@ export class ProjectSession {
     this.record(operation)
   }
 
+  replacePokemonTypes(id: number, types: readonly number[]): void {
+    if (!Array.isArray(types) || types.length < 1 || types.length > 2) throw new RangeError("请选择一到两种属性。")
+    const original = this.getSpecies(id).details
+    const operation: EditOperation = { before: [], after: [] }
+    for (const [index, field] of (["type1", "type2"] as const).entries()) {
+      const entry = { id, field, value: types[types.length === 1 ? 0 : index]! }
+      validateSpeciesChange(entry, original[field])
+      const value = this.speciesValue(id, field)
+      if (value === entry.value) continue
+      operation.before.push({ id, field, value })
+      operation.after.push(entry)
+    }
+    this.record(operation)
+  }
+
   fillLevelMoves(entries: SpeciesChange[]): void {
     const operation: EditOperation = { before: [], after: [] }
     for (const entry of entries) {
@@ -393,6 +409,7 @@ export class ProjectSession {
 
   /** 验证并记录一次编辑；新编辑会清除已有的重做历史。 */
   edit(change: ProjectEdit): void {
+    if (change.field === "pokemonTypes") return this.replacePokemonTypes(change.id, change.value)
     if (change.field === "connectionBatch") {
       const operation: EditOperation = { before: [], after: [] }
       const ids = new Set<number>()
