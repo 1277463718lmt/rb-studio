@@ -164,16 +164,12 @@
 
 .world-trade-head {
   display: grid;
-  grid-template-columns: minmax(6.5em, 112px) minmax(0, 1fr) 28px minmax(0, 1fr);
+  grid-template-columns: minmax(6.5em, 112px) minmax(0, 1fr) 28px minmax(0, 1fr) var(--control-small);
   column-gap: var(--space-3);
   padding: var(--space-1) var(--space-2) var(--space-2);
   border-bottom: var(--divider);
   color: var(--text-muted);
   font-size: var(--font-caption);
-
-  > span:nth-child(2) {
-    padding-left: calc(var(--control-height) + var(--space-1));
-  }
 }
 
 .world-trade-list {
@@ -203,49 +199,33 @@
 
 .world-trade {
   display: grid;
-  grid-template-columns: minmax(6.5em, 112px) minmax(0, 1fr) 28px minmax(0, 1fr);
+  grid-template-columns: minmax(6.5em, 112px) minmax(0, 1fr) 28px minmax(0, 1fr) var(--control-small);
   column-gap: var(--space-3);
   align-items: start;
+}
 
-  .editor-field {
-    grid-template-columns: minmax(0, 1fr);
-    min-height: var(--control-height);
+.world-trade-party {
+  min-width: 0;
 
-    &.changed {
-      grid-template-columns: minmax(0, 1fr) var(--control-small);
-    }
-  }
-
-  > .editor-field:first-of-type {
-    .world-species-control {
-      flex-direction: row-reverse;
-    }
-
-    &.changed {
-      grid-template-columns: var(--control-small) minmax(0, 1fr);
-
-      > span { order: -2; }
-      .editor-reset { order: -1; }
-      .editor-original { order: 1; }
-    }
-
-    .editor-original {
-      padding-left: calc(var(--control-height) + var(--space-1));
-    }
-  }
-
-  .editor-field > span {
+  .world-trade-party-label {
     display: none;
-    grid-column: 1 / -1;
     line-height: var(--line-height);
     padding-bottom: var(--space-1);
+    color: var(--text-secondary);
     font-size: var(--font-caption);
   }
 
+  &.changed .world-choice { color: var(--accent); }
+
   .editor-original {
-    grid-column: 1 / -1;
     padding-bottom: 0;
   }
+}
+
+.world-trade-reset {
+  width: var(--control-small);
+  height: var(--control-height);
+  color: var(--accent);
 }
 
 .world-trade-swap {
@@ -254,28 +234,6 @@
   color: var(--text-muted);
 
   &:enabled:hover {
-    color: var(--accent);
-    background: var(--surface-hover);
-  }
-}
-
-.world-species-control {
-  display: flex;
-  align-items: center;
-  gap: var(--space-1);
-  width: 100%;
-  min-width: 0;
-
-  > .world-choice { flex: 1; min-width: 0; }
-}
-
-.world-locate-btn {
-  flex: none;
-  width: var(--control-height);
-  height: var(--control-height);
-  color: var(--text-muted);
-
-  &:hover {
     color: var(--accent);
     background: var(--surface-hover);
   }
@@ -425,13 +383,19 @@
     row-gap: var(--space-1);
 
     .world-location {
-      grid-column: 1 / -1;
+      grid-column: 1 / 3;
       min-height: 0;
     }
 
-    .editor-field > span { display: block; }
-    > .editor-field:first-of-type > span { padding-left: calc(var(--control-height) + var(--space-1)); }
-    .world-trade-swap { margin-top: calc(var(--font-caption) * var(--line-height) + var(--space-1)); }
+    .world-trade-party-label { display: block; }
+    .world-trade-party:first-of-type { grid-column: 1; grid-row: 2; }
+    .world-trade-party:last-of-type { grid-column: 3; grid-row: 2; }
+    .world-trade-reset { grid-column: 3; grid-row: 1; justify-self: end; }
+    .world-trade-swap {
+      grid-column: 2;
+      grid-row: 2;
+      margin-top: calc(var(--font-caption) * var(--line-height) + var(--space-1));
+    }
   }
 }
 
@@ -441,24 +405,16 @@
 
 @container sheet (max-width: 480px) {
   .world-trade {
-    grid-template-columns: minmax(0, 1fr);
+    grid-template-columns: minmax(0, 1fr) var(--control-small);
 
-    > .editor-field:first-of-type {
-      .world-species-control { flex-direction: row; }
-
-      > span,
-      .editor-original { padding-left: 0; }
-
-      &.changed {
-        grid-template-columns: minmax(0, 1fr) var(--control-small);
-
-        > span,
-        .editor-reset,
-        .editor-original { order: 0; }
-      }
-    }
+    .world-location { grid-column: 1; }
+    .world-trade-reset { grid-column: 2; }
+    .world-trade-party:first-of-type { grid-column: 1 / -1; }
+    .world-trade-party:last-of-type { grid-column: 1 / -1; grid-row: 4; }
 
     .world-trade-swap {
+      grid-column: 1 / -1;
+      grid-row: 3;
       margin-top: 0;
       justify-self: center;
       transform: rotate(90deg);

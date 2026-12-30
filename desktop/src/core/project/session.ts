@@ -36,6 +36,7 @@ export type ConnectionEdit = { id: number; field: "connections"; value: Connecti
 export type ConnectionBatch = { id: number; field: "connectionBatch"; value: ConnectionEdit[] }
 export type ProjectEdit = ProjectChange | ConnectionBatch | { id: number; field: "pokemonArtwork"; value: PokemonArtwork }
   | { id: number; field: "pokemonTypes"; value: readonly number[] } | { id: number; field: "wildBatch"; value: WildChange[] }
+  | { id: number; field: "tradePair"; value: { wanted: number; offered: number } }
 
 interface TrainerArea {
   region: MapRegion
@@ -409,6 +410,18 @@ export class ProjectSession {
 
   /** 验证并记录一次编辑；新编辑会清除已有的重做历史。 */
   edit(change: ProjectEdit): void {
+    if (change.field === "tradePair") {
+      const operation: EditOperation = { before: [], after: [] }
+      for (const field of ["wanted", "offered"] as const) {
+        const entry = { id: change.id, field, value: change.value[field] }
+        validateWorldChange(entry)
+        const value = this.encounter(change.id, field)
+        if (value === entry.value) continue
+        operation.before.push({ id: change.id, field, value })
+        operation.after.push(entry)
+      }
+      return this.record(operation)
+    }
     if (change.field === "pokemonTypes") return this.replacePokemonTypes(change.id, change.value)
     if (change.field === "connectionBatch") {
       const operation: EditOperation = { before: [], after: [] }
