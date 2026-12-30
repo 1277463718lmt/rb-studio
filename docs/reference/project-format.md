@@ -30,6 +30,8 @@ flowchart LR
 
 ## 宝可梦与图鉴
 
+属性选择器的一次确认在内存中作为同一组校验、撤销和重做。保存仍只记录 `type1`、`type2` 的净差异；单属性向两项写入同一个属性编号，双属性按选择顺序写入，不增加工程字段或升级格式版本。
+
 - `changes` 沿用 v1 的种族值结构，编号为 1–1233，`hp`、`attack`、`defense`、`speed`、`spAttack`、`spDefense` 接受 1–255 的整数。
 - v9 的 `speciesChanges` 记录物种和图鉴差异。物种编号为 1–1233。`speciesName` 从 `0x003A0F80 + id × 11` 读取，最多 10 字节，另加终止符。`type1`、`type2` 为单字节，`ability1`、`ability2`、`abilityHidden`、`itemCommon`、`itemRare` 为 16 位小端。
 - `category`、`height`、`weight` 使用全国图鉴编号 1–905。物种通过 `0x003B55A6` 映射到图鉴，记录从 `0x00653B3C + id × 36` 开始。分类最多 13 个编码字节，身高、体重分别以分米和百克保存。共用记录的形态共享差异。

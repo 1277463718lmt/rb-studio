@@ -21,17 +21,12 @@
           <EditorField label="原文名称" :original="species.name" :value="name" :busy="busy" @restore="update('speciesName', species.name)">
             <GameTextInput :field="nameField" :value="name" :busy="busy" @update="update('speciesName', $event)" />
           </EditorField>
-          <div class="editor-field">
-            <span>属性</span>
-            <div class="pokemon-types" role="group" aria-label="属性">
-              <EditorField
-                v-for="row in attributes" :key="row.key" :label="row.label" :value="row.value" :original="row.original"
-                :original-label="typeOptions[row.original]?.label" :busy="busy" @restore="update(row.key, row.original)"
-              >
-                <TypeSelect :value="row.value" :busy="busy" :label="row.label" @choose="update(row.key, $event)" />
-              </EditorField>
-            </div>
-          </div>
+          <EditorField
+            label="属性" :value="typePair.join(',')" :original="originalTypes.join(',')"
+            :original-label="originalTypeLabel" :busy="busy" @restore="updateTypes(originalTypes)"
+          >
+            <PokemonTypePicker :key="selectedId" :value="types" :busy="busy" @choose="updateTypes" />
+          </EditorField>
           <EditorField
             :label="speciesLabels.mega" :value="mega" :original="species.details.mega" :busy="busy"
             :original-label="species.details.mega ? '开启' : '关闭'" @restore="update('mega', species.details.mega)"
@@ -46,7 +41,7 @@
           </EditorField>
           <details>
             <summary>属性与形态填写说明</summary>
-            <p>单属性请将两个属性设为相同。Mega 形态只标记当前物种，触发条件在原物种的「进化」中设置。</p>
+            <p>点击属性可选择一到两种，只选一种即为单属性。先选的为第一属性。Mega 形态只标记当前物种，触发条件在原物种的「进化」中设置。</p>
           </details>
         </section>
         <PokemonArtworkPanel
@@ -197,7 +192,7 @@ import type { WildLocation } from "@/types/wild-location"
 import EditorField from "./editor-field.vue"
 import PokemonLearnsets from "./pokemon-learnsets.vue"
 import PokemonStats from "./pokemon-stats.vue"
-import TypeSelect from "./type-select.vue"
+import PokemonTypePicker from "./pokemon-type-picker.vue"
 
 const props = defineProps<{ session: ProjectSession; selectedId: number; busy: boolean }>()
 const emit = defineEmits<{ edit: [change: ProjectEdit]; fillMoves: []; locate: [target: WildLocation] }>()
@@ -217,7 +212,9 @@ const description = computed(() => props.session.speciesValue(props.selectedId, 
 const dexOriginal = computed(() => props.session.getSpecies(nationalId.value).details)
 const hoennId = computed(() => props.session.speciesValue(props.selectedId, "hoennId"))
 const mega = computed(() => props.session.speciesValue(props.selectedId, "mega"))
-const attributes = computed(() => rows(["type1", "type2"]))
+const typePair = computed(() => [props.session.speciesValue(props.selectedId, "type1"), props.session.speciesValue(props.selectedId, "type2")])
+const originalTypes = computed(() => [species.value.details.type1, species.value.details.type2])
+const originalTypeLabel = computed(() => [...new Set(originalTypes.value)].map(id => typeOptions[id]?.label).join(" / "))
 const traits = computed(() => [
   { title: "特性", rows: rows(["ability1", "ability2", "abilityHidden"]), options: ability, withIcon: false },
   { title: "携带道具", rows: rows(["itemCommon", "itemRare"]), options: items.value, withIcon: true },
@@ -230,7 +227,7 @@ const metrics = computed(() => (["height", "weight"] as const).map(key => ({
   key, original: dexOriginal.value[key], value: props.session.speciesValue(props.selectedId, key),
   label: speciesLabels[key], unit: key === "height" ? "m" : "kg",
 })))
-const types = computed(() => [...new Set(attributes.value.map(row => row.value))])
+const types = computed(() => [...new Set(typePair.value)])
 
 function selectTab(tab: typeof tabs[number]): void {
   active.value = tab
@@ -256,6 +253,10 @@ function growthRows(keys: GrowthField[]) {
 
 function update(field: SpeciesField, value: SpeciesChange["value"]): void {
   emit("edit", { id: props.session.speciesKey(props.selectedId, field), field, value })
+}
+
+function updateTypes(value: readonly number[]): void {
+  emit("edit", { id: props.selectedId, field: "pokemonTypes", value })
 }
 
 function commitNumber(field: "hoennId" | "height" | "weight" | GrowthField, event: Event): void {
