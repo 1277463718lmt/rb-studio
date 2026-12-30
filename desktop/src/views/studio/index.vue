@@ -30,7 +30,6 @@
       @toggle-menu="toggleMenu('modules')"
       @close-menu="openMenu = ''"
       @select="selectModule"
-      @about="aboutVisible = true"
     />
 
     <StudioExplorer

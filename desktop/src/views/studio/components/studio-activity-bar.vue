@@ -63,19 +63,6 @@
         </div>
       </div>
     </div>
-    <div class="activity-footer">
-      <button
-        ref="about"
-        class="activity-item"
-        type="button"
-        title="关于"
-        aria-label="关于"
-        @click="$emit('about')"
-      >
-        <AppIcon name="info" />
-        <span>关于</span>
-      </button>
-    </div>
   </aside>
 </template>
 
@@ -88,9 +75,8 @@ defineOptions({
 })
 
 const props = defineProps<{ modules: EditorModule[]; activeModuleId: string; open: boolean }>()
-const emit = defineEmits<{ select: [moduleId: string]; about: []; toggleMenu: []; closeMenu: [] }>()
+const emit = defineEmits<{ select: [moduleId: string]; toggleMenu: []; closeMenu: [] }>()
 const main = useTemplateRef<HTMLDivElement>("main")
-const about = useTemplateRef<HTMLButtonElement>("about")
 const trigger = useTemplateRef<HTMLButtonElement>("trigger")
 const menu = useTemplateRef<HTMLDivElement>("menu")
 const capacity = ref(props.modules.length)
@@ -100,8 +86,10 @@ const overflow = computed(() => props.modules.slice(visibleCount.value))
 const activeOverflow = computed(() => overflow.value.find(module => module.id === props.activeModuleId))
 
 function measure(): void {
-  if (!main.value || !about.value?.offsetHeight) return
-  const slots = Math.floor(main.value.clientHeight / about.value.offsetHeight)
+  const container = main.value
+  const itemHeight = container?.querySelector<HTMLButtonElement>(".activity-item")?.offsetHeight
+  if (!container || !itemHeight) return
+  const slots = Math.floor(container.clientHeight / itemHeight)
   if (slots !== capacity.value && props.open) closeMenu()
   capacity.value = slots
 }
@@ -110,7 +98,6 @@ const observer = new ResizeObserver(measure)
 onMounted(() => {
   measure()
   if (main.value) observer.observe(main.value)
-  if (about.value) observer.observe(about.value)
 })
 onBeforeUnmount(() => observer.disconnect())
 
