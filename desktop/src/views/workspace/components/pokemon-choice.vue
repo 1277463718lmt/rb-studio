@@ -4,7 +4,7 @@
     @click="open"
   >
     <slot />
-    <TypeIcon v-if="selectedType !== undefined" :type-id="selectedType" />
+    <TypeIcon v-for="type in selectedTypes" :key="type" :type-id="type" />
     <span>{{ selectedLabel }}</span>
     <AppIcon name="chevron-down" />
   </button>
@@ -29,6 +29,7 @@ const props = defineProps<{
   skipZero?: boolean
   dialogOnly?: boolean
   showCode?: boolean
+  showTypes?: boolean
   subset?: PickerSubset
 }>()
 const emit = defineEmits<{ choose: [id: number] }>()
@@ -43,8 +44,9 @@ const selectedLabel = computed(() => {
   if (!label) return resourceCode(props.value)
   return props.showCode ? `${resourceCode(props.value)} ${label}` : label
 })
-const selectedType = computed(() => {
-  return selectedOption.value?.kind === "move" ? selectedOption.value.types?.[0] : undefined
+const selectedTypes = computed(() => {
+  if (props.showTypes || selectedOption.value?.kind === "move") return selectedOption.value?.types ?? []
+  return []
 })
 const visible = ref(false)
 

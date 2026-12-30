@@ -14,7 +14,7 @@ import { artworkBytes, readItemArtwork, writeItemArtwork } from "../item/icon.js
 import { FreeSpace, romFreeSpaceTotal } from "../rom/free-space.js"
 import { isWildChange, normalizeWildChanges, writeWild, type WildChange } from "../wild/encounters.js"
 import { isWorldChange, normalizeWorldChanges, sameValue, worldModules, writeWorldChange, type WorldChange, type WorldModule } from "../world/records.js"
-import { readTrainer, validateTrainer, writeTrainer, type TrainerChange } from "../world/trainers.js"
+import { compactTrainerMoves, readTrainer, validateTrainer, writeTrainer, type TrainerChange } from "../world/trainers.js"
 import { isMapChange, normalizeMapChanges, writeMaps, type MapChange } from "../map/changes.js"
 import { checkKeys } from "../rom/fields.js"
 
@@ -64,7 +64,7 @@ export interface ProjectDocument {
   mapChanges: MapChange[]
 }
 
-export const formatVersion = 16
+export const formatVersion = 17
 
 /** 创建绑定当前 ROM 指纹的差异工程文档。 */
 export function createDocument(changes: PokemonStatChange[] = [], itemChanges: ItemChange[] = [], moveChanges: MoveChange[] = []): ProjectDocument {
@@ -200,7 +200,18 @@ export function validateDocument(value: unknown, base: Uint8Array): ProjectDocum
       seen.add(entry.id)
       const original = readTrainer(view, entry.id)
       validateTrainer(entry, original)
-      if (!sameValue(original, entry.value)) document.trainerChanges.push(entry)
+      const legacy = input.version < 17 ? readTrainer(view, entry.id, true) : undefined
+      const party = entry.value.party.map(member => {
+        const raw = legacy?.party[member.source]?.ivs
+        const effective = original.party[member.source]?.ivs
+        return {
+          ...member,
+          moves: compactTrainerMoves(member.moves),
+          ivs: raw && effective ? member.ivs.map((iv, index) => iv === raw[index] ? effective[index]! : iv) : member.ivs,
+        }
+      })
+      const normalized = { ...entry, value: { ...entry.value, party } }
+      if (!sameValue(original, normalized.value)) document.trainerChanges.push(normalized)
     }
   }
   return document

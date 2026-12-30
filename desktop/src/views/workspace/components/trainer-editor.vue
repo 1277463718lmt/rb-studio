@@ -32,21 +32,31 @@
     </header>
     <div class="trainer-toolbar">
       <h2 class="editor-group-heading">队伍 <small>{{ party.length }} / {{ partyLimit }}</small></h2>
-      <button class="trainer-add" :disabled="busy || party.length >= partyLimit" :title="party.length >= partyLimit ? '队伍已满' : '添加队员'" @click="add">
-        <AppIcon name="add" />添加队员
-      </button>
-      <button class="icon-button" :disabled="busy || slot === 0" title="前移队员" aria-label="前移队员" @click="move(-1)"><AppIcon name="arrow-left" /></button>
-      <button class="icon-button" :disabled="busy || slot >= party.length - 1" title="后移队员" aria-label="后移队员" @click="move(1)"><AppIcon name="arrow-right" /></button>
-      <button class="icon-button" :disabled="busy || party.length <= 1" :title="party.length <= 1 ? '至少保留一名队员' : '删除队员'" aria-label="删除队员" @click="remove"><AppIcon name="trash" /></button>
     </div>
     <div class="trainer-party" role="group" aria-label="队伍成员">
-      <button
-        v-for="(mon, index) in party" :key="index" class="trainer-member" :aria-pressed="slot === index"
-        :title="species[mon.species]?.label" @click="slot = index"
+      <div
+        v-for="(mon, index) in party" :key="index" class="trainer-member-slot"
+        :class="{ 'is-dragging': dragSource === index, 'is-drop-target': dropTarget === index }"
+        @dragover="previewDrop($event, index)" @dragleave="leaveDrop($event, index)" @drop="dropMember($event, index)"
       >
-        <PixelImage :pixels="sprites[index] ?? null" :size="spriteSize" aria-hidden="true" />
-        <span>{{ species[mon.species]?.label }}</span><small>Lv.{{ mon.level }}</small>
-      </button>
+        <button
+          type="button" class="trainer-member" :aria-pressed="slot === index" :draggable="canReorder"
+          :aria-keyshortcuts="canReorder ? 'Alt+ArrowLeft Alt+ArrowRight' : undefined"
+          :title="canReorder ? species[mon.species]?.label + ' · 拖拽调整顺序' : species[mon.species]?.label"
+          @click="slot = index" @dragstart="startDrag($event, index)" @dragend="clearDrag"
+          @keydown.alt.left.exact.prevent="moveWithKeyboard($event, index, index - 1)"
+          @keydown.alt.right.exact.prevent="moveWithKeyboard($event, index, index + 1)"
+        >
+          <PixelImage :pixels="sprites[index] ?? null" :size="spriteSize" aria-hidden="true" />
+          <span>{{ species[mon.species]?.label }}</span><small>Lv.{{ mon.level }}</small>
+        </button>
+        <button
+          v-if="party.length > 1" type="button" class="trainer-member-remove" :disabled="busy"
+          :title="'删除 ' + species[mon.species]?.label" :aria-label="'删除队员 ' + (index + 1)" @click="remove(index)"
+        >
+          ×
+        </button>
+      </div>
       <button
         v-if="party.length < partyLimit" class="trainer-vacancy" :disabled="busy" title="添加队员" aria-label="添加队员"
         @click="add"
@@ -57,15 +67,12 @@
     </div>
     <div v-if="member" class="trainer-detail">
       <section>
-        <h2 class="editor-group-heading">
-          队员资料
-          <TypeIcon v-for="typeId in species[member.species]?.types" :key="typeId" :type-id="typeId" />
-        </h2>
+        <h2 class="editor-group-heading">队员资料</h2>
         <fieldset class="trainer-fields" :disabled="busy">
           <label>宝可梦
             <PokemonChoice
-              title="队员宝可梦" :options="species" :value="member.species" :busy="busy" skip-zero
-              @choose="editMember({ species: $event })"
+              title="队员宝可梦" :options="species" :value="member.species" :busy="busy"
+              skip-zero show-types @choose="replaceSpecies"
             />
           </label>
           <label>等级<input type="number" min="1" max="100" :value="member.level" @change="editMember({ level: numeric($event, member.level) })" /></label>
@@ -75,14 +82,13 @@
             </PokemonChoice>
           </label>
           <label>性格
-            <select :value="member.nature" @change="editMember({ nature: numeric($event) })">
-              <option v-for="(name, index) in natures" :key="index" :value="index">{{ name }}</option>
+            <select class="trainer-nature" aria-label="性格" title="↑ 提高 10%，↓ 降低 10%" :value="member.nature" @change="editMember({ nature: numeric($event) })">
+              <option v-for="(name, index) in natureOptions" :key="index" :value="index">{{ name }}</option>
             </select>
           </label>
           <label>特性
-            <select :value="member.ability" @change="editMember({ ability: numeric($event) })">
-              <option value="3">默认</option>
-              <option v-for="(key, index) in abilityFields" :key="key" :value="index">{{ index === 2 ? '隐藏' : index + 1 }} · {{ ability[session.speciesValue(member.species, key)]?.label || '无' }}</option>
+            <select aria-label="特性" :title="abilityHint" :value="member.ability" @change="editMember({ ability: numeric($event) })">
+              <option v-for="option in abilityOptions" :key="option.value" :value="option.value" :disabled="option.disabled">{{ option.label }}</option>
             </select>
           </label>
         </fieldset>
@@ -133,7 +139,7 @@
 </template>
 
 <script setup lang="ts">
-import { computed, ref, watch } from "vue"
+import { computed, nextTick, ref, watch } from "vue"
 import PixelImage from "@/components/pixel-image/index.vue"
 import TypeIcon from "@/components/type-icon/index.vue"
 import { itemIconSize } from "@/core/item/icon"
@@ -141,7 +147,10 @@ import { renderFrame, spriteSize } from "@/core/pokemon/artwork"
 import { stats } from "@/core/pokemon/stats"
 import { categories, natures, portraits } from "@/core/profiles/trainer-groups"
 import type { ProjectSession } from "@/core/project/session"
-import { finalStat, hiddenPower, newMember, trainerPortraitSize, type Member, type Trainer, type TrainerChange } from "@/core/world/trainers"
+import {
+  compactTrainerMoves, finalStat, hiddenPower, natureStatOffsets, newMember, trainerAutomaticAbility, trainerFirstAbility,
+  trainerPortraitSize, type Member, type Trainer, type TrainerChange,
+} from "@/core/world/trainers"
 import type { WildLocation } from "@/types/wild-location"
 import { mapCode, mapName, regionName } from "@/utils/map-name"
 import { resourceCode } from "@/utils/resource-code"
@@ -153,8 +162,14 @@ const props = defineProps<{ session: ProjectSession; selectedId: number; busy: b
 const emit = defineEmits<{ edit: [change: TrainerChange]; locate: [target: WildLocation] }>()
 const { species, items, moves, ability, types } = usePokemonOptions(props)
 const partyLimit = 6
+const natureOptions = natures.map((name, index) => {
+  const { boosted, reduced } = natureStatOffsets(index)
+  if (boosted === reduced) return name + " · 无修正"
+  return name + " · " + stats.find(stat => stat.offset === boosted)!.label + "↑ " + stats.find(stat => stat.offset === reduced)!.label + "↓"
+})
 const moveOptions = computed(() => [{ ...moves.value[0]!, label: "无" }, ...moves.value.slice(1)])
 const abilityFields = ["ability1", "ability2", "abilityHidden"] as const
+const abilityLabels = ["特性 1", "特性 2", "隐藏特性"]
 const trainer = computed(() => props.session.trainer(props.selectedId))
 const portrait = computed(() => props.session.trainerPortraits[trainer.value.portrait])
 const modified = computed(() => props.session.changes.has(`trainer:${props.selectedId}:trainer`))
@@ -166,7 +181,27 @@ const areaLabel = computed(() => props.session.trainerAreas(props.selectedId, li
 }).join("、") || "未关联区域")
 const slot = ref(0)
 const party = computed(() => trainer.value.party)
+const canReorder = computed(() => !props.busy && party.value.length > 1)
+const dragSource = ref<number | null>(null)
+const dropTarget = ref<number | null>(null)
 const member = computed(() => party.value[slot.value])
+const abilityHint = computed(() => member.value?.ability === trainerAutomaticAbility
+  ? "保留旧版「特性 1」名称；此选项由游戏决定实际特性。"
+  : member.value?.ability === trainerFirstAbility ? "默认：指定当前物种的第一特性。" : "")
+const abilityOptions = computed(() => {
+  const current = member.value
+  if (!current) return []
+  const names = abilityFields.map(key => {
+    const id = props.session.speciesValue(current.species, key)
+    return id ? ability[id]?.label ?? resourceCode(id) : ""
+  })
+  return [
+    { value: trainerFirstAbility, label: names[0] ? "默认 · " + names[0] : "默认", disabled: false },
+    ...names.flatMap((name, index) => name || index === trainerAutomaticAbility || index === current.ability
+      ? [{ value: index, label: abilityLabels[index] + (name ? " · " + name : index === trainerAutomaticAbility ? "" : "（不可用）"),
+        disabled: !name && index !== trainerAutomaticAbility }] : []),
+  ]
+})
 const sprites = computed(() => party.value.map(({ species }) => renderFrame(
   props.session.speciesValue(species, "frontSprite"), props.session.speciesValue(species, "normalPalette"),
 )))
@@ -187,9 +222,12 @@ const learnableSubset = computed(() => {
   for (const moveId of props.session.speciesValue(speciesId, "teachMoves")) {
     if (moveId) ids.add(moveId)
   }
-  return ids.size ? { label: "仅当前物种可学", ids } : undefined
+  return { label: "本物种技能表", ids }
 })
-watch(party, rows => { slot.value = Math.max(0, Math.min(rows.length - 1, slot.value)) })
+watch(party, rows => {
+  slot.value = Math.max(0, Math.min(rows.length - 1, slot.value))
+  clearDrag()
+})
 
 function update(values: Partial<Trainer>) {
   emit("edit", { field: "trainer", id: props.selectedId, value: { ...trainer.value, ...values } })
@@ -219,27 +257,83 @@ function editMember(values: Partial<Member>) {
   update({ party: rows })
 }
 
+function replaceSpecies(species: number) {
+  if (species !== member.value?.species) editMember({ species, ability: trainerAutomaticAbility })
+}
+
 function setSlot(field: "moves" | "ivs", index: number, value: number) {
   const values = [...member.value![field]]
   values[index] = value
-  editMember({ [field]: values })
+  editMember({ [field]: field === "moves" ? compactTrainerMoves(values) : values })
 }
 
-function move(direction: number) {
+function move(source: number, target: number): boolean {
+  const current = party.value[source]
+  if (!canReorder.value || !current || !party.value[target] || source === target) return false
   const rows = [...party.value]
-  const [current] = rows.splice(slot.value, 1)
-  slot.value += direction
-  rows.splice(slot.value, 0, current!)
+  rows.splice(source, 1)
+  rows.splice(target, 0, current)
   update({ party: rows })
+  slot.value = target
+  return true
+}
+
+function startDrag(event: DragEvent, index: number) {
+  if (!canReorder.value || !event.dataTransfer) {
+    event.preventDefault()
+    return
+  }
+  dragSource.value = index
+  event.dataTransfer.effectAllowed = "move"
+  event.dataTransfer.setData("application/x-rb-studio-trainer-member", String(index))
+}
+
+function previewDrop(event: DragEvent, index: number) {
+  if (!canReorder.value || dragSource.value === null || dragSource.value === index || !event.dataTransfer) return
+  event.preventDefault()
+  event.dataTransfer.dropEffect = "move"
+  dropTarget.value = index
+}
+
+function leaveDrop(event: DragEvent, index: number) {
+  const { currentTarget, relatedTarget } = event
+  if (currentTarget instanceof HTMLElement && relatedTarget instanceof Node && currentTarget.contains(relatedTarget)) return
+  if (dropTarget.value === index) dropTarget.value = null
+}
+
+function dropMember(event: DragEvent, index: number) {
+  const source = dragSource.value
+  if (source === null) return
+  event.preventDefault()
+  clearDrag()
+  move(source, index)
+}
+
+function clearDrag() {
+  dragSource.value = null
+  dropTarget.value = null
+}
+
+async function moveWithKeyboard(event: KeyboardEvent, source: number, target: number) {
+  const group = (event.currentTarget as HTMLElement).closest(".trainer-party")
+  if (!move(source, target)) return
+  await nextTick()
+  group?.querySelectorAll<HTMLButtonElement>(".trainer-member")[target]?.focus()
 }
 
 function add() {
   const index = party.value.length
+  if (props.busy || index >= partyLimit) return
   update({ party: [...party.value, newMember()] })
   slot.value = index
 }
 
-function remove() {
-  if (window.confirm(`删除队员 #${slot.value + 1}？`)) update({ party: party.value.filter((_, index) => index !== slot.value) })
+function remove(target: number) {
+  const current = party.value[target]
+  if (props.busy || party.value.length <= 1 || !current) return
+  if (!window.confirm(`删除队员 #${target + 1} · ${species.value[current.species]?.label}？`)) return
+  const rows = party.value.filter((_, index) => index !== target)
+  update({ party: rows })
+  slot.value = Math.min(rows.length - 1, slot.value - Number(target < slot.value))
 }
 </script>

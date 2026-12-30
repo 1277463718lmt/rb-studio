@@ -53,6 +53,7 @@ async function checkStudio(window: BrowserWindow) {
   base[moveOffset(4, "split")] = 1
   base[moveOffset(3, "moveType")] = 11
   setTestPokemon(base)
+  new DataView(base.buffer).setUint16(profile.speciesStart + 28, 65, true)
   setTestPokemonArtwork(base)
   const sourcePokemon = path.join(directory, "replacement-pokemon.zip")
   const exportedPokemon = path.join(directory, "pokemon-0001.zip")
@@ -747,14 +748,75 @@ async function checkStudio(window: BrowserWindow) {
       if (document.querySelector('.trainer-party').children.length !== 6 || document.querySelectorAll('.trainer-stats meter').length !== 6) {
         throw new Error('Trainer editor should display six party positions and six base stats')
       }
+      const trainerNature = document.querySelector('.trainer-detail select[aria-label="性格"]')
+      if (trainerNature.options.length !== 25 || !trainerNature.options[0].textContent.includes('无修正') ||
+          !trainerNature.options[3].textContent.includes('攻击↑ 特攻↓') || !trainerNature.options[11].textContent.includes('速度↑ 防御↓')) {
+        throw new Error('Nature options do not show the correct modifiers')
+      }
+      if (!document.querySelector('.trainer-detail .pokemon-choice[aria-label="队员宝可梦"] .type-icon') ||
+          document.querySelector('.trainer-detail h2 .type-icon')) throw new Error('Expected type icons inside the species picker only')
+      if (document.querySelector('.trainer-toolbar button, .trainer-member-remove')) {
+        throw new Error('Expected no toolbar actions or removal when only one member remains')
+      }
       document.querySelector('.trainer-party [aria-label="添加队员"]').click()
       await waitFor(() => status('2 处修改') && teamSize() === 2 && document.querySelector('.trainer-tree .resource-modified'))
-      document.querySelector('[aria-label="前移队员"]').click()
-      await waitFor(() => document.querySelector('.trainer-member:first-child[aria-pressed="true"]'))
+      const trainerCards = () => Array.from(document.querySelectorAll('.trainer-member'))
+      const cardLevels = () => trainerCards().map(card => card.querySelector('small').textContent).join(',')
+      const drag = new DataTransfer()
+      trainerCards()[1].dispatchEvent(new DragEvent('dragstart', { bubbles: true, cancelable: true, dataTransfer: drag }))
+      trainerCards()[0].dispatchEvent(new DragEvent('dragover', { bubbles: true, cancelable: true, dataTransfer: drag }))
+      await waitFor(() => trainerCards()[0].parentElement.classList.contains('is-drop-target'))
+      trainerCards()[0].dispatchEvent(new DragEvent('drop', { bubbles: true, cancelable: true, dataTransfer: drag }))
+      await waitFor(() => cardLevels() === 'Lv.5,Lv.25' && trainerCards()[0].getAttribute('aria-pressed') === 'true')
       shortcut('z')
-      await waitFor(() => teamSize() === 2 && status('2 处修改'))
+      await waitFor(() => cardLevels() === 'Lv.25,Lv.5' && status('2 处修改'))
+      const originalTrainerConfirm = window.confirm
+      try {
+        window.confirm = message => message.startsWith('删除队员 #2')
+        trainerCards()[1].parentElement.querySelector('.trainer-member-remove').click()
+        await waitFor(() => teamSize() === 1 && cardLevels() === 'Lv.25' && !document.querySelector('.trainer-member-remove'))
+      } finally {
+        window.confirm = originalTrainerConfirm
+      }
+      shortcut('z')
+      await waitFor(() => cardLevels() === 'Lv.25,Lv.5')
       shortcut('z')
       await waitFor(() => status('1 处修改') && teamSize() === 1)
+      const trainerAbility = () => document.querySelector('.trainer-detail select[aria-label="特性"]')
+      const trainerChoice = label => document.querySelector('.trainer-detail .pokemon-choice[aria-label="' + label + '"]')
+      const detachedPicker = () => {
+        if (document.querySelector('.world-picker').closest('label')) throw new Error('Trainer picker remains inside a field label')
+      }
+      choose(trainerAbility(), 2)
+      await waitFor(() => trainerAbility().value === '2' && status('2 处修改'))
+      await pick(trainerChoice('队员宝可梦'), '#0025', detachedPicker)
+      await waitFor(() => trainerChoice('队员宝可梦').textContent.includes('皮卡丘') && trainerAbility().value === '0')
+      if (trainerAbility().querySelector('option[value="2"]')) throw new Error('Unavailable hidden ability was kept after replacement')
+      await pick(trainerChoice('技能 3'), '#0001', async () => {
+        detachedPicker()
+        const scope = pickerFilter('技能')
+        const type = pickerFilter('属性')
+        const split = pickerFilter('分类')
+        const codes = () => Array.from(document.querySelectorAll('.world-options button > small:first-child'), cell => cell.textContent).join(',')
+        if (!scope || scope.parentElement.parentElement !== split.parentElement.parentElement || scope.selectedIndex !== 0) {
+          throw new Error('Expected an unfiltered skill scope dropdown in the filter bar')
+        }
+        choose(scope, '1')
+        await waitFor(() => codes() === '#0000,#0001,#0002,#0015')
+        choose(type, '11')
+        await waitFor(() => document.querySelector('.world-options p') && scope.options[1].dataset.count === '0')
+        choose(scope, scope.options[0].value)
+        await waitFor(() => codes() === '#0003,#0004')
+        choose(split, '1')
+        await waitFor(() => codes() === '#0004')
+        choose(scope, '1')
+        await waitFor(() => document.querySelector('.world-options p'))
+        document.querySelector('.resource-picker-summary button').click()
+        await waitFor(() => [scope, type, split].every(select => select.selectedIndex === 0) && codes().includes('#0004'))
+      })
+      await waitFor(() => !trainerChoice('技能 1').textContent.includes('无') && trainerChoice('技能 3').textContent.includes('无'))
+      for (let index = 0; index < 3; index++) shortcut('z')
+      await waitFor(() => status('1 处修改') && trainerChoice('队员宝可梦').textContent.includes('妙蛙种子'))
       document.querySelector('.trainer-links button').click()
       await waitFor(() => document.querySelector('.event-marker.active.trainer') && tab().includes('#0-0'))
       const battleBadge = () => document.querySelector('.event-marker.active.trainer [data-icon="event-battle"]')

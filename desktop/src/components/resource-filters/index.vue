@@ -20,6 +20,7 @@
         <template #default="{ id }"><MoveSplitIcon :split="id" /></template>
       </FilterSelect>
     </template>
+    <slot />
   </div>
 </template>
 

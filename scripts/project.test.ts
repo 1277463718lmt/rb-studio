@@ -186,7 +186,7 @@ test("trainer party changes keep per-member bytes and can be undone and reopened
   const output = buildRom(document, base)
   const view = new DataView(output.buffer)
   const start = view.getUint32(profile.trainerStart + profile.trainerStride + 36, true) - romPointerBase
-  assert.equal(output[start + profile.memberStride], 88)
+  assert.equal(view.getUint16(start + profile.memberStride, true), 0)
   assert.equal(output[start + profile.memberStride + 40], 15)
   assert.deepEqual(readTrainer(view, 1), { ...value, party: value.party.map((record, source) => ({ ...record, source })) })
   assert.deepEqual(readTrainer(new DataView(base.buffer), 1), original)
@@ -195,6 +195,51 @@ test("trainer party changes keep per-member bytes and can be undone and reopened
   }
   session.edit({ id: 1, field: "trainer", value: original })
   assert.equal(session.dirty, false)
+})
+
+test("trainer IV edits override uniform values and preserve unrelated packed flags", () => {
+  const { base, session } = editorFixture()
+  base[0x30000 + 39] = 0x22
+  const original = session.trainer(1)
+  const member = original.party[0]!
+  assert.deepEqual(member.ivs, [10, 10, 10, 10, 10, 10])
+  assert.equal(readTrainer(new DataView(base.buffer), 1).party[0]?.ability, 2)
+  const exportedMember = () => {
+    const output = new DataView(buildRom(session.serialize(), base).buffer)
+    const offset = output.getUint32(profile.trainerStart + profile.trainerStride + 36, true) - romPointerBase
+    return new DataView(output.buffer, offset, profile.memberStride)
+  }
+  session.edit({ id: 1, field: "trainer", value: { ...original, party: [{ ...member, level: 26 }] } })
+  assert.equal(exportedMember().getUint16(0, true), 88)
+  session.edit({ id: 1, field: "trainer", value: { ...original, party: [{ ...member, ability: 3, ivs: [0, 10, 10, 10, 10, 10] }] } })
+  const edited = exportedMember()
+  assert.equal(edited.getUint16(0, true), 0)
+  assert.deepEqual(Array.from(new Uint8Array(edited.buffer, edited.byteOffset + 13, 6)), [0, 10, 10, 10, 10, 10])
+  assert.equal(edited.getUint8(39), 0x23)
+  session.undo()
+  assert.equal(exportedMember().getUint16(0, true), 88)
+})
+
+test("legacy trainer projects restore untouched effective IVs and pack move slots", () => {
+  const { base, session } = editorFixture()
+  const trainer = session.trainer(1)
+  const member = trainer.party[0]!
+  const document = { ...createDocument(), version: 16, trainerChanges: [
+    { id: 1, field: "trainer", value: { ...trainer, party: [{ ...member, ivs: [0, 31, 0, 0, 0, 0], moves: [0, 7, 0, 2] }] } },
+  ] }
+  const normalized = validateDocument(document, base)
+  assert.equal(normalized.version, formatVersion)
+  const updated = normalized.trainerChanges[0]?.value.party[0]
+  assert.deepEqual(updated?.ivs, [10, 31, 10, 10, 10, 10])
+  assert.deepEqual(updated?.moves, [7, 2, 0, 0])
+  const output = readTrainer(new DataView(buildRom(document, base).buffer), 1)
+  assert.deepEqual(output.party[0], updated)
+  const levelOnly = { ...document, trainerChanges: [{
+    id: 1, field: "trainer", value: { ...trainer, party: [{ ...member, ivs: Array<number>(6).fill(0), level: 26 }] },
+  }] }
+  const migrated = validateDocument(levelOnly, base)
+  assert.deepEqual(migrated.trainerChanges[0]?.value.party[0]?.ivs, member.ivs)
+  assert.deepEqual(validateDocument(migrated, base), migrated)
 })
 
 test("map brushes preserve independent attributes, clip stamps and stop at fill boundaries", () => {

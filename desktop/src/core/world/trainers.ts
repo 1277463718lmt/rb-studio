@@ -28,6 +28,8 @@ export interface Trainer {
 export type TrainerChange = { id: number; field: "trainer"; value: Trainer }
 
 export const trainerPortraitSize = 64
+export const trainerAutomaticAbility = 0
+export const trainerFirstAbility = 3
 
 export function readTrainerPortraits(view: DataView) {
   const tileBytes = trainerPortraitSize ** 2 / 2
@@ -40,7 +42,12 @@ export function readTrainerPortraits(view: DataView) {
 }
 
 export function newMember(): Member {
-  return { source: -1, species: 1, level: 5, item: 0, ability: 3, nature: 0, moves: [0, 0, 0, 0], ivs: Array(6).fill(31) }
+  return { source: -1, species: 1, level: 5, item: 0, ability: trainerFirstAbility, nature: 0, moves: [0, 0, 0, 0], ivs: Array(6).fill(31) }
+}
+
+export function compactTrainerMoves(moves: readonly number[]): number[] {
+  const assigned = moves.filter(move => move !== 0)
+  return Array.from({ length: 4 }, (_, index) => assigned[index] ?? 0)
 }
 
 function header(id: number): number {
@@ -48,7 +55,7 @@ function header(id: number): number {
   return profile.trainerStart + id * profile.trainerStride
 }
 
-export function readTrainer(view: DataView, id: number): Trainer {
+export function readTrainer(view: DataView, id: number, rawIvs = false): Trainer {
   const start = header(id)
   const count = view.getUint8(start + 32)
   const team = view.getUint32(start + 36, true) - romPointerBase
@@ -57,11 +64,14 @@ export function readTrainer(view: DataView, id: number): Trainer {
   }
   const party = Array.from({ length: count }, (_, source) => {
     const offset = team + source * profile.memberStride
+    const uniformIv = view.getUint16(offset, true)
     return {
       source, species: view.getUint16(offset + 26, true), level: view.getUint8(offset + 25), item: view.getUint16(offset + 28, true),
-      ability: view.getUint8(offset + 39), nature: view.getUint8(offset + 40) >> 2,
+      ability: view.getUint8(offset + 39) & 3, nature: view.getUint8(offset + 40) >> 2,
       moves: Array.from({ length: 4 }, (_, index) => view.getUint16(offset + 30 + index * 2, true)),
-      ivs: Array.from({ length: 6 }, (_, index) => view.getUint8(offset + 13 + index)),
+      ivs: uniformIv && !rawIvs
+        ? Array<number>(6).fill(Math.floor(uniformIv * 31 / 255))
+        : Array.from({ length: 6 }, (_, index) => view.getUint8(offset + 13 + index)),
     }
   })
   return {
@@ -122,22 +132,30 @@ export function writeTrainer(view: DataView, space: FreeSpace, { id, value }: Tr
   for (const [index, member] of value.party.entries()) {
     const offset = index * profile.memberStride
     if (member.source >= 0) bytes.set(new Uint8Array(view.buffer, view.byteOffset + origin + member.source * profile.memberStride, profile.memberStride), offset)
-    bytes.set(member.ivs, offset + 13)
+    if (!sameValue(original.party[member.source]?.ivs, member.ivs)) {
+      output.setUint16(offset, 0, true)
+      bytes.set(member.ivs, offset + 13)
+    }
     bytes[offset + 25] = member.level
     output.setUint16(offset + 26, member.species, true)
     output.setUint16(offset + 28, member.item, true)
     member.moves.forEach((move, slot) => output.setUint16(offset + 30 + slot * 2, move, true))
-    bytes[offset + 39] = member.ability
+    bytes[offset + 39] = (bytes[offset + 39]! & 0xfc) | member.ability
     bytes[offset + 40] = member.nature << 2 | (bytes[offset + 40]! & 3)
   }
   view.setUint8(start + 32, value.party.length)
   view.setUint32(start + 36, space.write(bytes), true)
 }
 
+export function natureStatOffsets(nature: number) {
+  return { boosted: Math.floor(nature / 5) + 1, reduced: nature % 5 + 1 }
+}
+
 export function finalStat(member: Member, offset: number, base: number): number {
   const stat = Math.floor((2 * base + member.ivs[offset]!) * member.level / 100)
   if (!offset) return base === 1 ? 1 : stat + member.level + 10
-  const boost = Number(Math.floor(member.nature / 5) === offset - 1) - Number(member.nature % 5 === offset - 1)
+  const { boosted, reduced } = natureStatOffsets(member.nature)
+  const boost = Number(boosted === offset) - Number(reduced === offset)
   return Math.floor((stat + 5) * (10 + boost) / 10)
 }
 
