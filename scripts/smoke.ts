@@ -1499,6 +1499,9 @@ async function checkActivityOverflow(window: BrowserWindow) {
   await window.webContents.executeJavaScript(`(async () => {
     const shell = document.querySelector('.app-shell')
     const main = document.querySelector('.activity-main')
+    if (main.closest('.activity-bar').querySelector('button[aria-label="关于"]')) {
+      throw new Error('Unexpected About entry in the activity bar')
+    }
     const initial = main.querySelector('.active')
     const all = Array.from(main.children, button => button.title)
     const afterLayout = () => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))
@@ -1510,10 +1513,10 @@ async function checkActivityOverflow(window: BrowserWindow) {
         await afterLayout()
       } while (Boolean(main.querySelector('.activity-more')) !== overflow && performance.now() < deadline)
     }
-    shell.style.height = '680px'
+    shell.style.height = '620px'
     await waitForResize(true)
     const more = main.querySelector('.activity-more button')
-    if (!more || main.scrollHeight > main.clientHeight || more.getBoundingClientRect().bottom > document.querySelector('.activity-footer').getBoundingClientRect().top) {
+    if (!more || main.scrollHeight > main.clientHeight || more.getBoundingClientRect().bottom > main.getBoundingClientRect().bottom) {
       throw new Error('Activity modules overflow the available height: ' + [!!more, main.scrollHeight, main.clientHeight, all.length, initial.offsetHeight, shell.offsetHeight])
     }
     more.click()
@@ -1667,11 +1670,15 @@ async function checkShell(window: BrowserWindow) {
   await loadStudio()
   await checkTheme(window, "light")
   await window.webContents.executeJavaScript(`(async () => {
-    document.querySelector(".activity-footer button").click()
+    const helpMenu = Array.from(document.querySelectorAll(".menu-trigger")).find(button => button.textContent.trim() === "帮助(H)")
+    helpMenu.click()
+    await new Promise(resolve => setTimeout(resolve, 0))
+    const aboutAction = Array.from(document.querySelectorAll(".menu-action")).find(button => button.textContent.trim() === "关于 RB Studio")
+    aboutAction.click()
     const deadline = performance.now() + 8000
     while (performance.now() < deadline) {
       await new Promise(resolve => setTimeout(resolve, 50))
-      const dialog = document.querySelector(".el-dialog")
+      const dialog = document.querySelector(".about-dialog")?.closest(".el-dialog")
       if (!dialog?.clientWidth || dialog.closest(".el-overlay").getAnimations({ subtree: true }).length) continue
       const panel = getComputedStyle(document.querySelector(".explorer"))
       if (getComputedStyle(dialog).backgroundColor !== panel.backgroundColor) {
