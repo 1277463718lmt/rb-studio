@@ -1012,6 +1012,45 @@ test("shops, fixed encounters, roamers and trades round trip without touching sh
   assert.throws(() => buildRom(document, base), /预留空间/)
 })
 
+test("trade row restore and swap validate both sides before recording grouped history", () => {
+  const base = new Uint8Array(profile.size).fill(0xff)
+  setTestWorld(base)
+  const data = { name: "trade", world: readWorld(base), species: [], items: [], moves: [], typeChart, maps: [] }
+  const session = new ProjectSession({ ...data, document: createDocument() })
+  const pair = (id = 1) => ({ wanted: session.encounter(id, "wanted"), offered: session.encounter(id, "offered") })
+  const original = pair()
+  const edited = { wanted: 25, offered: 26 }
+  session.edit({ id: 2, field: "offered", value: 27 })
+  session.edit({ id: 1, field: "tradePair", value: edited })
+  assert.deepEqual(pair(), edited)
+  const saved = session.serialize()
+  const historySize = session.undoStack.length
+  assert.throws(() => session.edit({ id: 1, field: "tradePair", value: { wanted: 28, offered: 0 } }), RangeError)
+  assert.throws(() => session.edit({ id: 6, field: "tradePair", value: edited }), RangeError)
+  assert.deepEqual(session.serialize(), saved)
+  assert.equal(session.undoStack.length, historySize)
+  session.edit({ id: 1, field: "tradePair", value: original })
+  assert.deepEqual(pair(), original)
+  assert.equal(session.encounter(2, "offered"), 27)
+  assert.equal(session.serialize().worldChanges.length, 1)
+  session.undo()
+  assert.deepEqual(pair(), edited)
+  session.redo()
+  assert.deepEqual(pair(), original)
+  session.edit({ id: 1, field: "tradePair", value: original })
+  assert.equal(session.undoStack.length, historySize + 1)
+  const swapped = { wanted: original.offered, offered: original.wanted }
+  session.edit({ id: 1, field: "tradePair", value: swapped })
+  assert.deepEqual(pair(), swapped)
+  const document = validateDocument(JSON.parse(JSON.stringify(session.serialize())), base)
+  const output = readWorld(buildRom(document, base))
+  assert.equal(output.encounters["wanted:1"], swapped.wanted)
+  assert.equal(output.encounters["offered:1"], swapped.offered)
+  session.undo()
+  assert.deepEqual(pair(), original)
+  assert.equal(session.encounter(2, "offered"), 27)
+})
+
 test("invalid world records and broken shop pointers are rejected", () => {
   const base = new Uint8Array(profile.size).fill(0xff)
   setTestWorld(base)

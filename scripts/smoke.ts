@@ -1079,9 +1079,37 @@ async function checkStudio(window: BrowserWindow) {
       await waitFor(() => resultCount() === 3 && selected() === '卡那兹市' && tab() === '卡那兹市' && document.querySelectorAll('.world-trade').length === 2)
       const trade = document.querySelector('.world-trade')
       if (trade.querySelectorAll('.world-choice').length !== 2) throw new Error('Trade should group both parties by location')
+      if (document.querySelector('.world-trade .world-locate-btn, .world-trade .editor-reset, .world-trade-reset')) {
+        throw new Error('Unexpected trade navigation or restore controls before editing')
+      }
+      const originalTrade = Array.from(trade.querySelectorAll('.world-choice code'), code => code.textContent).join()
       await pick(trade.querySelectorAll('.world-choice')[1], "0025")
       await waitFor(() => document.querySelector('.studio-change')?.textContent.includes("玩家获得"))
-      shortcut("z")
+      await pick(trade.querySelector('.world-choice'), "0026")
+      await waitFor(() => trade.querySelectorAll('.world-trade-reset').length === 1 && status('3 处修改'))
+      const editedTrade = Array.from(trade.querySelectorAll('.world-choice code'), code => code.textContent).join()
+      const worldEditor = document.querySelector('.world-editor')
+      for (const width of [404, 640, 900]) {
+        worldEditor.style.width = width + 'px'
+        await settleStyles()
+        const reset = trade.querySelector('.world-trade-reset')
+        if (trade.scrollWidth > trade.clientWidth || reset.getBoundingClientRect().right > trade.getBoundingClientRect().right) {
+          throw new Error('Trade row controls overflow at ' + width + 'px')
+        }
+      }
+      worldEditor.style.removeProperty('width')
+      trade.querySelector('.world-trade-reset').click()
+      await waitFor(() => !trade.querySelector('.world-trade-reset') && status('1 处修改'))
+      if (Array.from(trade.querySelectorAll('.world-choice code'), code => code.textContent).join() !== originalTrade) {
+        throw new Error('Trade row restore did not restore both sides')
+      }
+      shortcut('z')
+      await waitFor(() => Array.from(trade.querySelectorAll('.world-choice code'), code => code.textContent).join() === editedTrade && status('3 处修改'))
+      redo()
+      await waitFor(() => !trade.querySelector('.world-trade-reset') && status('1 处修改'))
+      trade.querySelector('.world-trade-swap').click()
+      await waitFor(() => Array.from(trade.querySelectorAll('.world-choice code'), code => code.textContent).reverse().join() === originalTrade)
+      shortcut('z')
       await waitFor(() => status("1 处修改"))
       filter("茵郁市")
       await waitFor(() => resultCount() === 1)

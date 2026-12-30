@@ -126,6 +126,7 @@
           <span>{{ worldLabels.wanted }}</span>
           <span></span>
           <span>{{ worldLabels.offered }}</span>
+          <span></span>
         </div>
         <div class="world-trade-list">
           <div
@@ -134,29 +135,18 @@
             @click="selectRow(row.id)"
           >
             <h4 class="world-location">{{ row.label }}</h4>
-            <EditorField
-              :label="worldLabels.wanted"
-              :value="current(row.id, 'wanted')" :original="original(row.id, 'wanted')" :original-label="speciesLabel(original(row.id, 'wanted'))"
-              :compare="compare" :busy="busy" @restore="update(row.id, 'wanted', original(row.id, 'wanted'))"
-            >
-              <div class="world-species-control">
-                <button
-                  type="button" class="world-choice editor-control" :aria-label="`${row.label} ${worldLabels.wanted}`" :disabled="busy"
-                  @click="openSpecies(row.id, 'wanted')"
-                >
-                  <PixelImage :pixels="session.pokemonIcon(current(row.id, 'wanted'))" :size="pokemonIconSize" aria-hidden="true" />
-                  <span>{{ pokemonLabel(session, current(row.id, 'wanted')) }}</span>
-                  <code>{{ resourceCode(current(row.id, 'wanted')) }}</code><AppIcon name="chevron-down" />
-                </button>
-                <button
-                  type="button" class="icon-button world-locate-btn" title="在宝可梦编辑器中查看"
-                  :aria-label="`查看 ${pokemonLabel(session, current(row.id, 'wanted'))}`"
-                  @click.stop="emit('locate', { module: 'pokemon', id: current(row.id, 'wanted') })"
-                >
-                  <AppIcon name="pokemon" />
-                </button>
-              </div>
-            </EditorField>
+            <div class="world-trade-party" :class="{ changed: current(row.id, 'wanted') !== original(row.id, 'wanted') }">
+              <span class="world-trade-party-label">{{ worldLabels.wanted }}</span>
+              <button
+                type="button" class="world-choice editor-control" :aria-label="`${row.label} ${worldLabels.wanted}`" :disabled="busy"
+                @click="openSpecies(row.id, 'wanted')"
+              >
+                <PixelImage :pixels="session.pokemonIcon(current(row.id, 'wanted'))" :size="pokemonIconSize" aria-hidden="true" />
+                <span>{{ pokemonLabel(session, current(row.id, 'wanted')) }}</span>
+                <code>{{ resourceCode(current(row.id, 'wanted')) }}</code><AppIcon name="chevron-down" />
+              </button>
+              <small v-if="compare" class="editor-original">{{ speciesLabel(original(row.id, 'wanted')) }}</small>
+            </div>
             <button
               type="button" class="icon-button world-trade-swap"
               :disabled="busy || current(row.id, 'wanted') === current(row.id, 'offered')"
@@ -165,29 +155,24 @@
             >
               <AppIcon name="trade" />
             </button>
-            <EditorField
-              :label="worldLabels.offered"
-              :value="current(row.id, 'offered')" :original="original(row.id, 'offered')" :original-label="speciesLabel(original(row.id, 'offered'))"
-              :compare="compare" :busy="busy" @restore="update(row.id, 'offered', original(row.id, 'offered'))"
+            <div class="world-trade-party" :class="{ changed: current(row.id, 'offered') !== original(row.id, 'offered') }">
+              <span class="world-trade-party-label">{{ worldLabels.offered }}</span>
+              <button
+                type="button" class="world-choice editor-control" :aria-label="`${row.label} ${worldLabels.offered}`" :disabled="busy"
+                @click="openSpecies(row.id, 'offered')"
+              >
+                <PixelImage :pixels="session.pokemonIcon(current(row.id, 'offered'))" :size="pokemonIconSize" aria-hidden="true" />
+                <span>{{ pokemonLabel(session, current(row.id, 'offered')) }}</span>
+                <code>{{ resourceCode(current(row.id, 'offered')) }}</code><AppIcon name="chevron-down" />
+              </button>
+              <small v-if="compare" class="editor-original">{{ speciesLabel(original(row.id, 'offered')) }}</small>
+            </div>
+            <button
+              v-if="tradeChanged(row.id)" type="button" class="icon-button world-trade-reset" :disabled="busy"
+              title="还原本行交换双方" :aria-label="`还原 ${row.label} 的交换双方`" @click.stop="restoreTrade(row.id)"
             >
-              <div class="world-species-control">
-                <button
-                  type="button" class="world-choice editor-control" :aria-label="`${row.label} ${worldLabels.offered}`" :disabled="busy"
-                  @click="openSpecies(row.id, 'offered')"
-                >
-                  <PixelImage :pixels="session.pokemonIcon(current(row.id, 'offered'))" :size="pokemonIconSize" aria-hidden="true" />
-                  <span>{{ pokemonLabel(session, current(row.id, 'offered')) }}</span>
-                  <code>{{ resourceCode(current(row.id, 'offered')) }}</code><AppIcon name="chevron-down" />
-                </button>
-                <button
-                  type="button" class="icon-button world-locate-btn" title="在宝可梦编辑器中查看"
-                  :aria-label="`查看 ${pokemonLabel(session, current(row.id, 'offered'))}`"
-                  @click.stop="emit('locate', { module: 'pokemon', id: current(row.id, 'offered') })"
-                >
-                  <AppIcon name="pokemon" />
-                </button>
-              </div>
-            </EditorField>
+              <AppIcon name="undo" />
+            </button>
           </div>
         </div>
       </section>
@@ -217,23 +202,14 @@
                 :value="current(row.id, field)" :original="original(row.id, field)" :original-label="speciesLabel(original(row.id, field))"
                 :compare="compare" :busy="busy" @restore="update(row.id, field, original(row.id, field))"
               >
-                <div class="world-species-control">
-                  <button
-                    type="button" class="world-choice editor-control" :aria-label="`${row.label} ${worldLabels[field]}`" :disabled="busy"
-                    @click="openSpecies(row.id, field)"
-                  >
-                    <PixelImage :pixels="session.pokemonIcon(current(row.id, field))" :size="pokemonIconSize" aria-hidden="true" />
-                    <span>{{ pokemonLabel(session, current(row.id, field)) }}</span>
-                    <code>{{ resourceCode(current(row.id, field)) }}</code><AppIcon name="chevron-down" />
-                  </button>
-                  <button
-                    type="button" class="icon-button world-locate-btn" title="在宝可梦编辑器中查看"
-                    :aria-label="`查看 ${pokemonLabel(session, current(row.id, field))}`"
-                    @click.stop="emit('locate', { module: 'pokemon', id: current(row.id, field) })"
-                  >
-                    <AppIcon name="pokemon" />
-                  </button>
-                </div>
+                <button
+                  type="button" class="world-choice editor-control" :aria-label="`${row.label} ${worldLabels[field]}`" :disabled="busy"
+                  @click="openSpecies(row.id, field)"
+                >
+                  <PixelImage :pixels="session.pokemonIcon(current(row.id, field))" :size="pokemonIconSize" aria-hidden="true" />
+                  <span>{{ pokemonLabel(session, current(row.id, field)) }}</span>
+                  <code>{{ resourceCode(current(row.id, field)) }}</code><AppIcon name="chevron-down" />
+                </button>
               </EditorField>
               <span
                 v-if="module === 'roaming' && restrictedRoamer(row.id)"
@@ -264,8 +240,8 @@ import PixelImage from "@/components/pixel-image/index.vue"
 import { encounterRandomizationEnabled } from "@/constants/editor-features"
 import { itemIconSize } from "@/core/item/icon"
 import { pokemonIconSize } from "@/core/pokemon/artwork"
-import type { ProjectSession } from "@/core/project/session"
-import { restrictedRoamer, roamingRates, sameValue, worldLabels, worldResources, type EncounterField, type WorldChange, type WorldModule } from "@/core/world/records"
+import type { ProjectEdit, ProjectSession } from "@/core/project/session"
+import { restrictedRoamer, roamingRates, sameValue, worldLabels, worldResources, type EncounterField, type WorldModule } from "@/core/world/records"
 import { shopLimit } from "@/core/world/shops"
 import type { WildLocation } from "@/types/wild-location"
 import { itemLabel, translatedItemName } from "@/utils/item-name"
@@ -276,7 +252,7 @@ import EditorField from "./editor-field.vue"
 import ResourcePicker from "./resource-picker.vue"
 
 const props = defineProps<{ session: ProjectSession; selectedId: number; module: WorldModule; busy: boolean }>()
-const emit = defineEmits<{ edit: [change: WorldChange]; randomize: [module: "fixed" | "trade"]; select: [id: number]; locate: [target: WildLocation] }>()
+const emit = defineEmits<{ edit: [change: ProjectEdit]; randomize: [module: "fixed" | "trade"]; select: [id: number]; locate: [target: WildLocation] }>()
 const resource = computed(() => worldResources[props.module][props.selectedId - 1]!)
 const heading = computed(() => props.module === "shop" || props.module === "roaming" ? resource.value.name : resource.value.group)
 const roamingSlotCount = worldResources.roaming.filter(row => row.fields.includes("roamingSpecies")).length
@@ -452,7 +428,16 @@ function swapTrade(id: number): void {
   const offered = current(id, "offered")
   if (props.busy || wanted === offered) return
   emit("select", id)
-  emit("edit", { id, field: "wanted", value: offered })
-  emit("edit", { id, field: "offered", value: wanted })
+  emit("edit", { id, field: "tradePair", value: { wanted: offered, offered: wanted } })
+}
+
+function tradeChanged(id: number): boolean {
+  return current(id, "wanted") !== original(id, "wanted") || current(id, "offered") !== original(id, "offered")
+}
+
+function restoreTrade(id: number): void {
+  if (props.busy || !tradeChanged(id)) return
+  emit("select", id)
+  emit("edit", { id, field: "tradePair", value: { wanted: original(id, "wanted"), offered: original(id, "offered") } })
 }
 </script>
