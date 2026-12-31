@@ -1,6 +1,7 @@
 <template>
   <EditorField
     :label="field.label" :value="value" :original="original" :original-label="baseLabel"
+    :meaning-changed="meaningChanged"
     :compare="compare" :busy="busy" @restore="emit('update', original)"
   >
     <template #original>
@@ -32,6 +33,7 @@ const props = defineProps<{
   value: number
   original: number
   originalLabel?: string
+  meaningChanged?: boolean
   minimum?: number
   options?: ReadonlyMap<number, string>
   compare: boolean

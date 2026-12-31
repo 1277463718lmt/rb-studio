@@ -1,11 +1,11 @@
 <template>
-  <section class="wild-distribution">
-    <h2>野生遭遇 · {{ rows.length }} 张类型表</h2>
+  <section class="pokemon-lists wild-distribution">
+    <h2 class="editor-group-heading">野生遭遇 <small>{{ rows.length }} 张类型表</small></h2>
     <p v-if="!rows.length">当前工程的野生遭遇表中没有这个物种。</p>
     <button v-for="row in rows" :key="`${row.id}:${row.field}`" type="button" @click="$emit('locate', { module: 'wild', id: row.id, field: row.field, slot: row.slots[0] })">
       <code>{{ mapCode(row.entry) }}</code><strong>{{ mapName(row.entry) }}</strong>
       <span>{{ wildTypes[row.field].label }}{{ row.id >> 16 ? ` · 状态 ${row.id >> 16}` : '' }}</span>
-      <span>槽位 {{ row.slots.join('、') }}</span><AppIcon name="chevron-right" />
+      <span>槽位 {{ row.slots.join('、') }}</span>
     </button>
   </section>
 </template>

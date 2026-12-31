@@ -17,7 +17,7 @@
         <input v-model="searchQuery" aria-label="筛选技能" type="search" placeholder="编号、中文或英文名称" />
         <ResourceFilters :filters="filters" kind="move" :counts="filtered" @change="updateFilters" />
       </template>
-      <button v-if="!sameValue(values, original)" class="editor-action" type="button" :disabled="busy" @click="restore">还原本表</button>
+      <RestoreButton v-if="!sameValue(values, original)" :disabled="busy" title="还原整张技能表" @click="restore" />
     </div>
     <template v-if="field === 'levelMoves'">
       <p v-if="!count">没有升级技能。可添加技能，或用内置数据批量补全。</p>
@@ -51,7 +51,7 @@
             <td>
               <button type="button" :disabled="busy || index === 0" @click="reorder(index, -1)">上移</button>
               <button type="button" :disabled="busy || index === count - 1" @click="reorder(index, 1)">下移</button>
-              <button type="button" :disabled="busy" @click="remove(index)">删除</button>
+              <button type="button" :disabled="busy" @click="remove(index)">移除</button>
             </td>
           </tr>
         </tbody>

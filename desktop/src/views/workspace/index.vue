@@ -95,13 +95,14 @@
 </template>
 
 <script setup lang="ts">
-import { useTemplateRef, watch } from "vue"
+import { toRef, useTemplateRef, watch } from "vue"
 import type { RecentProject } from "@shared/ipc/desktop"
 import type { ProjectEdit, ProjectSession } from "@/core/project/session"
 import type { EditorModule, EditorResource, ProjectAction } from "@/types"
 import type { WildLocation } from "@/types/wild-location"
 import WorkspacePanel from "./components/workspace-panel.vue"
 import WorkspaceTabs from "./components/workspace-tabs.vue"
+import { provideEditorTools } from "./composables/use-editor-tools"
 import "./style/index.scss"
 
 defineOptions({ name: "WorkspaceView" })
@@ -115,13 +116,16 @@ const props = withDefaults(defineProps<{
   module: EditorModule
   tabs: EditorResource[]
   activeId: string
+  changeCount: number
   location?: WildLocation
 }>(), { recentProjects: () => [], location: undefined })
 
 const panels = useTemplateRef<InstanceType<typeof WorkspacePanel>[]>("panels")
 watch(() => props.activeId, () => panels.value?.forEach(panel => panel.saveScroll()))
 
-defineEmits<{
+const emit = defineEmits<{
+  showChanges: []
+  openOverview: []
   showInspector: []
   command: [action: ProjectAction]
   openRecent: [filePath: string]
@@ -136,4 +140,10 @@ defineEmits<{
   keep: [id: string]
   close: [ids: string | string[]]
 }>()
+
+provideEditorTools(() => props.module.id, {
+  count: toRef(props, "changeCount"),
+  showChanges: () => emit("showChanges"),
+  openOverview: () => emit("openOverview"),
+})
 </script>

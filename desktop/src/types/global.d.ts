@@ -17,6 +17,7 @@ declare module "vue" {
 
   interface GlobalComponents {
     AppIcon: typeof import("@/components/app-icon/index.vue")["default"]
+    RestoreButton: typeof import("@/components/restore-button/index.vue")["default"]
     ElDialog: typeof import("element-plus")["ElDialog"]
   }
 }

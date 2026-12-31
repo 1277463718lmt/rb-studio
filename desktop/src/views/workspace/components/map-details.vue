@@ -7,6 +7,7 @@
       <button type="button" :aria-pressed="page === 'connections'" @click="page = 'connections'">地图连接</button>
       <button type="button" :aria-pressed="page === 'region'" @click="page = 'region'">区域资料</button>
       <span>{{ entry.width }} × {{ entry.height }}</span>
+      <EditorTools :name="mapName(entry)" :code="mapCode(entry)" />
     </nav>
     <MapPreview
       v-show="page === 'map'" :entry="entry" :session="session" :busy="busy"
@@ -91,6 +92,7 @@ import type { ProjectEdit, ProjectSession } from "@/core/project/session"
 import type { MapEntry } from "@/core/map/map-repository"
 import { mapCode, mapName, regionName } from "@/utils/map-name"
 import { normalizeSearch } from "@/composables/use-resource-filters"
+import EditorTools from "./editor-tools.vue"
 import PokemonChoice from "./pokemon-choice.vue"
 import MapPreview from "./map-preview.vue"
 import MapEvents from "./map-events.vue"

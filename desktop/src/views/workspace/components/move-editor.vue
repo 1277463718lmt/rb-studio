@@ -1,9 +1,12 @@
 <template>
   <section class="move-editor" aria-label="技能数据">
     <div :key="selectedId" class="move-detail editor-sheet">
-      <EditorHeading :id="selectedId" v-model:compare="compare" :title="moveLabel(session, selectedId)" :name="name">
+      <EditorHeading :id="selectedId" :title="moveLabel(session, selectedId)" :name="name">
         <span class="type-label"><TypeIcon :type-id="value('moveType')" />{{ moveTypes.get(value('moveType')) }}</span>
         <span class="move-split-label"><MoveSplitIcon :split="value('split')" />{{ moveSplits.get(value('split')) }}</span>
+        <template #tools>
+          <RestoreButton v-if="count" :disabled="busy" title="还原当前技能的全部修改" @click="restore" />
+        </template>
       </EditorHeading>
       <div class="move-fields editor-groups">
         <EditorGroup
@@ -150,9 +153,9 @@ import PixelImage from "@/components/pixel-image/index.vue"
 import TypeIcon from "@/components/type-icon/index.vue"
 import { normalizeSearch } from "@/composables/use-resource-filters"
 import { formatMoveFlags } from "@/core/move/move-flags"
-import { moveFields, moveNameField, moveSplits, moveTypes, type MoveChange, type MoveField } from "@/core/move/moves"
+import { moveFields, moveNameField, moveSplits, moveTypes, type MoveField } from "@/core/move/moves"
 import { pokemonIconSize } from "@/core/pokemon/artwork"
-import type { ProjectSession } from "@/core/project/session"
+import type { ProjectEdit, ProjectSession } from "@/core/project/session"
 import type { WildLocation } from "@/types/wild-location"
 import { moveLabel } from "@/utils/move-name"
 import { pokemonLabel, translatedPokemonName } from "@/utils/pokemon-name"
@@ -160,6 +163,7 @@ import { resourceCode } from "@/utils/resource-code"
 import EditorGroup from "./editor-group.vue"
 import EditorField from "./editor-field.vue"
 import EditorHeading from "./editor-heading.vue"
+import { useEditorTools } from "../composables/use-editor-tools"
 import EditorNumberField from "./editor-number-field.vue"
 import GameTextRow from "./game-text-row.vue"
 import MoveFlagsEditor from "./move-flags.vue"
@@ -168,12 +172,12 @@ import TypeSelect from "./type-select.vue"
 import { usePokemonOptions, type PokemonOption } from "../composables/use-pokemon-options"
 
 const props = defineProps<{ session: ProjectSession; selectedId: number; busy: boolean }>()
-const emit = defineEmits<{ edit: [change: MoveChange]; locate: [target: WildLocation] }>()
+const emit = defineEmits<{ edit: [change: ProjectEdit]; locate: [target: WildLocation] }>()
 const move = computed(() => props.session.getMove(props.selectedId))
 const name = computed(() => props.session.moveName(props.selectedId))
 const { moves } = usePokemonOptions(props)
 const animation = computed(() => props.session.moveAnimation(props.selectedId))
-const compare = ref(false)
+const { compare, count } = useEditorTools()
 const learnerSource = ref<"all" | "level" | "teach">("all")
 const learnerQuery = ref("")
 const learnerLimit = ref(36)
@@ -194,8 +198,8 @@ const groups: { title: string; layout?: string; advanced?: string; fields: Retur
   { title: "战斗参数", layout: "move-stats", fields: rows("power", "accuracy", "pp", "priority") },
   { title: "技能效果", fields: rows("effect", "secondaryEffectChance", "argument") },
   { title: "战斗动画", layout: "move-animation", fields: [] },
-  { title: "可学习宝可梦", layout: "move-learners", fields: [] },
   { title: "高级参数", advanced: "标志位、Z 招式威力与效果", fields: rows("flags", "zMovePower", "zMoveEffect") },
+  { title: "可学习宝可梦", layout: "move-learners", fields: [] },
 ]
 
 interface MoveLearner {
@@ -250,6 +254,12 @@ function rows(...keys: MoveField[]) {
 
 function value(field: MoveField): number {
   return props.session.moveValue(props.selectedId, field)
+}
+
+function restore(): void {
+  if (window.confirm(`将「${moveLabel(props.session, props.selectedId)}」的 ${count.value} 处修改全部还原到底版？可按 Ctrl+Z 撤销。`)) {
+    emit("edit", { id: props.selectedId, field: "restoreMove" })
+  }
 }
 
 function update(field: MoveField, nextValue: number): void {

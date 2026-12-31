@@ -55,7 +55,7 @@
           <div class="overview-section-title">
             <AppIcon name="compare" />
             <h3>全工程修改</h3>
-            <span class="overview-count">{{ changes.length }} 处</span>
+            <span class="overview-count">{{ changes.length }} 处修改</span>
           </div>
           <label class="overview-search">
             <AppIcon name="search" />
@@ -113,19 +113,16 @@
               >
                 定位
               </button>
-              <button
-                type="button"
-                class="overview-action is-restore"
+              <RestoreButton
+                :disabled="busy"
                 title="还原此项修改（可按 Ctrl+Z 撤销）"
                 @click="restore(row.change)"
-              >
-                还原
-              </button>
+              />
             </span>
           </div>
         </div>
         <p v-else class="overview-empty">
-          {{ changes.length ? '没有匹配当前筛选条件的修改记录。' : '当前工程与原始 ROM 一致，尚未产生任何修改。' }}
+          {{ changes.length ? '未找到匹配结果' : '暂无修改' }}
         </p>
       </section>
     </div>
@@ -149,6 +146,7 @@ defineOptions({
 
 const props = withDefaults(defineProps<{
   modelValue?: boolean
+  busy: boolean
   session: ProjectSession | null
   changes: ProjectChange[]
   modules: EditorModule[]

@@ -28,7 +28,7 @@
         <AppIcon name="wild" />
       </button>
       <button v-if="stamp && !events" class="editor-action" title="使用框选画笔 · Ctrl+V" :aria-pressed="tool === 'stamp'" @click="selectTool('stamp')">
-        <AppIcon name="map-select" />{{ stamp.width }} × {{ stamp.cells.length / stamp.width }}
+        框选画笔 {{ stamp.width }} × {{ stamp.cells.length / stamp.width }}
       </button>
       <label v-if="tool === 'stamp' && stamp?.attributes"><input v-model="copyAttributes" type="checkbox" />含碰撞与高度</label>
       <span v-if="overlay" class="wild-legend">地面</span><span v-if="overlay" class="wild-legend water">水面</span>
@@ -154,12 +154,10 @@
               <span v-for="(color, index) in colors" :key="index" :title="`${index} · ${color}`" :style="{ backgroundColor: color }"></span>
             </div>
           </div>
-          <button
-            v-if="session.changes.has(`map:${base.id}:cells`)" class="editor-action" type="button"
-            :disabled="busy" @click="resetLayout"
-          >
-            还原整个布局的绘制
-          </button>
+          <RestoreButton
+            v-if="session.changes.has(`map:${base.id}:cells`)"
+            :disabled="busy" title="还原整个布局的绘制" @click="resetLayout"
+          />
         </section>
       </Teleport>
     </template>

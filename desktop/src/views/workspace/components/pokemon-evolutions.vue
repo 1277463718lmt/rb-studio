@@ -52,7 +52,7 @@
             />
             <span v-else>—</span>
           </td>
-          <td><button v-if="row.changed" :disabled="busy" @click="restore(row.index)">还原</button></td>
+          <td><RestoreButton v-if="row.changed" :disabled="busy" title="还原此行进化条件和目标" @click="restore(row.index)" /></td>
         </tr>
       </tbody>
     </table>

@@ -25,7 +25,12 @@
   background: var(--surface-chrome);
   border-bottom: var(--divider);
 
-  button {
+  .editor-tools {
+    flex: none;
+    margin-left: 0;
+  }
+
+  > button {
     position: relative;
     min-width: max-content;
     height: var(--panel-header-height);
@@ -43,7 +48,7 @@
     }
   }
 
-  span {
+  > span {
     margin-left: auto;
     font-size: var(--font-caption);
     color: var(--text-muted);
@@ -711,8 +716,7 @@
 .connection-actions,
 .connection-direction,
 .connection-map,
-.connection-status,
-.connection-add {
+.connection-status {
   display: flex;
   align-items: center;
   gap: var(--space-1);
@@ -763,6 +767,11 @@
   gap: var(--space-4);
   overflow-x: auto;
 
+  .connection-actions {
+    display: grid;
+    grid-template-columns: var(--control-height) max-content;
+  }
+
   > button {
     height: 100%;
     padding: 0;
@@ -775,12 +784,12 @@
 }
 
 .connection-add {
+  grid-column: 2;
   height: var(--control-height);
   padding: 0 var(--space-1);
   color: var(--accent);
   border-radius: var(--radius-control);
 
-  .app-icon { font-size: var(--icon-default); }
   &:enabled:hover { background: var(--surface-hover); }
   &:disabled { opacity: 0.55; }
 }
@@ -894,7 +903,6 @@
 @container map-details (max-width: 600px) {
   .connection-columns { gap: var(--space-1); padding-inline: var(--space-2); }
   .connection-bar { gap: var(--space-2); }
-  .connection-add span:not(.app-icon) { display: none; }
 }
 
 .connection-sheet {

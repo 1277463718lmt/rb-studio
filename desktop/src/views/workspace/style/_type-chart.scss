@@ -63,7 +63,8 @@
 }
 
 .type-chart-controls {
-  display: inline-flex;
+  display: inline-grid;
+  grid-template-columns: auto var(--control-height);
   align-items: center;
   gap: var(--space-2);
 }
@@ -102,38 +103,7 @@
   }
 }
 
-.type-chart-reset {
-  display: inline-flex;
-  align-items: center;
-  height: var(--control-height);
-  padding-inline: var(--space-2);
-  border: 1px solid var(--border-control);
-  border-radius: var(--radius-control);
-  background: var(--surface-control);
-  color: var(--text-primary);
-  font-size: var(--font-caption);
-
-  &:enabled:hover {
-    background: var(--surface-control-hover);
-    color: var(--text-active);
-  }
-
-  &:disabled {
-    color: var(--text-muted);
-    background: transparent;
-    border-color: var(--border-divider);
-  }
-}
-
-.type-chart-status {
-  margin-left: auto;
-  display: inline-flex;
-  align-items: center;
-  gap: var(--space-2);
-}
-
-.type-chart-filter,
-.type-chart-modified-count {
+.type-chart-filter {
   display: inline-flex;
   align-items: center;
   gap: 6px;
@@ -155,20 +125,6 @@
   border-color: var(--accent);
   color: var(--accent);
   background: color-mix(in srgb, var(--accent) 12%, transparent);
-}
-
-.type-chart-modified-count {
-  border-color: color-mix(in srgb, var(--status-dirty) 45%, var(--border-control));
-  color: var(--text-active);
-  font-variant-numeric: tabular-nums;
-}
-
-.type-chart-dirty-dot {
-  width: 6px;
-  height: 6px;
-  border-radius: 50%;
-  background: var(--status-dirty);
-  flex: none;
 }
 
 .type-chart-scroll {
@@ -320,9 +276,6 @@
 }
 
 .type-chart-help-btn {
-  display: inline-flex;
-  align-items: center;
-  gap: var(--space-1);
   height: var(--control-small);
   padding-inline: var(--space-2);
   border-radius: var(--radius-control);

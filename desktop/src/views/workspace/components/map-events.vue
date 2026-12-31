@@ -148,7 +148,10 @@
         </template>
         <div class="studio-line">
           <template v-for="key in eventKinds" :key="key">
-            <button v-if="session.changes.has(`map:${entry.id}:${key}`)" class="editor-action" :disabled="busy" @click="reset(key)">还原{{ eventLabels[key] }}表</button>
+            <RestoreButton
+              v-if="session.changes.has(`map:${entry.id}:${key}`)" :disabled="busy"
+              :title="`还原${eventLabels[key]}表`" @click="reset(key)"
+            />
           </template>
         </div>
         <p v-if="notice" role="status">{{ notice }}</p>

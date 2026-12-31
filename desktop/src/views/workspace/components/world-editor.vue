@@ -5,13 +5,10 @@
         <h2>{{ heading }}<small v-if="module === 'shop' || module === 'roaming'">{{ resourceCode(selectedId) }}</small></h2>
         <div class="editor-meta">
           <span>{{ summary }}</span>
-          <span v-if="modified" class="world-modified">{{ modified }}</span>
         </div>
       </div>
       <div class="world-toolbar-actions">
-        <button type="button" class="editor-action" :aria-pressed="compare" @click="compare = !compare">
-          <AppIcon name="compare" />对比原值
-        </button>
+        <EditorTools comparable :name="heading" :code="module === 'shop' || module === 'roaming' ? resourceCode(selectedId) : undefined" />
         <button
           v-if="encounterRandomizationEnabled && (module === 'fixed' || module === 'trade')" type="button"
           class="editor-action" :disabled="busy" @click="emit('randomize', module)"
@@ -24,15 +21,13 @@
       <div class="editor-group-heading world-section-heading">
         <h3>商品列表</h3>
         <div class="world-toolbar-actions">
-          <button v-if="modified" type="button" class="editor-action" :disabled="busy" @click="restoreStock">
-            <AppIcon name="undo" />还原商品列表
-          </button>
+          <RestoreButton v-if="count" :disabled="busy" title="还原商品列表及顺序" @click="restoreStock" />
           <button
             type="button" class="world-primary editor-action primary" :disabled="busy || stock.length >= shopLimit"
             :title="stock.length >= shopLimit ? `每店最多 ${shopLimit} 件商品` : '选择要添加的道具'"
             @click="openStock(stock.length)"
           >
-            <AppIcon name="add" />新增商品
+            添加商品
           </button>
         </div>
       </div>
@@ -49,7 +44,7 @@
                 <PixelImage :pixels="session.itemIcon(item)" :size="itemIconSize" aria-hidden="true" />
                 <span>{{ shopLabel(item) }}</span><code>{{ resourceCode(item) }}</code><AppIcon name="chevron-down" />
               </button>
-              <small v-if="compare" class="editor-original">{{ baseShopLabel(originalStock[index]) }}</small>
+              <small v-if="compare && item !== originalStock[index]" class="editor-original">{{ baseShopLabel(originalStock[index]) }}</small>
             </td>
             <td>
               <button
@@ -76,7 +71,7 @@
                   <AppIcon class="world-down" name="arrow-right" />
                 </button>
                 <button
-                  type="button" class="icon-button world-remove" :disabled="busy" title="删除商品" aria-label="删除商品"
+                  type="button" class="icon-button world-remove" :disabled="busy" title="移除商品" aria-label="移除商品"
                   @click="saveStock(stock.filter((_, slot) => slot !== index))"
                 >
                   <AppIcon name="trash" />
@@ -93,7 +88,7 @@
           </tr>
         </tbody>
       </table>
-      <p v-if="!stock.length" class="world-empty">暂无商品，点击「新增商品」添加。</p>
+      <p v-if="!stock.length" class="world-empty">暂无商品</p>
     </section>
     <div v-else class="editor-groups">
       <section v-if="rateRow" class="editor-group world-global-card">
@@ -145,7 +140,7 @@
                 <span>{{ pokemonLabel(session, current(row.id, 'wanted')) }}</span>
                 <code>{{ resourceCode(current(row.id, 'wanted')) }}</code><AppIcon name="chevron-down" />
               </button>
-              <small v-if="compare" class="editor-original">{{ speciesLabel(original(row.id, 'wanted')) }}</small>
+              <small v-if="compare && current(row.id, 'wanted') !== original(row.id, 'wanted')" class="editor-original">{{ speciesLabel(original(row.id, 'wanted')) }}</small>
             </div>
             <button
               type="button" class="icon-button world-trade-swap"
@@ -165,14 +160,12 @@
                 <span>{{ pokemonLabel(session, current(row.id, 'offered')) }}</span>
                 <code>{{ resourceCode(current(row.id, 'offered')) }}</code><AppIcon name="chevron-down" />
               </button>
-              <small v-if="compare" class="editor-original">{{ speciesLabel(original(row.id, 'offered')) }}</small>
+              <small v-if="compare && current(row.id, 'offered') !== original(row.id, 'offered')" class="editor-original">{{ speciesLabel(original(row.id, 'offered')) }}</small>
             </div>
-            <button
-              v-if="tradeChanged(row.id)" type="button" class="icon-button world-trade-reset" :disabled="busy"
+            <RestoreButton
+              v-if="tradeChanged(row.id)" variant="icon" class="world-trade-reset" :disabled="busy"
               title="还原本行交换双方" :aria-label="`还原 ${row.label} 的交换双方`" @click.stop="restoreTrade(row.id)"
-            >
-              <AppIcon name="undo" />
-            </button>
+            />
           </div>
         </div>
       </section>
@@ -186,7 +179,7 @@
           <h3 class="editor-group-heading">
             {{ section.title }}
             <small v-if="section.count">{{ section.count }}</small>
-            <small v-if="section.modified" class="world-section-modified">{{ section.modified }} 处已改</small>
+            <small v-if="section.modified" class="world-section-modified">{{ section.modified }} 处修改</small>
           </h3>
           <div class="world-slot-grid">
             <div
@@ -241,7 +234,7 @@ import { encounterRandomizationEnabled } from "@/constants/editor-features"
 import { itemIconSize } from "@/core/item/icon"
 import { pokemonIconSize } from "@/core/pokemon/artwork"
 import type { ProjectEdit, ProjectSession } from "@/core/project/session"
-import { restrictedRoamer, roamingRates, sameValue, worldLabels, worldResources, type EncounterField, type WorldModule } from "@/core/world/records"
+import { restrictedRoamer, roamingRates, worldLabels, worldResources, type EncounterField, type WorldModule } from "@/core/world/records"
 import { shopLimit } from "@/core/world/shops"
 import type { WildLocation } from "@/types/wild-location"
 import { itemLabel, translatedItemName } from "@/utils/item-name"
@@ -249,6 +242,8 @@ import { pokemonLabel, translatedPokemonName } from "@/utils/pokemon-name"
 import { resourceCode } from "@/utils/resource-code"
 import { usePokemonOptions } from "../composables/use-pokemon-options"
 import EditorField from "./editor-field.vue"
+import EditorTools from "./editor-tools.vue"
+import { useEditorTools } from "../composables/use-editor-tools"
 import ResourcePicker from "./resource-picker.vue"
 
 const props = defineProps<{ session: ProjectSession; selectedId: number; module: WorldModule; busy: boolean }>()
@@ -287,7 +282,7 @@ const slotSections = computed(() => {
 })
 const stock = computed(() => props.session.stock(props.selectedId))
 const originalStock = computed(() => props.session.world.stocks[props.selectedId - 1]!)
-const compare = ref(false)
+const { compare, count } = useEditorTools()
 const lastAdded = ref("")
 const summary = computed(() => {
   if (props.module === "shop") return `${stock.value.length} / ${shopLimit} 件商品`
@@ -295,13 +290,7 @@ const summary = computed(() => {
     if (rateRow.value) return `应用于全部 ${roamingSlotCount} 个游走槽位`
     return restrictedRoamer(props.selectedId) ? "受限槽位 · 仅支持编号 ≤ 510 的偶数物种" : "游走宝可梦槽位"
   }
-  return `${speciesRows.value.length} ${props.module === "trade" ? "处交换" : "个槽位"}`
-})
-const modified = computed(() => {
-  if (props.module === "shop") return sameValue(stock.value, originalStock.value) ? "" : "商品列表已修改"
-  const count = rows.value.filter(row => row.fields.some(field => current(row.id, field) !== original(row.id, field))).length
-  if (!count) return ""
-  return props.module === "roaming" ? "已修改" : `${count} 条已修改`
+  return `${speciesRows.value.length} ${props.module === "trade" ? "条交换记录" : "个槽位"}`
 })
 const visible = ref(false)
 const { items, species } = usePokemonOptions(props)
@@ -322,7 +311,7 @@ const continuousStatus = computed(() => {
 const pickerTitle = computed(() => {
   if (target.value.field !== "stock") return `选择${worldLabels[target.value.field]}`
   if (props.module !== "shop") return "选择宝可梦"
-  return target.value.id >= stock.value.length ? "新增商品" : "替换商品"
+  return target.value.id >= stock.value.length ? "添加商品" : "替换商品"
 })
 
 watch([() => props.session, () => props.selectedId], async ([session, id], previous) => {

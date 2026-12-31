@@ -3,7 +3,7 @@
     <div class="move-flags-toolbar">
       <span><code class="move-flags">{{ formatMoveFlags(value) }}</code> · {{ enabledCount }} / {{ moveFlagDefinitions.length }} 项已启用</span>
       <label>
-        原始值
+        标志数值
         <input
           type="number" min="0" :max="moveFlagMaximum" step="1" required
           aria-label="标志位" :value="value" :disabled="busy"
