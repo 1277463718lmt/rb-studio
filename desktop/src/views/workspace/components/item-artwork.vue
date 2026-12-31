@@ -1,29 +1,49 @@
 <template>
-  <div class="item-artwork">
-    <button class="editor-action" type="button" :disabled="busy || !!pending" @click="run('replace')">
-      {{ pending === 'replace' ? '正在替换…' : '替换图标' }}
-    </button>
-    <button
-      class="editor-action"
-      type="button"
-      :disabled="busy || !!pending || !artwork"
-      :title="artwork ? '导出当前图标和调色板为 ZIP' : '当前道具没有可导出的图标'"
-      @click="run('export')"
-    >
-      {{ pending === 'export' ? '正在导出…' : '导出图标' }}
-    </button>
-    <small>ZIP · icon.png + icon.pal</small>
-    <span v-if="error" role="alert">{{ error }}</span>
-    <span v-else-if="notice" role="status">{{ notice }}</span>
-  </div>
+  <section class="item-artwork" aria-label="图标预览">
+    <h3 class="editor-group-heading">图标预览 <small v-if="changed">已修改</small></h3>
+    <div class="item-icon-frames">
+      <figure>
+        <PixelImage v-if="icon" class="item-preview" :pixels="icon" :size="itemIconSize" aria-label="当前道具图标" />
+        <small v-else>图标不可用</small>
+        <figcaption v-if="compare && changed">当前</figcaption>
+      </figure>
+      <figure v-if="compare && changed">
+        <PixelImage v-if="item.icon" class="item-original-icon" :pixels="item.icon" :size="itemIconSize" aria-label="底版图标" />
+        <small v-else>图标不可用</small>
+        <figcaption>底版</figcaption>
+      </figure>
+    </div>
+    <div class="item-icon-actions">
+      <button
+        class="editor-action" type="button" :disabled="busy || !!pending"
+        title="选择包含 icon.png 和 icon.pal 的 ZIP 文件" @click="run('replace')"
+      >
+        {{ pending === 'replace' ? '正在替换…' : '替换图标' }}
+      </button>
+      <button
+        class="editor-action" type="button" :disabled="busy || !!pending || !artwork"
+        :title="artwork ? '导出当前图标和调色板为 ZIP' : '当前道具没有可导出的图标'"
+        @click="run('export')"
+      >
+        {{ pending === 'export' ? '正在导出…' : '导出图标' }}
+      </button>
+      <RestoreButton v-if="changed" :disabled="busy || !!pending" title="还原图标和调色板" @click="emit('update', item.artwork)" />
+    </div>
+    <small v-if="error" role="alert">{{ error }}</small>
+    <small v-else-if="notice" role="status">{{ notice }}</small>
+  </section>
 </template>
 
 <script setup lang="ts">
-import { onBeforeUnmount, ref, watch } from "vue"
+import { computed, onBeforeUnmount, ref, watch } from "vue"
+import PixelImage from "@/components/pixel-image/index.vue"
+import { itemIconSize } from "@/core/item/icon"
+import type { Item } from "@/core/item/items"
 import { exportItemArtwork, importItemArtwork } from "@/services/desktop"
 
-const props = defineProps<{ id: number; artwork: string; busy: boolean }>()
+const props = defineProps<{ item: Item; artwork: string; icon: Item["icon"]; compare: boolean; busy: boolean }>()
 const emit = defineEmits<{ update: [value: string] }>()
+const changed = computed(() => props.artwork !== props.item.artwork)
 const pending = ref<"replace" | "export" | null>(null)
 const error = ref("")
 const notice = ref("")
@@ -37,7 +57,7 @@ async function run(action: "replace" | "export"): Promise<void> {
   pending.value = action
   notice.value = error.value = ""
   try {
-    const result = action === "replace" ? await importItemArtwork() : await exportItemArtwork(props.id, original)
+    const result = action === "replace" ? await importItemArtwork() : await exportItemArtwork(props.item.id, original)
     if (!active || result.code === "CANCELED") return
     if (result.code !== "OK") {
       error.value = result.message

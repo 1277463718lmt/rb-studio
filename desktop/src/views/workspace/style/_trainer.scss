@@ -101,6 +101,7 @@
 
 .trainer-title {
   min-height: var(--row-height);
+  flex-wrap: wrap;
 
   strong { color: var(--text-active); font-size: var(--font-title); user-select: text; }
   code { user-select: text; }
@@ -121,7 +122,6 @@
     }
   }
 
-  button { flex: none; margin-left: auto; }
 }
 
 .trainer-toolbar {

@@ -8,7 +8,9 @@
       <div class="trainer-title">
         <strong>{{ trainer.name }}</strong><code>{{ resourceCode(selectedId) }}</code>
         <span :title="areaLabel"><AppIcon name="map" />{{ areaLabel }}</span>
-        <button v-if="modified" class="editor-action" :disabled="busy" @click="restore">还原训练家</button>
+        <EditorTools :name="trainer.name" :code="resourceCode(selectedId)">
+          <RestoreButton v-if="modified" :disabled="busy" title="还原训练家资料和队伍" @click="restore" />
+        </EditorTools>
       </div>
       <fieldset class="trainer-fields" :disabled="busy">
         <label>名称<input :value="trainer.name" maxlength="11" @change="rename" /></label>
@@ -52,7 +54,7 @@
         </button>
         <button
           v-if="party.length > 1" type="button" class="trainer-member-remove" :disabled="busy"
-          :title="'删除 ' + species[mon.species]?.label" :aria-label="'删除队员 ' + (index + 1)" @click="remove(index)"
+          :title="'移除 ' + species[mon.species]?.label" :aria-label="'移除队员 ' + (index + 1)" @click="remove(index)"
         >
           ×
         </button>
@@ -132,7 +134,7 @@
         v-for="link in links" :key="`${link.entry.id}-${link.slot}`" class="editor-action"
         @click="$emit('locate', { module: 'map', id: link.entry.id, event: 'object', slot: link.slot })"
       >
-        <AppIcon name="map" />{{ mapCode(link.entry) }} {{ mapName(link.entry) }} · 对象 #{{ link.entry.events.object[link.slot]?.local }}
+        {{ mapCode(link.entry) }} {{ mapName(link.entry) }} · 对象 #{{ link.entry.events.object[link.slot]?.local }}
       </button>
     </div>
   </section>
@@ -155,6 +157,7 @@ import type { WildLocation } from "@/types/wild-location"
 import { mapCode, mapName, regionName } from "@/utils/map-name"
 import { resourceCode } from "@/utils/resource-code"
 import { usePokemonOptions } from "../composables/use-pokemon-options"
+import EditorTools from "./editor-tools.vue"
 import PokemonChoice from "./pokemon-choice.vue"
 import StatMeter from "./stat-meter.vue"
 
@@ -331,7 +334,7 @@ function add() {
 function remove(target: number) {
   const current = party.value[target]
   if (props.busy || party.value.length <= 1 || !current) return
-  if (!window.confirm(`删除队员 #${target + 1} · ${species.value[current.species]?.label}？`)) return
+  if (!window.confirm(`移除队员 #${target + 1} · ${species.value[current.species]?.label}？`)) return
   const rows = party.value.filter((_, index) => index !== target)
   update({ party: rows })
   slot.value = Math.min(rows.length - 1, slot.value - Number(target < slot.value))

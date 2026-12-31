@@ -1,44 +1,37 @@
 <template>
   <section class="item-editor" aria-label="道具数据">
     <div :key="selectedId" class="item-detail editor-sheet">
-      <EditorHeading :id="selectedId" v-model:compare="compare" :title="itemLabel(session, selectedId)" :name="name">
-        <template #preview>
-          <PixelImage v-if="icon" class="item-preview" :pixels="icon" :size="itemIconSize" :aria-label="`${name} 图标`" />
-          <small v-else>图标不可用</small>
-        </template>
+      <EditorHeading :id="selectedId" :title="itemLabel(session, selectedId)" :name="name">
         <span>{{ pockets.find(pocket => pocket.id === value('pocket'))?.name }}</span>
+        <template #tools>
+          <RestoreButton v-if="count" :disabled="busy" title="还原当前道具的全部修改" @click="restore" />
+        </template>
       </EditorHeading>
       <div class="item-fields editor-groups">
-        <EditorGroup title="基本信息">
-          <EditorField
-            class="editor-wide" label="图标" :value="artwork" :original="item.artwork" original-label="底版图标与调色板"
-            :busy="busy" :compare="compare" @restore="emit('edit', { id: selectedId, field: 'artwork', value: item.artwork })"
-          >
-            <template #original>
-              <PixelImage v-if="item.icon" class="item-original-icon" :pixels="item.icon" :size="itemIconSize" aria-label="底版图标" />
-              <span v-else>图标不可用</span>
-            </template>
-            <ItemArtwork
-              :id="selectedId" :artwork="artwork" :busy="busy"
-              @update="emit('edit', { id: selectedId, field: 'artwork', value: $event })"
+        <div class="item-profile">
+          <EditorGroup title="基本信息">
+            <GameTextRow
+              v-for="field in itemTextFields"
+              :key="field.key"
+              class="editor-wide"
+              :field="field"
+              :original="item[field.key]"
+              :value="session.itemText(selectedId, field.key)"
+              :compare="compare"
+              :busy="busy"
+              @update="emit('edit', { id: selectedId, field: field.key, value: $event })"
             />
-          </EditorField>
-          <GameTextRow
-            v-for="field in itemTextFields"
-            :key="field.key"
-            class="editor-wide"
-            :field="field"
-            :original="item[field.key]"
-            :value="session.itemText(selectedId, field.key)"
-            :compare="compare"
-            :busy="busy"
-            @update="emit('edit', { id: selectedId, field: field.key, value: $event })"
+          </EditorGroup>
+          <ItemArtwork
+            :item="item" :artwork="artwork" :icon="icon" :compare="compare" :busy="busy"
+            @update="emit('edit', { id: selectedId, field: 'artwork', value: $event })"
           />
-        </EditorGroup>
+        </div>
         <EditorGroup v-for="group in groups" :key="group.title" :title="group.title" :advanced="group.advanced">
           <EditorNumberField
             v-for="field in group.fields" :key="field.key" :field="field" :value="value(field.key)"
             :original="original(field.key)" :original-label="formatted(field.key, original(field.key))"
+            :meaning-changed="field.key === 'type' && choices.type?.get(value('type')) !== formatted('type', original('type'))"
             :options="choices[field.key]" :busy="busy" :compare="compare" :class="{ 'editor-wide': group.advanced }"
             @update="update(field.key, $event)"
           />
@@ -49,25 +42,23 @@
 </template>
 
 <script setup lang="ts">
-import { computed, ref } from "vue"
-import PixelImage from "@/components/pixel-image/index.vue"
+import { computed } from "vue"
 import { berryFields } from "@/core/item/berry"
-import { itemIconSize } from "@/core/item/icon"
-import { itemFields, itemTextFields, originalItemValue, type ItemChange, type ItemField } from "@/core/item/items"
+import { itemFields, itemTextFields, originalItemValue, type ItemField } from "@/core/item/items"
 import { ballPocket, itemUseTypes, pockets } from "@/core/item/pocket"
-import type { ProjectSession } from "@/core/project/session"
+import type { ProjectEdit, ProjectSession } from "@/core/project/session"
 import { itemLabel, translatedItemName } from "@/utils/item-name"
-import EditorField from "./editor-field.vue"
 import EditorGroup from "./editor-group.vue"
 import EditorHeading from "./editor-heading.vue"
+import { useEditorTools } from "../composables/use-editor-tools"
 import EditorNumberField from "./editor-number-field.vue"
 import ItemArtwork from "./item-artwork.vue"
 import GameTextRow from "./game-text-row.vue"
 
 const props = defineProps<{ session: ProjectSession; selectedId: number; busy: boolean }>()
-const emit = defineEmits<{ edit: [change: ItemChange] }>()
+const emit = defineEmits<{ edit: [change: ProjectEdit] }>()
 const item = computed(() => props.session.getItem(props.selectedId))
-const compare = ref(false)
+const { compare, count } = useEditorTools()
 const groups = computed(() => [
   { title: "道具属性", fields: rows("price", "flingPower", "pocket", "type", "importance", "exitsBagOnUse") },
   { title: "携带效果", fields: rows("holdEffect", "holdEffectParam") },
@@ -124,6 +115,12 @@ function original(field: ItemField): number {
 
 function value(field: ItemField): number {
   return props.session.itemValue(props.selectedId, field)
+}
+
+function restore(): void {
+  if (window.confirm(`将「${itemLabel(props.session, props.selectedId)}」的 ${count.value} 处修改全部还原到底版？可按 Ctrl+Z 撤销。`)) {
+    emit("edit", { id: props.selectedId, field: "restoreItem" })
+  }
 }
 
 function update(field: ItemField, nextValue: number): void {
