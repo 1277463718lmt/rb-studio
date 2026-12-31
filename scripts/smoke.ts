@@ -455,7 +455,8 @@ async function checkStudio(window: BrowserWindow) {
       resetField(heldItem)
       await waitFor(() => !heldItem.querySelector('canvas') && status("1 处修改"))
       pokemonTab("升级技能")
-      await waitFor(() => icons('.pokemon-levels .type-icon') === 'type-normal,type-normal' && icons('.pokemon-summary .type-icon') === 'type-normal')
+      await waitFor(() => icons('.pokemon-levels .type-icon') === 'type-normal,type-normal')
+      if (!document.querySelector('.pokemon-tabs + .pokemon-body')) throw new Error('Unexpected duplicate Pokémon header')
       await pick(document.querySelector('.pokemon-choice[aria-label="添加技能"]'), "拍击", async () => {
         choose(pickerFilter('属性'), '11')
         await waitFor(() => document.querySelectorAll('.world-options button').length === 2)
@@ -486,6 +487,13 @@ async function checkStudio(window: BrowserWindow) {
       await waitFor(() => document.querySelector('.pokemon-evolutions .pokemon-choice')?.textContent.includes("皮卡丘"))
       shortcut("z")
       await waitFor(() => status("1 处修改"))
+      pokemonTab('分布地点')
+      await waitFor(() => document.querySelector('.wild-distribution button'))
+      const distribution = document.querySelector('.wild-distribution')
+      const distributionStyle = getComputedStyle(distribution)
+      if (!parseFloat(distributionStyle.paddingTop) || !parseFloat(distributionStyle.paddingInlineStart) || !parseFloat(getComputedStyle(distribution.querySelector('button')).paddingInlineStart)) {
+        throw new Error('Encounter distribution needs panel and row padding')
+      }
       pokemonTab("基础资料")
       await waitFor(() => hp() && pokemonName() && document.querySelectorAll('.pokemon-frames canvas').length === 2 && document.querySelectorAll('.pokemon-party canvas').length === 2)
       if (Array.from(document.querySelectorAll('.pokemon-tabs button')).some(button => button.textContent === "图片")) throw new Error("Unexpected artwork tab")

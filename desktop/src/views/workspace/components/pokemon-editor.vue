@@ -4,15 +4,6 @@
       <button v-for="tab in tabs" :key="tab" type="button" :aria-current="active === tab" @click="selectTab(tab)">{{ tab }}</button>
       <EditorTools :name="pokemonLabel(session, selectedId)" :code="resourceCode(selectedId)" />
     </nav>
-    <header v-if="active !== '基础资料'" class="pokemon-header">
-      <PixelImage v-if="sprite" :size="spriteSize" :pixels="sprite" :aria-label="species.name" />
-      <strong>{{ pokemonLabel(session, selectedId) }}</strong>
-      <small>{{ resourceCode(selectedId) }} · {{ species.name }}</small>
-      <span class="pokemon-summary">
-        <span v-for="typeId in types" :key="typeId" class="type-label"><TypeIcon :type-id="typeId" />{{ typeOptions[typeId]?.label }}</span>
-        · 全国图鉴 {{ resourceCode(nationalId) }}<template v-if="mega"> · Mega 形态</template>
-      </span>
-    </header>
     <div ref="body" :key="selectedId" class="pokemon-body">
       <div v-if="active === '基础资料'" class="pokemon-profile">
         <section class="pokemon-details">
@@ -175,9 +166,8 @@
 <script setup lang="ts">
 import { computed, ref } from "vue"
 import PixelImage from "@/components/pixel-image/index.vue"
-import TypeIcon from "@/components/type-icon/index.vue"
 import { itemIconSize } from "@/core/item/icon"
-import { pokemonIconSize, renderFrame, spriteSize } from "@/core/pokemon/artwork"
+import { pokemonIconSize } from "@/core/pokemon/artwork"
 import { growthFields, speciesLabels, speciesTextFields, type GrowthField, type SpeciesChange, type SpeciesField } from "@/core/pokemon/details"
 import { profile } from "@/core/profiles/run-bun"
 import type { ProjectEdit, ProjectSession } from "@/core/project/session"
@@ -203,7 +193,6 @@ const active = ref<typeof tabs[number]>("基础资料")
 const body = ref<HTMLElement>()
 const species = computed(() => props.session.getSpecies(props.selectedId))
 const artwork = computed(() => props.session.pokemonArtwork(props.selectedId))
-const sprite = computed(() => renderFrame(artwork.value.frontSprite, artwork.value.normalPalette))
 const { types: typeOptions, ability, items, nationalDex } = usePokemonOptions(props)
 const { speciesName: nameField, category: categoryField } = speciesTextFields
 const name = computed(() => props.session.speciesValue(props.selectedId, "speciesName"))

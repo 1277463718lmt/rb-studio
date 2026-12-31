@@ -235,13 +235,14 @@
 .wild-distribution {
   button {
     display: flex;
-    gap: var(--space-3);
+    flex-wrap: wrap;
+    gap: var(--space-1) var(--space-3);
     align-items: center;
     width: 100%;
     min-height: var(--panel-header-height);
+    padding: var(--space-2);
+    text-align: left;
     border-bottom: var(--divider);
-
-    &:hover { background: var(--surface-hover); }
   }
 
   code,

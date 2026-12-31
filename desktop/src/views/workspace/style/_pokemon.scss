@@ -19,31 +19,12 @@
   h2 { font-size: var(--font-heading); margin: 0 0 var(--space-2); }
 }
 
-.pokemon-header,
 .pokemon-tabs,
 .pokemon-tools {
   display: flex;
   align-items: center;
   flex-wrap: wrap;
   gap: var(--space-2);
-}
-
-.pokemon-header {
-  padding: var(--space-2) var(--space-4);
-  background: var(--surface-panel);
-  border-bottom: var(--divider);
-  color: var(--text-secondary);
-
-  strong { color: var(--text-primary); font-size: var(--font-heading); user-select: text; }
-  canvas { width: var(--panel-header-height); height: auto; image-rendering: pixelated; }
-}
-
-.pokemon-summary {
-  display: flex;
-  align-items: center;
-  margin-left: auto;
-  gap: var(--space-2);
-  font-size: var(--font-caption);
 }
 
 .pokemon-tabs {
