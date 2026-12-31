@@ -10,7 +10,7 @@
       @keydown.enter="selectFirst"
       @keydown.down.prevent="focusRow(0)"
     />
-    <kbd>Ctrl+K</kbd>
+    <kbd>Ctrl+F</kbd>
   </label>
   <div v-if="wild" class="wild-filters">
     <select v-model="scope" aria-label="遭遇范围">

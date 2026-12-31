@@ -60,7 +60,7 @@
           @keydown.enter="selectFirst"
           @keydown.down.prevent="focusResource(0)"
         />
-        <kbd>Ctrl+K</kbd>
+        <kbd>Ctrl+F</kbd>
       </label>
       <ResourceFilters v-if="resourceKind" :filters="filters" :kind="resourceKind" :counts="filtered" @change="updateFilters" />
       <div class="tree-heading">

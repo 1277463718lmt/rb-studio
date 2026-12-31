@@ -141,6 +141,7 @@ async function checkStudio(window: BrowserWindow) {
       const originalTheme = root.dataset.theme
       const pokemonName = () => document.querySelector('.pokemon-details input[aria-label="名称"]')
       const searchBox = document.querySelector(".search-box")
+      if (searchBox.querySelector('kbd')?.textContent !== 'Ctrl+F') throw new Error('Incorrect resource search shortcut hint')
       const controls = [pokemonName(), hp(), document.querySelector(".pokemon-type-choice"), document.querySelector(".pokemon-choice"), searchBox]
       const settleStyles = () => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))
       for (const theme of ["light", "dark"]) {
@@ -165,6 +166,9 @@ async function checkStudio(window: BrowserWindow) {
           }
           input.blur()
         }
+        shortcut("f")
+        await waitFor(() => searchBox.contains(document.activeElement))
+        document.activeElement.blur()
       }
       root.dataset.theme = originalTheme
       const tab = () => document.querySelector(".editor-tab.active")?.textContent.trim()
@@ -186,7 +190,7 @@ async function checkStudio(window: BrowserWindow) {
       }
       document.querySelector('.explorer [aria-label="关闭资源管理器"]').click()
       await waitFor(() => !document.querySelector(".explorer").clientWidth)
-      shortcut("k")
+      shortcut("f")
       await waitFor(() => document.activeElement.matches(".search-box input"))
       const search = () => document.querySelector(".search-box input")
       function filter(text) {
@@ -593,7 +597,7 @@ async function checkStudio(window: BrowserWindow) {
       await waitFor(() => status("1 处修改") && activeCell().textContent === "2" && !document.querySelector('.type-chart-reset'))
       document.querySelector('.activity-item[title="地图编辑器"]').click()
       await waitFor(() => tab() === "橙华市 · #0-0" && document.querySelectorAll('.map-group').length === 3)
-      shortcut("k")
+      shortcut("f")
       await waitFor(() => document.activeElement.matches('input[aria-label="搜索地图"]'))
       const mapSearch = document.activeElement
       enterText(mapSearch, "Granite Cave")
@@ -886,7 +890,7 @@ async function checkStudio(window: BrowserWindow) {
       }
       document.querySelector('.trainer-group').click()
       await waitFor(() => !document.querySelector('.trainer-tree .explorer-resource'))
-      shortcut('k')
+      shortcut('f')
       await waitFor(() => document.activeElement.matches('input[aria-label="搜索训练家"]'))
       filter('Petalburg City')
       await waitFor(() => trainerGroups().join() === '橙华市' && selected()?.includes('Alice'))
@@ -1351,7 +1355,7 @@ async function checkStudio(window: BrowserWindow) {
       document.querySelector('.activity-item[title="道具编辑器"]').click()
       await waitFor(() => document.querySelector('.explorer select[aria-label="筛选背包分类"]'))
       if (document.querySelector(".resource-modified, .studio-change")) throw new Error("Species changes leaked into items")
-      shortcut("k")
+      shortcut("f")
       await waitFor(() => document.activeElement === search())
       const category = document.querySelector('.explorer select[aria-label="筛选背包分类"]')
       const berryCount = () => category.querySelector('option[value="5"]').textContent.trim()
@@ -1886,6 +1890,17 @@ async function checkShell(window: BrowserWindow) {
     const viewMenu = Array.from(document.querySelectorAll(".menu-trigger")).find(button => button.textContent.trim() === "视图(V)")
     viewMenu.click()
     await afterUpdate()
+    const overview = Array.from(document.querySelectorAll(".menu-action")).find(button => button.firstElementChild?.textContent === "工程修改总览与空间监控")
+    const label = overview?.firstElementChild
+    const shortcut = overview?.querySelector(".menu-shortcut")
+    if (!label || !shortcut) throw new Error("Missing overview menu label or shortcut")
+    const labelText = document.createRange()
+    labelText.selectNodeContents(label)
+    const shortcutBounds = shortcut.getBoundingClientRect()
+    if (labelText.getClientRects().length !== 1 || labelText.getBoundingClientRect().right >= shortcutBounds.left ||
+      shortcutBounds.right >= overview.getBoundingClientRect().right) {
+      throw new Error("Overview menu label and shortcut do not fit on one line")
+    }
     const reset = Array.from(document.querySelectorAll(".menu-action")).find(button => button.textContent.trim() === "重置布局")
     reset.click()
     await afterUpdate()
