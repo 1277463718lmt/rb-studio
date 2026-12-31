@@ -2,6 +2,20 @@
   <aside class="explorer" aria-label="资源管理器">
     <div class="panel-heading">
       <span>{{ module.short }}</span>
+      <template v-if="session">
+        <button
+          v-if="canReset" type="button" class="icon-button" title="重置筛选" aria-label="重置筛选"
+          @click="resetAll"
+        >
+          <AppIcon name="undo" />
+        </button>
+        <button
+          type="button" class="icon-button explorer-changes" :aria-pressed="onlyChanged" title="仅看已修改" aria-label="仅看已修改"
+          @click="onlyChanged = !onlyChanged"
+        >
+          <AppIcon name="filter" />
+        </button>
+      </template>
       <button
         class="icon-button"
         type="button"
@@ -16,12 +30,15 @@
     <p v-if="!session" class="explorer-empty">未打开工程</p>
     <TrainerExplorer
       v-else-if="module.id === 'trainer'" ref="trainerExplorer"
+      :only-changed="onlyChanged"
       :session="session" :selected-id="selectedId" :visible="visible" :changed-ids="changedIds"
       @select="emit('select', $event)" @keep="emit('keep', $event)"
     />
     <MapExplorer
       v-else-if="module.id === 'map' || module.id === 'wild'"
       ref="mapExplorer"
+      :changes-by-resource="changesByResource"
+      :only-changed="onlyChanged"
       :session="session"
       :wild="module.id === 'wild'"
       :maps="session.maps"
@@ -38,7 +55,7 @@
           ref="searchInput"
           v-model="searchQuery"
           type="search"
-          :placeholder="module.id === 'type-chart' ? '攻击 防守，如 火 草' : '搜索名称或编号'"
+          :placeholder="searchHints[module.id] ?? '搜索名称或编号'"
           :aria-label="`搜索${module.short}`"
           @keydown.enter="selectFirst"
           @keydown.down.prevent="focusResource(0)"
@@ -47,7 +64,7 @@
       </label>
       <ResourceFilters v-if="resourceKind" :filters="filters" :kind="resourceKind" :counts="filtered" @change="updateFilters" />
       <div class="tree-heading">
-        <span>{{ query ? '搜索结果' : hasFilters ? '筛选结果' : module.id === 'pokemon' ? '全部物种' : `${module.short}列表` }}</span>
+        <span>{{ query ? '搜索结果' : onlyChanged ? '仅看已修改' : hasFilters ? '筛选结果' : module.id === 'pokemon' ? '全部物种' : `${module.short}列表` }}</span>
         <small>{{ results.length }}</small>
       </div>
       <div v-if="results.length" ref="list" class="explorer-tree" :aria-label="`${module.short}列表`">
@@ -77,10 +94,10 @@
           <span v-if="item.types?.length" class="resource-types">
             <TypeIcon v-for="typeId in item.types" :key="typeId" :type-id="typeId" />
           </span>
-          <span v-if="changedIds.has(item.id)" class="resource-modified" role="img" aria-label="与原始 ROM 不同" title="与原始 ROM 不同"></span>
+          <span v-if="changedIds.has(item.id)" class="resource-modified" role="img" aria-label="已修改" title="已修改"></span>
         </button>
       </div>
-      <p v-else class="explorer-empty" role="status">没有匹配的{{ module.short }}</p>
+      <p v-else class="explorer-empty" role="status">{{ onlyChanged && !changedIds.size ? '暂无修改' : '未找到匹配结果' }}</p>
     </template>
   </aside>
 </template>
@@ -89,7 +106,6 @@
 import { computed, nextTick, ref, watch } from "vue"
 import { translatedItemName } from "@/utils/item-name"
 import { pokemonLabel, translatedPokemonName } from "@/utils/pokemon-name"
-import { isDexField, isSpeciesChange } from "@/core/pokemon/details"
 import { pokemonIconSize } from "@/core/pokemon/artwork"
 import { typeCells } from "@/core/pokemon/type-chart"
 import { fixedGroups } from "@/core/profiles/run-bun-world"
@@ -116,7 +132,7 @@ const props = defineProps<{
   module: EditorModule
   session: ProjectSession | null
   selectedId: number
-  changes: ProjectChange[]
+  changesByResource: ReadonlyMap<number, ProjectChange[]>
   visible: boolean
 }>()
 
@@ -126,6 +142,14 @@ const searchInput = ref<HTMLInputElement | null>(null)
 const mapExplorer = ref<InstanceType<typeof MapExplorer>>()
 const trainerExplorer = ref<InstanceType<typeof TrainerExplorer>>()
 const list = ref<HTMLDivElement | null>(null)
+const onlyChanged = ref(false)
+const searchHints: Record<string, string> = {
+  "type-chart": "搜索攻击或防守属性",
+  shop: "搜索商店或编号",
+  fixed: "搜索获取方式、宝可梦或编号",
+  roaming: "搜索宝可梦或编号",
+  trade: "搜索地点、宝可梦或编号",
+}
 const fixedSources = fixedGroups.map(({ name }, index) => ({
   id: index + 1, label: name, slots: worldResources.fixed.filter(row => row.group === name),
 }))
@@ -149,21 +173,8 @@ const resourceKind = computed(() => {
   const { id } = props.module
   return id === "pokemon" || id === "move" || id === "item" ? id : null
 })
-const changedIds = computed(() => {
-  const ids = new Set<number>()
-  const dex = new Set<number>()
-  for (const change of props.changes) {
-    if (isSpeciesChange(change) && isDexField(change.field)) dex.add(change.id)
-    else ids.add(explorerId(change.id))
-  }
-  const session = props.session
-  if (dex.size && session) {
-    for (const { id } of session.species) {
-      if (dex.has(session.nationalId(id))) ids.add(id)
-    }
-  }
-  return ids
-})
+const changedIds = computed(() => new Set(Array.from(props.changesByResource.keys(), explorerId)))
+
 interface ExplorerEntry extends FilterableResource {
   id: number
   label: string
@@ -202,7 +213,7 @@ const entries = computed<ExplorerEntry[]>(() => {
         const names = species.flatMap(entry => [pokemonLabel(session, entry.id), entry.name, translatedPokemonName(entry.name, entry.id)])
         return { id: slot.id, keywords: normalizeSearch(`${slot.label} ${[...new Set(names)].join(" ")}`) }
       })
-      const searchText = `${label} · ${slots.length} 处交换`
+      const searchText = `${label} · ${slots.length} 条交换记录`
       const keywords = [resourceCode(id), label, ...candidates.map(slot => slot.keywords)].join(" ")
       return { id, label, searchText, keywords, slots: candidates }
     })
@@ -230,13 +241,24 @@ const entries = computed<ExplorerEntry[]>(() => {
     return { id: item.id, label, searchText, keywords, icon, ...resourceTraits(session, kind, item.id) }
   })
 })
-const { searchQuery, query, filters, hasFilters, filtered, results, updateFilters, resetFilters } = useResourceFilters(() => entries.value)
+const { searchQuery, query, filters, hasFilters, filtered, results, updateFilters, resetFilters } = useResourceFilters(() =>
+  onlyChanged.value ? entries.value.filter(item => changedIds.value.has(item.id)) : entries.value,
+)
+const canReset = computed(() => onlyChanged.value || searchQuery.value || hasFilters.value || trainerExplorer.value?.hasFilters || mapExplorer.value?.hasFilters)
+
+function resetAll(): void {
+  onlyChanged.value = false
+  resetFilters()
+  trainerExplorer.value?.resetFilters()
+  mapExplorer.value?.resetFilters()
+}
+
 const selectedIndex = computed(() => results.value.findIndex(item => item.id === selectedEntryId.value))
 const focusIndex = computed(() => Math.max(0, selectedIndex.value))
 
-watch([() => props.session, () => props.module.id], resetFilters)
+watch([() => props.session, () => props.module.id], resetAll)
 watch([() => props.selectedId, () => props.session], revealSelection, { flush: "post" })
-watch([() => props.visible, () => props.module.id, query, filters], () => {
+watch([() => props.visible, () => props.module.id, query, filters, onlyChanged], () => {
   if (list.value && (query.value || hasFilters.value)) list.value.scrollTop = 0
   else scrollToSelection()
 }, { flush: "post" })
@@ -247,6 +269,11 @@ function scrollToSelection() {
 
 async function revealSelection() {
   if (props.selectedId < 0) return
+  if (onlyChanged.value && !(mapExplorer.value?.selectedChanged ?? changedIds.value.has(selectedEntryId.value))) {
+    onlyChanged.value = false
+    await nextTick()
+  }
+  if (mapExplorer.value) return mapExplorer.value.revealSelection()
   if (trainerExplorer.value) return trainerExplorer.value.revealSelection()
   const entry = entries.value.find(item => item.id === selectedEntryId.value)
   if (filters.value.pocket && entry?.pocket !== filters.value.pocket) filters.value.pocket = 0
@@ -263,6 +290,10 @@ function selectionTarget(entry: ExplorerEntry): number {
   if (!entry.slots) return entry.id
   const match = query.value && entry.slots.find(slot => slot.keywords.includes(query.value))
   if (match) return match.id
+  if (onlyChanged.value) {
+    const changed = entry.slots.find(slot => props.changesByResource.has(slot.id))
+    if (changed) return changed.id
+  }
   return entry.id === selectedEntryId.value ? props.selectedId : entry.slots[0]!.id
 }
 

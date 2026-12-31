@@ -25,7 +25,12 @@
   background: var(--surface-chrome);
   border-bottom: var(--divider);
 
-  button {
+  .editor-tools {
+    flex: none;
+    margin-left: 0;
+  }
+
+  > button {
     position: relative;
     min-width: max-content;
     height: var(--panel-header-height);
@@ -43,7 +48,7 @@
     }
   }
 
-  span {
+  > span {
     margin-left: auto;
     font-size: var(--font-caption);
     color: var(--text-muted);

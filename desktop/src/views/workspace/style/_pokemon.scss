@@ -51,7 +51,7 @@
   border-bottom: var(--divider);
   background: var(--surface-chrome);
 
-  button {
+  > button {
     color: var(--text-secondary);
     padding: var(--space-2);
     border-bottom: var(--indicator-width) solid transparent;

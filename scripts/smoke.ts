@@ -173,7 +173,7 @@ async function checkStudio(window: BrowserWindow) {
       if (selected() !== "妙蛙种子" || tab() !== selected() || document.querySelector(".workspace input[type=search]")) {
         throw new Error("Explorer does not own the resource list")
       }
-      document.querySelector(".explorer .icon-button").click()
+      document.querySelector('.explorer [aria-label="关闭资源管理器"]').click()
       await waitFor(() => !document.querySelector(".explorer").clientWidth)
       shortcut("k")
       await waitFor(() => document.activeElement.matches(".search-box input"))
@@ -305,6 +305,7 @@ async function checkStudio(window: BrowserWindow) {
       const splitFilter = () => document.querySelector('.explorer select[aria-label="筛选分类"]')
       const resetFilter = select => choose(select, select.options[0].value)
       const resultCount = () => document.querySelectorAll('.explorer-resource').length
+      const filterChanges = () => document.querySelector('.explorer-changes').click()
       if (typeFilter().options.length !== 19 || splitFilter()) throw new Error('Unexpected species filters')
       const openTypes = async () => {
         document.querySelector('.pokemon-type-choice').click()
@@ -352,8 +353,11 @@ async function checkStudio(window: BrowserWindow) {
       choose(typeFilter(), '12')
       filter('妙蛙种子')
       await waitFor(() => selected() === '妙蛙种子' && resultCount() === 1 && typeFilter().querySelector('option[value="12"]').dataset.count === '1')
+      filterChanges()
+      await waitFor(() => document.querySelector('.explorer-changes').ariaPressed === 'true' && selected() === '妙蛙种子' && resultCount() === 1)
       shortcut('z')
       await waitFor(() => document.querySelector('.explorer-empty') && typeFilter().querySelector('option[value="12"]').dataset.count === '0')
+      filterChanges()
       resetFilter(typeFilter())
       filter('')
       await waitFor(() => resourceTypes() === 'type-normal' && status('1 处修改'))
@@ -601,6 +605,12 @@ async function checkStudio(window: BrowserWindow) {
       const collisionTool = () => document.querySelector('.map-toolbar [aria-label="碰撞 / 高度"]')
       collisionTool().click()
       await waitFor(() => document.querySelector('.inspector .map-collision')?.clientWidth && !document.querySelector('.map-library').clientWidth)
+      document.querySelector('.map-subnav [aria-label="更多操作"]').click()
+      await waitFor(() => document.querySelector('.map-subnav .context-popup:popover-open'))
+      document.querySelector('.map-subnav .context-popup button').click()
+      await waitFor(() => document.querySelector('.inspector-scoped .inspector-body')?.clientWidth && !document.querySelector('.map-collision').clientWidth)
+      document.querySelector('[aria-label="返回属性检查器"]').click()
+      await waitFor(() => document.querySelector('.map-collision').clientWidth)
       if (document.querySelectorAll('.map-heights button').length !== 16) throw new Error('Incomplete collision heights')
       await waitFor(() => document.querySelector('.map-collision-status').textContent.includes('原始碰撞值 2'))
       const paintAction = label => Array.from(document.querySelectorAll('.map-modes button')).find(button => button.textContent.trim() === label)
@@ -694,6 +704,9 @@ async function checkStudio(window: BrowserWindow) {
       }
       choose(weatherSelect, '3')
       await waitFor(() => status('2 处修改') && weatherIcon().dataset.icon === 'weather-rain' && document.querySelector('.map-properties dd:nth-of-type(4)').textContent === '#3')
+      filterChanges()
+      await waitFor(() => document.querySelector('.map-subnav .editor-change-count')?.textContent.trim() === '1 处修改' && resultCount() === 1)
+      filterChanges()
       shortcut('z')
       await waitFor(() => status('1 处修改') && weatherSelect.value === '0' && weatherIcon().dataset.icon === 'weather-cloud')
       document.querySelector('.region-browser button').click()
@@ -1716,7 +1729,7 @@ async function checkShell(window: BrowserWindow) {
       throw new Error("Unexpected navigation before opening a project")
     }
     initial.click()
-    document.querySelector(".explorer .icon-button").click()
+    document.querySelector('.explorer [aria-label="关闭资源管理器"]').click()
     await afterUpdate()
     document.querySelector(".inspector .icon-button").click()
     const viewMenu = Array.from(document.querySelectorAll(".menu-trigger")).find(button => button.textContent.trim() === "视图(V)")

@@ -2,6 +2,7 @@
   <section class="pokemon-editor" aria-label="宝可梦数据">
     <nav class="pokemon-tabs" aria-label="宝可梦资料">
       <button v-for="tab in tabs" :key="tab" type="button" :aria-current="active === tab" @click="selectTab(tab)">{{ tab }}</button>
+      <EditorTools :name="pokemonLabel(session, selectedId)" :code="resourceCode(selectedId)" />
     </nav>
     <header v-if="active !== '基础资料'" class="pokemon-header">
       <PixelImage v-if="sprite" :size="spriteSize" :pixels="sprite" :aria-label="species.name" />
@@ -190,6 +191,7 @@ import PokemonEvolutions from "./pokemon-evolutions.vue"
 import WildDistribution from "./wild-distribution.vue"
 import type { WildLocation } from "@/types/wild-location"
 import EditorField from "./editor-field.vue"
+import EditorTools from "./editor-tools.vue"
 import PokemonLearnsets from "./pokemon-learnsets.vue"
 import PokemonStats from "./pokemon-stats.vue"
 import PokemonTypePicker from "./pokemon-type-picker.vue"

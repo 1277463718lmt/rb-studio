@@ -1,8 +1,14 @@
 <template>
-  <aside class="inspector">
+  <aside class="inspector" :class="{ 'inspector-scoped': scoped }">
     <div class="panel-heading">
       <div id="inspector-tabs"></div>
-      <span>属性检查器</span>
+      <span>{{ scoped ? '修改明细' : '属性检查器' }}</span>
+      <button
+        v-if="scoped" type="button" class="icon-button" title="返回属性检查器" aria-label="返回属性检查器"
+        @click="scoped = false"
+      >
+        <AppIcon name="arrow-left" />
+      </button>
       <button
         class="icon-button"
         type="button"
@@ -14,7 +20,7 @@
       </button>
     </div>
     <div id="inspector-tools"></div>
-    <div class="inspector-body">
+    <div ref="body" class="inspector-body">
       <template v-if="session">
         <div class="studio-project-info">
           <div class="studio-project-head">
@@ -28,9 +34,9 @@
               总览
             </button>
           </div>
-          <span>原始 ROM · {{ profile.name }}</span>
+          <span>底版 ROM · {{ profile.name }}</span>
         </div>
-        <template v-if="currentMap">
+        <template v-if="currentMap && !scoped">
           <div class="tree-heading">地图头</div>
           <dl class="map-properties">
             <dt>地图组号</dt><dd>#{{ currentMap.mapGroup }}</dd>
@@ -58,20 +64,21 @@
             </template>
           </details>
         </template>
-        <div v-else class="tree-heading">
-          <span>{{ module.short }}修改</span><small>{{ changes.length }}</small>
+        <div class="tree-heading">
+          <span>{{ scoped ? '当前资源' : module.short + '模块' }}</span><small>{{ changes.length }} 处修改</small>
         </div>
-        <p v-if="!currentMap && !changes.length" class="inspector-empty">当前模块与原始 ROM 一致</p>
+        <p v-if="!changes.length" class="inspector-empty">暂无修改</p>
         <button
           v-for="{ change, target } in entries"
           :key="`${change.id}:${change.field}`"
           class="tree-item studio-change"
+          :disabled="target === undefined && busy"
           :title="target === undefined ? '当前没有物种关联此图鉴，点击还原此项修改' : changeTitle(session, change)"
           type="button"
           @click="isWildChange(change) ? emit('locate', { module: 'wild', id: change.id, field: change.field }) : target === undefined ? restore(change) : emit('select', target)"
         >
           <span>{{ changeResourceName(session, change) }} · {{ changeLabels[change.field] }}</span>
-          <span v-if="target === undefined">还原</span>
+          <span v-if="target === undefined" class="studio-restore">还原</span>
           <span v-else :class="{ 'studio-growth-change': isGrowthField(change.field) }">{{ changeSummaryText(session, change) }}</span>
         </button>
       </template>
@@ -81,7 +88,7 @@
 </template>
 
 <script setup lang="ts">
-import { computed } from "vue"
+import { computed, ref, watch } from "vue"
 import { profile } from "@/core/profiles/run-bun.js"
 import { isGrowthField } from "@/core/pokemon/details"
 import { resourceCode } from "@/utils/resource-code"
@@ -96,7 +103,10 @@ defineOptions({
   name: "StudioInspector",
 })
 
-const props = defineProps<{ session: ProjectSession | null; changes: ProjectChange[]; module: EditorModule; selectedId: number }>()
+const props = defineProps<{ session: ProjectSession | null; changes: ProjectChange[]; module: EditorModule; selectedId: number; busy: boolean }>()
+const scoped = defineModel<boolean>("scoped", { required: true })
+const body = ref<HTMLElement>()
+watch(scoped, () => body.value?.scrollTo(0, 0), { flush: "post" })
 const currentMap = computed(() => props.module.id === "map" ? props.session?.maps.byId.get(props.selectedId) : undefined)
 const hex = (offset: number) => `0x${offset.toString(16).toUpperCase().padStart(8, "0")}`
 

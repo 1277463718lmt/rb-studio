@@ -38,7 +38,7 @@
       :module="activeModule"
       :session="session"
       :selected-id="selectedId"
-      :changes="moduleChanges"
+      :changes-by-resource="changesByResource"
       :visible="showExplorer"
       @locate="locate"
       @select="select"
@@ -71,13 +71,16 @@
       :location="location"
       :tabs="tabs"
       :active-id="activeId"
+      :change-count="resourceChanges.length"
       :module="activeModule"
       :session="session"
       :selected-id="selectedId"
       :busy="busy"
       :actions="actions"
       :recent-projects="recentProjects"
-      @show-inspector="showInspector = true"
+      @show-inspector="openInspector(false)"
+      @show-changes="openInspector(true)"
+      @open-overview="openOverview"
       @locate="locate"
       @command="execute"
       @open-recent="openRecent"
@@ -114,10 +117,12 @@
 
     <StudioInspector
       v-show="showInspector"
+      v-model:scoped="inspectResource"
+      :busy="busy"
       :module="activeModule"
       :session="session"
       :selected-id="selectedId"
-      :changes="moduleChanges"
+      :changes="inspectResource ? resourceChanges : moduleChanges"
       @locate="locate"
       @select="locateResource"
       @edit="edit"
@@ -169,7 +174,7 @@
 </template>
 
 <script setup lang="ts">
-import { computed, nextTick, onBeforeUnmount, onMounted, ref } from "vue"
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from "vue"
 import { useTheme } from "@/composables/use-theme"
 import { changeModule, type ProjectChange } from "@/core/project/document"
 import { isWildChange } from "@/core/wild/encounters"
@@ -188,6 +193,7 @@ import StudioChangelogDialog from "./components/studio-changelog-dialog.vue"
 import StudioUpdateDialog from "./components/studio-update-dialog.vue"
 import StudioAboutDialog from "./components/studio-about-dialog.vue"
 import { useProject } from "./composables/use-project"
+import { useEditorChanges } from "./composables/use-editor-changes"
 import { useUpdater } from "./composables/use-updater"
 import { useWorkspaceTabs } from "./composables/use-workspace-tabs"
 import "./style/index.scss"
@@ -411,9 +417,15 @@ function handleSplitterKey(panel: "explorer" | "inspector", event: KeyboardEvent
   saveLayoutWidths(explorerWidth.value, inspectorWidth.value)
 }
 
-const moduleChanges = computed(() => changes.value.filter(change =>
-  activeModuleId.value === changeModule(change) || (activeModuleId.value === "map" && isWildChange(change) && (change.id & 65535) === selectedId.value),
-))
+const inspectResource = ref(false)
+watch([activeId, showInspector, session], () => { inspectResource.value = false }, { flush: "sync" })
+
+function openInspector(resource: boolean): void {
+  showInspector.value = true
+  inspectResource.value = resource
+}
+
+const { moduleChanges, resourceChanges, changesByResource } = useEditorChanges(session, changes, activeModuleId, selectedId)
 
 const searchUnavailable = computed(() => {
   if (!session.value) return "请先新建或打开工程"

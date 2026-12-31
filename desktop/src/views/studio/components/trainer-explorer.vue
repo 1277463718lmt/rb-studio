@@ -3,13 +3,13 @@
     <AppIcon name="search" />
     <input
       ref="search" v-model="query" type="search" aria-label="搜索训练家"
-      placeholder="区域、训练家或编号"
+      placeholder="搜索名称、区域或编号"
       @keydown.enter="selectFirst" @keydown.down.prevent="focusRow(0)"
     />
     <kbd>Ctrl+K</kbd>
   </label>
   <div class="tree-heading">
-    <span>{{ keyword ? '搜索结果' : '区域分布' }}</span>
+    <span>{{ keyword ? '搜索结果' : onlyChanged ? '仅看已修改' : '区域分布' }}</span>
     <small>{{ count }} 位训练家</small>
   </div>
   <div v-if="count" ref="list" class="explorer-tree trainer-tree" aria-label="训练家列表">
@@ -27,7 +27,7 @@
         <span class="resource-id">{{ resourceCode(row.trainer.id) }}</span>
         <span class="resource-name">{{ row.trainer.label }}</span>
         <small v-if="row.trainer.hint" class="trainer-hint">参考</small>
-        <span v-if="changedIds.has(row.trainer.id)" class="resource-modified" role="img" aria-label="与原始 ROM 不同" title="与原始 ROM 不同"></span>
+        <span v-if="changedIds.has(row.trainer.id)" class="resource-modified" role="img" aria-label="已修改" title="已修改"></span>
       </template>
       <template v-else>
         <AppIcon :name="expanded.has(row.group.id) ? 'chevron-down' : 'chevron-right'" />
@@ -36,7 +36,7 @@
       </template>
     </button>
   </div>
-  <p v-else class="explorer-empty" role="status">没有匹配的训练家</p>
+  <p v-else class="explorer-empty" role="status">{{ onlyChanged && !changedIds.size ? '暂无修改' : '未找到匹配结果' }}</p>
 </template>
 
 <script setup lang="ts">
@@ -62,7 +62,7 @@ interface AreaGroup {
   entries: TrainerEntry[]
 }
 
-const props = defineProps<{ session: ProjectSession; selectedId: number; visible: boolean; changedIds: Set<number> }>()
+const props = defineProps<{ session: ProjectSession; selectedId: number; visible: boolean; changedIds: Set<number>; onlyChanged: boolean }>()
 const emit = defineEmits<{ select: [id: number]; keep: [id: number] }>()
 const search = ref<HTMLInputElement>()
 const list = ref<HTMLDivElement>()
@@ -88,10 +88,11 @@ const areas = computed<AreaGroup[]>(() => distribution.value.map(group => {
 
 const results = computed(() => {
   const text = keyword.value
-  if (!text) return areas.value
+  if (!text && !props.onlyChanged) return areas.value
   const trainerId = /^#\d+$/.test(text) ? Number(text.slice(1)) : undefined
   return areas.value.map(group => ({
-    ...group, entries: group.entries.filter(entry => trainerId === undefined ? entry.keywords.includes(text) : entry.id === trainerId),
+    ...group, entries: group.entries.filter(entry => (!props.onlyChanged || props.changedIds.has(entry.id)) &&
+      (trainerId === undefined ? entry.keywords.includes(text) : entry.id === trainerId)),
   })).filter(group => group.entries.length)
 })
 const count = computed(() => new Set(results.value.flatMap(group => group.entries.map(entry => entry.id))).size)
@@ -149,9 +150,9 @@ async function revealSelection(): Promise<void> {
   list.value?.children.item(selectedIndex.value)?.scrollIntoView({ block: "nearest" })
 }
 
-watch(keyword, async text => {
-  expanded.value = new Set(text ? results.value.map(group => group.id) : [])
-  if (!text) return revealSelection()
+watch([keyword, () => props.onlyChanged], async ([text, changed]) => {
+  expanded.value = new Set(text || changed ? results.value.map(group => group.id) : [])
+  if (!text && !changed) return revealSelection()
   await nextTick()
   if (list.value) list.value.scrollTop = 0
 })
@@ -162,5 +163,9 @@ watch(() => props.session, () => {
 })
 watch([() => props.visible, distribution], revealSelection, { immediate: true })
 
-defineExpose({ focusSearch, revealSelection })
+const hasFilters = computed(() => Boolean(query.value))
+function resetFilters(): void {
+  query.value = ""
+}
+defineExpose({ focusSearch, revealSelection, resetFilters, hasFilters })
 </script>
