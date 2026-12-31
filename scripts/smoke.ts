@@ -115,6 +115,16 @@ async function checkStudio(window: BrowserWindow) {
       const shortcut = (key, shiftKey = false) => window.dispatchEvent(new KeyboardEvent("keydown", { key, ctrlKey: true, shiftKey }))
       const redo = () => shortcut("Z", true)
       const status = text => document.querySelector(".statusbar").textContent.includes(text)
+      const statusColumn = (selector, modified) => {
+        const row = document.querySelector(selector)
+        const column = row?.lastElementChild
+        if (!column?.classList.contains('resource-status') || Boolean(column.querySelector('.resource-modified')) !== modified) return false
+        const bounds = column.getBoundingClientRect()
+        const style = getComputedStyle(row)
+        const width = parseFloat(style.getPropertyValue('--space-2'))
+        const rightInset = parseFloat(style.paddingRight) + parseFloat(style.borderRightWidth)
+        return bounds.width === width && Math.abs(row.getBoundingClientRect().right - bounds.right - rightInset) < 1
+      }
       const fileAction = async label => {
         document.querySelector('.menu-trigger').click()
         await waitFor(() => document.querySelector('.menu-action'))
@@ -126,6 +136,7 @@ async function checkStudio(window: BrowserWindow) {
       const hp = () => document.querySelector('.species-stats input[aria-label="HP"]')
       document.querySelector(".workspace-start button").click()
       await waitFor(() => hp()?.value === "45")
+      await waitFor(() => statusColumn('.explorer-resource', false))
       const root = document.documentElement
       const originalTheme = root.dataset.theme
       const pokemonName = () => document.querySelector('.pokemon-details input[aria-label="名称"]')
@@ -250,7 +261,7 @@ async function checkStudio(window: BrowserWindow) {
       document.querySelector('.studio-change').click()
       await waitFor(() => hp()?.value === '88' && tabCount() === 1 && document.querySelector('.editor-tab.dirty'))
       await waitFor(() => document.querySelector('.species-stats h2 strong')?.textContent === '313' && document.querySelector('.species-stats meter')?.value === 88)
-      await waitFor(() => document.querySelector(".explorer-resource.active .resource-modified"))
+      await waitFor(() => statusColumn('.explorer-resource.active', true))
       filter("Test1233")
       await waitFor(() => document.querySelector(".resource-name")?.textContent === "Test1233")
       document.querySelector(".explorer-resource").click()
@@ -742,6 +753,7 @@ async function checkStudio(window: BrowserWindow) {
       await waitFor(() => status('2 处修改') && weatherIcon().dataset.icon === 'weather-rain' && document.querySelector('.map-properties dd:nth-of-type(4)').textContent === '#3')
       filterChanges()
       await waitFor(() => document.querySelector('.map-subnav .editor-change-count')?.textContent.trim() === '1 处修改' && resultCount() === 1)
+      await waitFor(() => statusColumn('.map-tree .explorer-resource', true))
       filterChanges()
       shortcut('z')
       await waitFor(() => status('1 处修改') && weatherSelect.value === '0' && weatherIcon().dataset.icon === 'weather-cloud')
@@ -808,7 +820,7 @@ async function checkStudio(window: BrowserWindow) {
       await waitFor(() => document.querySelector('.wild-empty') && status('2 处修改'))
       filter('')
       filterChanges()
-      await waitFor(() => resultCount() === 1 && document.querySelector('.map-tree .resource-modified'))
+      await waitFor(() => resultCount() === 1 && statusColumn('.map-tree .explorer-resource', true))
       const encounterKind = document.querySelector('[aria-label="筛选遭遇类型"]')
       choose(encounterKind, encounterKind.options[2].value)
       await waitFor(() => document.querySelector('.explorer-empty')?.textContent === '未找到匹配结果')
@@ -852,6 +864,7 @@ async function checkStudio(window: BrowserWindow) {
       await waitFor(() => portraitPixel() === '0,255,0,255' && status('2 处修改'))
       filterChanges()
       await waitFor(() => document.querySelector('.trainer-tree .resource-modified') && document.querySelector('.trainer-title .editor-change-count'))
+      await waitFor(() => statusColumn('.trainer-tree .explorer-resource', true))
       filterChanges()
       selectPortrait('2')
       await waitFor(() => document.querySelector('.trainer-portrait small')?.textContent === '暂无立绘')

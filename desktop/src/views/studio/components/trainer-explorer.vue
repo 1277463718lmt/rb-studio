@@ -27,7 +27,9 @@
         <span class="resource-id">{{ resourceCode(row.trainer.id) }}</span>
         <span class="resource-name">{{ row.trainer.label }}</span>
         <small v-if="row.trainer.hint" class="trainer-hint">参考</small>
-        <span v-if="changedIds.has(row.trainer.id)" class="resource-modified" role="img" aria-label="已修改" title="已修改"></span>
+        <span class="resource-status">
+          <span v-if="changedIds.has(row.trainer.id)" class="resource-modified" role="img" aria-label="已修改" title="已修改"></span>
+        </span>
       </template>
       <template v-else>
         <AppIcon :name="expanded.has(row.group.id) ? 'chevron-down' : 'chevron-right'" />

@@ -94,7 +94,9 @@
           <span v-if="item.types?.length" class="resource-types">
             <TypeIcon v-for="typeId in item.types" :key="typeId" :type-id="typeId" />
           </span>
-          <span v-if="changedIds.has(item.id)" class="resource-modified" role="img" aria-label="已修改" title="已修改"></span>
+          <span class="resource-status">
+            <span v-if="changedIds.has(item.id)" class="resource-modified" role="img" aria-label="已修改" title="已修改"></span>
+          </span>
         </button>
       </div>
       <p v-else class="explorer-empty" role="status">{{ onlyChanged && !changedIds.size ? '暂无修改' : '未找到匹配结果' }}</p>

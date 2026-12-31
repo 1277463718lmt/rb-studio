@@ -443,6 +443,7 @@
   flex: 1;
   min-height: 0;
   overflow: auto;
+  scrollbar-gutter: stable;
   padding-bottom: var(--space-3);
 
   .tree-item {
@@ -529,9 +530,15 @@
   .type-icon { font-size: var(--icon-small); }
 }
 
-.resource-modified {
+.resource-status {
+  display: flex;
+  align-items: center;
   flex: none;
   width: var(--space-2);
+}
+
+.resource-modified {
+  width: 100%;
   height: var(--space-2);
   border-radius: 50%;
   background: var(--accent);
