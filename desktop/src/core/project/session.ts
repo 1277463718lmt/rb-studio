@@ -110,15 +110,39 @@ export class ProjectSession {
   }
 
   /** 仅在磁盘保存成功后调用，更新文件名和已保存差异快照。 */
-  markSaved(name: string) {
+  markSaved(name: string, snapshot: ReadonlyMap<string, ProjectChange> = this.changes) {
     this.name = name
-    this.saved = new Map(this.changes)
+    this.saved = new Map(snapshot)
+  }
+
+  /** 仅把选中的差异合入上次保存的快照，包含已还原到底版而从 changes 移除的字段。 */
+  snapshotFor(keys: ReadonlySet<string>): Map<string, ProjectChange> {
+    const snapshot = new Map(this.saved)
+    for (const key of keys) {
+      const current = this.changes.get(key)
+      if (current) snapshot.set(key, current)
+      else snapshot.delete(key)
+    }
+    return snapshot
+  }
+
+  /** 成组恢复选中字段的上次保存值，允许一次撤销整组放弃操作。 */
+  discardUnsaved(keys: ReadonlySet<string>): void {
+    const operation: EditOperation = { before: [], after: [] }
+    for (const key of keys) {
+      const current = this.changes.get(key)
+      const saved = this.saved.get(key)
+      if (sameValue(current?.value, saved?.value)) continue
+      operation.before.push(current ?? this.original(saved!))
+      operation.after.push(saved ?? this.original(current!))
+    }
+    this.record(operation)
   }
 
   /** 创建可持久化的工程文档副本，不暴露会话内部的修改记录对象。 */
-  serialize(): ProjectDocument {
+  serialize(snapshot: ReadonlyMap<string, ProjectChange> = this.changes): ProjectDocument {
     const document = createDocument()
-    for (const entry of this.changes.values()) {
+    for (const entry of snapshot.values()) {
       const change = copyChange(entry)
       if (isMapChange(change)) document.mapChanges.push(change)
       else if (change.field === "trainer") document.trainerChanges.push(change)

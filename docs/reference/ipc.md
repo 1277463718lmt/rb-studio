@@ -8,6 +8,8 @@
 
 窗口主题通过 `setWindowTheme(theme)` 发送单向通知 `window:theme:v1`。`electron/ipc/window-theme.ts` 仅接受当前窗口主框架发出的 `dark` 或 `light`，忽略无效请求。主进程从窗口配置取色，更新窗口背景和 Windows 标题栏按钮。浏览器预览只应用页面主题。
 
+原生窗口关闭被 `beforeunload` 拦截后，主进程通过 `window:close-requested:v1` 通知 `onCloseRequested(listener)`。渲染进程与「文件 → 退出」共用关闭流程：等待正在进行的保存，或调用关闭工程命令。取消或保存失败时不重试关闭；成功后才再次关闭窗口。主进程不强制绕过卸载保护。
+
 ## 保存现有工程的时序
 
 ```mermaid
@@ -50,6 +52,7 @@ sequenceDiagram
 | `project:clear-recent:v1` | `clearRecentProjects()` | 清空最近打开列表并返回空数组 |
 | `project:space:v1` | `measureRomSpace(document)` | 仅限活动工程。按与导出一致的 `FreeSpace` 分配顺序统计当前文档占用的 ROM 预留区字节数、剩余量、是否超限及各模块分类明细 |
 | `project:external-open:v1` | `onExternalProject(listener)` | 主进程向渲染进程发送的单向通知，提示应用通过系统文件关联收到了新的待打开 `.rbproj`，由渲染进程确认未保存状态后调用 `openPendingProject()` |
+| `project:prepare-leave:v1` | `prepareProjectLeave({ document, tabs? })` | 新建或切换前传入完整文档；关闭标签时传入上次保存快照合并目标字段后的文档和 `tabs: { count, label }`。与关闭工程共用确认弹窗，但不释放会话。成功返回 `{ name, saved }`，仅写入成功才更新两端快照；标签选择不保存时由渲染进程成组恢复对应字段，取消或失败不关闭标签 |
 | `project:close:v1` | `closeProject(unsaved)` | 已保存时传 `null`，有未保存修改时传工程文档并提示保存、不保存或取消。成功后释放活动工程和底版缓存，返回文件名。取消或保存失败时保留会话 |
 | `project:save:v1` | `saveProject(document)` | 更新活动工程，返回文件名 |
 | `project:save-as:v1` | `saveProjectAs(document)` | 新建副本、切换活动路径并写入最近列表，返回文件名 |

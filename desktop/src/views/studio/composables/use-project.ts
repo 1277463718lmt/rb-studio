@@ -5,8 +5,8 @@ import levelMoves from "@/assets/level-up-moves.json"
 import { changeModule, type ProjectChange, type RomSpaceReport } from "@/core/project/document"
 import type { ProjectAction } from "@/types"
 import {
-  clearRecentProjects, getElectronVersion, listRecentProjects, measureRomSpace, onExternalProject,
-  openDroppedProject, openPendingProject, openRecentProject, removeRecentProject, runProjectCommand,
+  clearRecentProjects, createOrOpenProject, getElectronVersion, listRecentProjects, measureRomSpace, onCloseRequested,
+  onExternalProject, openDroppedProject, openPendingProject, openRecentProject, prepareProjectLeave, removeRecentProject, runProjectCommand,
 } from "@/services/desktop"
 
 /** 管理窗口当前工程、最近列表、ROM 空间估算、净差异、撤销历史与关闭保护。 */
@@ -20,6 +20,8 @@ export function useProject(onSelect: (moduleId: string, change?: ProjectChange) 
   let spaceTimer: number | null = null
   let spaceRequestId = 0
   let stopExternalListener: (() => void) | null = null
+  let stopCloseListener: (() => void) | null = null
+  let activeSave: { quitAfter: boolean } | null = null
 
   const unavailable = computed(() => {
     if (!getElectronVersion()) return "工程功能仅在桌面端可用"
@@ -111,20 +113,26 @@ export function useProject(onSelect: (moduleId: string, change?: ProjectChange) 
     scheduleSpaceMeasure(true)
   }
 
-  function confirmSwitch(): boolean {
-    if (!session.value?.dirty) return true
-    return window.confirm("工程有未保存的修改。切换成功后将放弃这些修改，是否继续？")
+  function commitActiveInput(): void {
+    if (document.activeElement instanceof HTMLElement) document.activeElement.blur()
   }
 
   async function openWith(
     loader: () => Promise<ProjectResult<SessionData>>,
-    checkDirty = true,
   ): Promise<ProjectResult<SessionData>["code"] | null> {
     if (busy.value || !getElectronVersion()) return null
-    if (checkDirty && !confirmSwitch()) return null
+    commitActiveInput()
     busy.value = true
     notice.value = ""
     try {
+      if (session.value?.dirty) {
+        const leave = await prepareProjectLeave({ document: session.value.serialize() })
+        if (leave.code !== "OK") {
+          if (leave.code !== "CANCELED") notice.value = leave.message
+          return leave.code
+        }
+        if (leave.data.saved) session.value.markSaved(leave.data.name)
+      }
       const result = await loader()
       if (result.code === "CANCELED") return result.code
       if (result.code !== "OK") {
@@ -139,6 +147,36 @@ export function useProject(onSelect: (moduleId: string, change?: ProjectChange) 
       console.error("Project open failed", error instanceof Error ? error.name : "UnknownError")
       notice.value = "工程操作失败，请检查桌面服务后重试。"
       return null
+    } finally {
+      busy.value = false
+    }
+  }
+
+  async function confirmTabClose(fields: ReadonlySet<string>, labels: string[]): Promise<boolean> {
+    const project = session.value
+    if (!project || busy.value || !fields.size || !labels.length) return false
+    busy.value = true
+    notice.value = ""
+    try {
+      const snapshot = project.snapshotFor(fields)
+      const result = await prepareProjectLeave({
+        document: project.serialize(snapshot),
+        tabs: { count: labels.length, label: labels[0]! },
+      })
+      if (result.code !== "OK") {
+        if (result.code !== "CANCELED") notice.value = result.message
+        return false
+      }
+      if (result.data.saved) project.markSaved(result.data.name, snapshot)
+      else {
+        project.discardUnsaved(fields)
+        revision.value++
+      }
+      return true
+    } catch (error) {
+      console.error("Tab close failed", error instanceof Error ? error.name : "UnknownError")
+      notice.value = "关闭标签失败，请检查工程后重试。"
+      return false
     } finally {
       busy.value = false
     }
@@ -164,7 +202,7 @@ export function useProject(onSelect: (moduleId: string, change?: ProjectChange) 
     if (pendingCode !== "CANCELED" || busy.value || session.value) return
     const last = recentProjects.value[0]
     if (!last) return
-    await openWith(() => openRecentProject(last.path), false)
+    await openWith(() => openRecentProject(last.path))
   }
 
   function edit(change: ProjectEdit): void {
@@ -213,7 +251,10 @@ export function useProject(onSelect: (moduleId: string, change?: ProjectChange) 
   async function execute(action: ProjectAction): Promise<void> {
     if (action.reason || busy.value) return
     const command = action.id
-    if (command === "close" && document.activeElement instanceof HTMLElement) document.activeElement.blur()
+    if (command === "create" || command === "open") {
+      await openWith(() => createOrOpenProject(command))
+      return
+    }
     if (command === "undo" || command === "redo") {
       if (!session.value) return
       const stack = command === "undo" ? session.value.undoStack : session.value.redoStack
@@ -226,8 +267,9 @@ export function useProject(onSelect: (moduleId: string, change?: ProjectChange) 
       revision.value++
       return
     }
-    const switching = command === "create" || command === "open"
-    if (switching && !confirmSwitch()) return
+    commitActiveInput()
+    if (command === "save" || command === "save-as") activeSave = { quitAfter: false }
+    let shouldQuit = false
     busy.value = true
     notice.value = ""
     try {
@@ -238,10 +280,7 @@ export function useProject(onSelect: (moduleId: string, change?: ProjectChange) 
         return
       }
       const { data } = result
-      if ("document" in data) {
-        applySessionData(data)
-        await refreshRecent()
-      } else if (command === "close") {
+      if (command === "close") {
         session.value = null
         spaceReport.value = null
       } else if (command === "export") {
@@ -250,17 +289,20 @@ export function useProject(onSelect: (moduleId: string, change?: ProjectChange) 
         session.value.markSaved(data.name)
         notice.value = "工程已保存"
         if (command === "save-as") await refreshRecent()
+        shouldQuit = Boolean(activeSave?.quitAfter)
       }
     } catch (error) {
       console.error("Project request failed", error instanceof Error ? error.name : "UnknownError")
       notice.value = "工程操作失败，请检查桌面服务后重试。"
     } finally {
       busy.value = false
+      activeSave = null
     }
+    if (shouldQuit) window.close()
   }
 
   async function prepareInstall(): Promise<string> {
-    if (document.activeElement instanceof HTMLElement) document.activeElement.blur()
+    commitActiveInput()
     if (busy.value) return "正在处理工程，请稍后再安装。"
     if (!session.value?.dirty) return ""
     const save = actions.value.find(action => action.id === "save")!
@@ -268,8 +310,21 @@ export function useProject(onSelect: (moduleId: string, change?: ProjectChange) 
     return session.value?.dirty ? notice.value || "工程尚未保存，已暂停安装。" : ""
   }
 
+  async function requestQuit(): Promise<void> {
+    if (busy.value) {
+      if (activeSave) activeSave.quitAfter = true
+      return
+    }
+    commitActiveInput()
+    if (session.value?.dirty) {
+      await execute(actions.value.find(action => action.id === "close")!)
+      if (session.value) return
+    }
+    window.close()
+  }
+
   function guardClose(event: BeforeUnloadEvent): void {
-    if (document.activeElement instanceof HTMLElement) document.activeElement.blur()
+    commitActiveInput()
     if (session.value?.dirty || busy.value) {
       event.preventDefault()
       event.returnValue = false
@@ -278,6 +333,7 @@ export function useProject(onSelect: (moduleId: string, change?: ProjectChange) 
 
   onMounted(() => {
     window.addEventListener("beforeunload", guardClose)
+    stopCloseListener = onCloseRequested(requestQuit)
     void initializeProject()
     stopExternalListener = onExternalProject(() => {
       void openPending()
@@ -285,11 +341,12 @@ export function useProject(onSelect: (moduleId: string, change?: ProjectChange) 
   })
   onBeforeUnmount(() => {
     window.removeEventListener("beforeunload", guardClose)
+    stopCloseListener?.()
     stopExternalListener?.()
     if (spaceTimer !== null) window.clearTimeout(spaceTimer)
   })
   return {
     session, busy, notice, changes, actions, history, recentProjects, spaceReport, prepareInstall,
-    edit, fillMoves, randomize, execute, openRecent, openDropped, removeRecent, clearRecent, refreshSpace,
+    edit, fillMoves, randomize, execute, requestQuit, confirmTabClose, openRecent, openDropped, removeRecent, clearRecent, refreshSpace,
   }
 }

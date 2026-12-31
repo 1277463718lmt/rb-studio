@@ -220,11 +220,11 @@ const modules: [EditorModule, ...EditorModule[]] = [
 const { theme, toggleTheme } = useTheme()
 const {
   session, busy, notice, changes, actions, history, recentProjects, spaceReport, prepareInstall,
-  edit, fillMoves, randomize, execute, openRecent, openDropped, removeRecent, clearRecent, refreshSpace,
+  edit, fillMoves, randomize, execute, requestQuit, confirmTabClose, openRecent, openDropped, removeRecent, clearRecent, refreshSpace,
 } = useProject(
   (moduleId, change) => switchModule(moduleId, change),
 )
-const { tabs, activeId, activeModule, activeModuleId, selectedId, generation, location, locate, select, switchModule, switchRecent, activate, keep, close } = useWorkspaceTabs(session, modules)
+const { tabs, activeId, activeModule, activeModuleId, selectedId, generation, location, locate, select, switchModule, switchRecent, activate, keep, close, unsavedFields } = useWorkspaceTabs(session, modules)
 
 const {
   state: updateState, visible: updateVisible, warning: updateWarning, preparing, statusLabel,
@@ -446,18 +446,13 @@ function selectModule(moduleId: string): void {
   openMenu.value = ""
 }
 
-function closeTab(ids: string | string[]): void {
+async function closeTab(ids: string | string[]): Promise<void> {
   const closing = typeof ids === "string" ? [ids] : ids
-  if (!closing.length) return
-  const dirty = tabs.value.filter(tab => closing.includes(tab.id) && tab.dirty)
-  if (dirty.length) {
-    const message = dirty.length === 1
-      ? `“${dirty[0]!.label}”有未保存的修改。关闭标签后修改仍保留在工程中，确定关闭？`
-      : `所选标签中有 ${dirty.length} 个包含未保存修改。关闭标签后修改仍保留在工程中，确定关闭？`
-    if (!window.confirm(message)) return
-  }
+  if (busy.value || !closing.length) return
   const closesActive = closing.includes(activeId.value)
   if (closesActive && document.activeElement instanceof HTMLElement) document.activeElement.blur()
+  const dirty = tabs.value.filter(tab => tab.dirty && closing.includes(tab.id))
+  if (dirty.length && !await confirmTabClose(unsavedFields(closing), dirty.map(tab => tab.label))) return
   close(closing)
 }
 
@@ -540,7 +535,7 @@ function handleMenuAction(item: MenuActionItem): void {
     return
   }
   if (item.id === "quit") {
-    window.close()
+    void requestQuit()
     return
   }
   if (item.id === "close-tab") {

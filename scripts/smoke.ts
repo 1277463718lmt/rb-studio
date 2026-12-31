@@ -75,7 +75,9 @@ async function checkStudio(window: BrowserWindow) {
   setTestTrainer(base)
   base.fill(0, profile.typeChartStart, profile.typeChartStart + profile.typeCount ** 2 * 2)
   new DataView(base.buffer).setUint16(profile.typeChartStart + (10 * 19 + 12) * 2, 8192, true)
-  let closeGuardShown = false
+  const leaveChoices = [2, 2, 1, 0]
+  const tabChoices = [2, 1, 1, 0, 2, 1]
+  let canceledOpens = 2
   let updateAvailable = false
   let installAttempted = false
   registerUpdateCommands(window, "installer", {
@@ -86,12 +88,19 @@ async function checkStudio(window: BrowserWindow) {
   registerProject(window, {
     showSaveDialog: async options => ({ filePath: options.defaultPath === "pokemon-0001.zip" ? exportedPokemon :
       options.defaultPath === "item-0001.zip" ? exportedIcon : options.defaultPath?.endsWith(".gba") ? output : filename }),
-    showOpenDialog: async options => ({ filePaths: [options.title === "替换宝可梦图片" ? sourcePokemon :
-      options.filters?.[0]?.extensions.includes("zip") ? sourceIcon : filename] }),
+    showOpenDialog: async options => {
+      if (options.title === "打开工程" && canceledOpens > 0) {
+        canceledOpens--
+        return { canceled: true, filePaths: [] }
+      }
+      return { filePaths: [options.title === "替换宝可梦图片" ? sourcePokemon :
+        options.filters?.[0]?.extensions.includes("zip") ? sourceIcon : filename] }
+    },
     showMessageBoxSync: options => {
-      if (options.title === "关闭工程") return 2
-      closeGuardShown = true
-      return 0
+      if (options.buttons?.join() !== "保存,不保存,取消" || options.defaultId !== 0 || options.cancelId !== 2) throw new Error("Unexpected leave dialog")
+      const choice = options.message.includes("标签") ? tabChoices.shift() : leaveChoices.shift()
+      if (choice === undefined) throw new Error("Duplicate leave dialog")
+      return choice
     },
   }, async () => ({
     base, species: readSpecies(base), items: readItems(base), moves: readMoves(base), typeChart: readTypeChart(base), world: readWorld(base),
@@ -235,35 +244,25 @@ async function checkStudio(window: BrowserWindow) {
       hp().dispatchEvent(new Event("change"))
       await waitFor(() => status("未保存") && status("1 处修改"))
       if (!document.querySelector('.editor-tab.dirty:not(.preview)')) throw new Error('Editing did not keep the preview')
-      const originalTabConfirm = window.confirm
-      let tabConfirmMessage = ''
-      let confirmTabClose = false
-      window.confirm = message => {
-        tabConfirmMessage = message
-        return confirmTabClose
-      }
       document.querySelector('.editor-tab.active .editor-tab-close').click()
-      if (tabCount() !== 1 || !tabConfirmMessage.includes('未保存')) throw new Error('Unsaved tab closed without confirmation')
-      confirmTabClose = true
-      document.querySelector('.editor-tab.active .editor-tab-close').click()
-      await waitFor(() => !tabCount() && !selected() && document.querySelector('.workspace-empty') && status('未保存'))
-      window.confirm = originalTabConfirm
-      document.querySelector('.studio-change').click()
-      await waitFor(() => hp()?.value === '88' && tabCount() === 1 && document.querySelector('.editor-tab.dirty'))
-      let shortcutConfirmMessage = ''
-      let confirmShortcutClose = false
-      window.confirm = message => {
-        shortcutConfirmMessage = message
-        return confirmShortcutClose
-      }
+      await Promise.resolve()
+      await waitFor(() => !status('正在处理') && hp()?.value === '88' && tabCount() === 1 && document.querySelector('.editor-tab.dirty'))
       shortcut('w')
-      if (tabCount() !== 1 || !shortcutConfirmMessage.includes('未保存')) throw new Error('Unsaved tab closed by shortcut without confirmation')
-      confirmShortcutClose = true
-      shortcut('w')
-      await waitFor(() => !tabCount() && !selected() && document.querySelector('.workspace-empty'))
-      window.confirm = originalTabConfirm
-      document.querySelector('.studio-change').click()
+      await waitFor(() => !tabCount() && !selected() && document.querySelector('.workspace-empty') && status('已保存'))
+      shortcut('z')
       await waitFor(() => hp()?.value === '88' && tabCount() === 1 && document.querySelector('.editor-tab.dirty'))
+      document.querySelector('.editor-tab.active').dispatchEvent(new MouseEvent('auxclick', { button: 1, bubbles: true }))
+      await waitFor(() => !tabCount() && status('已保存'))
+      shortcut('z')
+      await waitFor(() => hp()?.value === '88' && document.querySelector('.editor-tab.dirty'))
+      enterText(hp(), '89')
+      const closeTabAction = await fileAction('关闭当前标签')
+      closeTabAction.click()
+      await waitFor(() => !tabCount() && status('已保存'))
+      document.querySelector('.studio-change').click()
+      await waitFor(() => hp()?.value === '89' && !document.querySelector('.editor-tab.dirty'))
+      shortcut('z')
+      await waitFor(() => hp()?.value === '88' && status('未保存') && document.querySelector('.editor-tab.dirty'))
       await waitFor(() => document.querySelector('.species-stats h2 strong')?.textContent === '313' && document.querySelector('.species-stats meter')?.value === 88)
       await waitFor(() => statusColumn('.explorer-resource.active', true))
       filter("Test1233")
@@ -282,21 +281,14 @@ async function checkStudio(window: BrowserWindow) {
       await waitFor(() => tabCount() === 1 && tab() === '妙蛙种子' && hp()?.value === '88' && status('未保存'))
       await openTabMenu(document.querySelector('.editor-tab'))
       if (!tabAction('关闭已保存的标签').disabled) throw new Error('Unsaved tab treated as saved')
-      let batchConfirmMessage = ''
-      let confirmBatchClose = false
-      window.confirm = message => {
-        batchConfirmMessage = message
-        return confirmBatchClose
-      }
       tabAction('关闭所有标签').click()
-      if (tabCount() !== 1 || !batchConfirmMessage.includes('未保存')) throw new Error('Unsaved tabs closed without confirmation')
-      await waitFor(() => !tabMenu())
+      await waitFor(() => !tabMenu() && !status('正在处理') && tabCount() === 1 && status('未保存'))
       await openTabMenu(document.querySelector('.editor-tab'))
-      confirmBatchClose = true
       tabAction('关闭所有标签').click()
-      await waitFor(() => !tabCount() && status('未保存'))
-      window.confirm = originalTabConfirm
+      await waitFor(() => !tabCount() && status('已保存'))
       document.querySelector(".studio-change").click()
+      await waitFor(() => hp()?.value === '89')
+      shortcut('z')
       await waitFor(() => selected() === "妙蛙种子" && !search().value && hp()?.value === "88")
       const rowHeight = document.querySelector(".explorer-resource").offsetHeight
       const openModule = async title => {
@@ -1497,6 +1489,14 @@ async function checkStudio(window: BrowserWindow) {
       if (closeProject.disabled) throw new Error('Close disabled with an open project')
       closeProject.click()
       await waitFor(() => !document.querySelector('.menu-action') && status('未保存') && status('7 处修改') && tabCount() === tabsBeforeClose)
+      shortcut("n")
+      await Promise.resolve()
+      await waitFor(() => !status("正在处理") && status("未保存") && tabCount() === tabsBeforeClose)
+      shortcut("o")
+      await Promise.resolve()
+      await waitFor(() => !status("正在处理") && status("未保存") && tabCount() === tabsBeforeClose)
+      shortcut("o")
+      await waitFor(() => !status("正在处理") && status("已保存") && tabCount() === tabsBeforeClose)
       const saveProject = await fileAction('保存工程')
       saveProject.click()
       await waitFor(() => status("工程已保存"))
@@ -1622,12 +1622,15 @@ async function checkStudio(window: BrowserWindow) {
     bytes[itemOffset(1, "flingPower")] = 45
     if (!bytes.equals(base)) throw new Error("Unexpected extra changes")
     fs.writeFileSync(path.join(os.tmpdir(), "rb-studio-project.png"), (await window.capturePage()).toPNG())
+    if (tabChoices.length || leaveChoices.length || canceledOpens) throw new Error("Incomplete tab or project switch checks")
+    leaveChoices.push(2)
     await window.webContents.executeJavaScript("document.querySelector('.move-fields button[aria-label=还原威力]').click()")
     window.close()
     await new Promise(resolve => setTimeout(resolve, 350))
-    if (!closeGuardShown || window.isDestroyed()) throw new Error("Unsaved project closed without confirmation")
+    if (leaveChoices.length || window.isDestroyed()) throw new Error("Unsaved project closed without confirmation")
     updateAvailable = true
     fs.appendFileSync(filename, "\n")
+    leaveChoices.push(0)
     await window.webContents.executeJavaScript(`(async () => {
       const waitFor = async condition => {
         const deadline = performance.now() + 8000
@@ -1636,6 +1639,10 @@ async function checkStudio(window: BrowserWindow) {
           await new Promise(resolve => setTimeout(resolve, 25))
         }
       }
+      document.querySelector('.menu-trigger').click()
+      await waitFor(() => document.querySelector('.menu-action'))
+      Array.from(document.querySelectorAll('.menu-action')).find(button => button.textContent.includes('退出')).click()
+      await waitFor(() => document.querySelector('.statusbar').textContent.includes('其他程序修改'))
       const action = label => Array.from(document.querySelectorAll('.studio-update button')).find(button => button.textContent.trim() === label)
       Array.from(document.querySelectorAll('.menu-trigger')).find(button => button.textContent.trim() === '帮助(H)').click()
       await waitFor(() => document.querySelector('.menu-action'))
@@ -1666,6 +1673,26 @@ async function checkStudio(window: BrowserWindow) {
       }
       throw new Error("Last project did not auto-open on startup: " + document.querySelector(".statusbar")?.textContent)
     })()`)
+    if (leaveChoices.length) throw new Error("Quit did not ask to save")
+    leaveChoices.push(0)
+    await window.webContents.executeJavaScript(`(() => {
+      const price = document.querySelector('.item-fields input[aria-label="价格"]')
+      price.value = "31000"
+      price.dispatchEvent(new Event("input"))
+      price.dispatchEvent(new Event("change"))
+    })()`)
+    await new Promise<void>((resolve, reject) => {
+      const timeout = setTimeout(() => reject(new Error("Save on exit timed out")), 8000)
+      app.once("window-all-closed", () => {
+        clearTimeout(timeout)
+        resolve()
+      })
+      window.close()
+    })
+    const saved = JSON.parse(fs.readFileSync(filename, "utf8"))
+    if (leaveChoices.length || !saved.itemChanges.some((entry: { field: string; value: number }) => entry.field === "price" && entry.value === 31000)) {
+      throw new Error("Closing the window did not save the final change")
+    }
     return shell
   } finally {
     fs.rmSync(directory, { recursive: true, force: true })
