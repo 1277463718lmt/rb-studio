@@ -75,6 +75,7 @@ Node 脚本和 Electron 主进程通过根目录 `package.json` 的 `imports` �
 | 属性表单 | `--field-height`、`--form-section-gap`、`--form-column-gap` | 单行最小高度 34px，组间距 16px，常规双列间距 24px；按编辑区实际宽度折行 |
 | 单行控件 | `--control-height`、`--radius-control`、`--surface-control`、`--border-control` | 高 26px，圆角 2px，背景和边框随主题切换 |
 | 背景 | `--surface-canvas`、`--surface-chrome`、`--surface-panel`、`--surface-raised` | 对应工作区、窗口栏、侧面板、浮层 |
+| 标题栏 | `--titlebar-height` | 38px，与 Windows 原生窗口按钮高度一致。弹窗遮罩覆盖整个窗口以拦截点击，仅在标题栏下方变暗。 |
 | 文本和状态 | `--text-primary`、`--text-secondary`、`--text-muted`、`--accent` | 主文本、次文本、辅助文字、链接和修改标记。悬停用 `--surface-hover`，选中用 `--surface-selected`，焦点边框用 `--focus-border`，键盘焦点轮廓用 `--focus-ring` |
 
 `_controls.scss` 统一设置原生输入框、文本域和下拉列表。组合搜索框的外层和可搜索选择按钮复用 `.editor-control`，焦点进入内部输入框时只高亮外层边框。编辑模块内的文字操作按钮只显示文字，不附加图标。复用 `.editor-action`，主要操作追加 `.primary`。图标工具按钮使用 `.icon-button`，切换按钮用 `aria-pressed` 表示状态。模块内按需设置宽度、排列和多行文本高度。

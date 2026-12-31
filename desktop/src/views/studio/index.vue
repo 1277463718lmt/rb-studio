@@ -170,7 +170,11 @@
       @skip="skipUpdate"
       @install="installUpdate"
     />
-    <StudioAboutDialog v-model="aboutVisible" />
+    <StudioAboutDialog
+      v-model="aboutVisible"
+      @changelog="changelogVisible = true"
+      @check-update="checkUpdate"
+    />
   </div>
 </template>
 

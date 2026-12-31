@@ -1595,8 +1595,14 @@ async function checkStudio(window: BrowserWindow) {
       if (!versionInfo.includes(version) || !versionInfo.includes(version.startsWith('0.') ? '内测版' : '正式版')) {
         throw new Error('Unexpected application version')
       }
-      about.closest('.el-dialog').querySelector('.el-dialog__headerbtn').click()
-      await waitFor(() => !document.querySelector('.about-dialog')?.clientWidth)
+      const technical = about.querySelector('.about-technical')
+      if (technical.open || !about.querySelector('.about-meta').textContent.includes('Run&Bun 1.07')) throw new Error('Unexpected about details')
+      technical.querySelector('summary').click()
+      if (!technical.open || !technical.textContent.includes('Chromium') || about.scrollWidth > about.clientWidth) throw new Error('Invalid technical information')
+      about.querySelector('.about-links button').click()
+      await waitFor(() => !document.querySelector('.about-dialog') && document.querySelector('.changelog-dialog')?.clientWidth)
+      document.querySelector('.changelog-dialog').closest('.el-dialog').querySelector('.el-dialog__headerbtn').click()
+      await waitFor(() => !document.querySelector('.changelog-dialog'))
     })()`)
     await checkTheme(window, "dark")
     if (importArtworkArchive(fs.readFileSync(exportedIcon)) !== replacement) throw new Error("Unexpected icon ZIP export")
@@ -1652,7 +1658,9 @@ async function checkStudio(window: BrowserWindow) {
       const action = label => Array.from(document.querySelectorAll('.studio-update button')).find(button => button.textContent.trim() === label)
       Array.from(document.querySelectorAll('.menu-trigger')).find(button => button.textContent.trim() === '帮助(H)').click()
       await waitFor(() => document.querySelector('.menu-action'))
-      Array.from(document.querySelectorAll('.menu-action')).find(button => button.textContent.trim() === '检查更新…').click()
+      Array.from(document.querySelectorAll('.menu-action')).find(button => button.textContent.trim() === '关于 RB Studio').click()
+      await waitFor(() => document.querySelector('.about-update')?.clientWidth)
+      document.querySelector('.about-update').click()
       await waitFor(() => document.querySelector('.studio-update-notes')?.textContent === '更新测试')
       action('立即下载').click()
       await waitFor(() => action('稍后安装'))
@@ -1945,6 +1953,8 @@ async function checkShell(window: BrowserWindow) {
   await checkTheme(window, "light")
   await loadStudio()
   await checkTheme(window, "light")
+  const captureTitlebarBackground = async () => (await window.capturePage({ x: 4, y: 8, width: 4, height: 4 })).toBitmap()
+  const titlebarBackground = await captureTitlebarBackground()
   await window.webContents.executeJavaScript(`(async () => {
     const helpMenu = Array.from(document.querySelectorAll(".menu-trigger")).find(button => button.textContent.trim() === "帮助(H)")
     helpMenu.click()
@@ -1955,17 +1965,26 @@ async function checkShell(window: BrowserWindow) {
     while (performance.now() < deadline) {
       await new Promise(resolve => setTimeout(resolve, 50))
       const dialog = document.querySelector(".about-dialog")?.closest(".el-dialog")
-      if (!dialog?.clientWidth || dialog.closest(".el-overlay").getAnimations({ subtree: true }).length) continue
+      if (!dialog?.clientWidth) continue
+      const overlay = dialog.closest(".el-overlay")
+      if (getComputedStyle(overlay).opacity !== "1" || overlay.getAnimations({ subtree: true }).length) continue
       const panel = getComputedStyle(document.querySelector(".explorer"))
       if (getComputedStyle(dialog).backgroundColor !== panel.backgroundColor) {
         throw new Error("Dialog does not match the active theme")
       }
+      if (!overlay.contains(document.elementFromPoint(4, 8))) {
+        throw new Error("Dialog allows clicks through to the title bar")
+      }
+      await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))
       return
     }
     throw new Error("About dialog did not open")
   })()`)
   const lightScreenshot = path.join(os.tmpdir(), "rb-studio-smoke-light.png")
   fs.writeFileSync(lightScreenshot, (await window.capturePage()).toPNG())
+  if (!titlebarBackground.length || !titlebarBackground.equals(await captureTitlebarBackground())) {
+    throw new Error("Opening About changed the light title bar background")
+  }
   await loadStudio()
   await switchTheme()
   await checkTheme(window, "dark")
