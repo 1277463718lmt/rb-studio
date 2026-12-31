@@ -45,16 +45,16 @@ export function isItemChange(change: ProjectChange): change is ItemChange {
 
 /** .rbproj 的稳定持久化结构；新增字段必须同时升级版本并提供兼容处理。 */
 export interface ProjectDocument {
-  format: "rb-studio"
+  format: typeof projectFormat
   /** 不兼容的工程数据结构变更必须提升该版本。 */
   version: number
   /** 创建工程时使用的原始底版 SHA-256。 */
   baseSha256: string
   /** 相对于指定底版的种族值净差异；等于原值的字段不应保留。 */
   changes: PokemonStatChange[]
-  /** v2 支持数值差异，v3 增加名称和描述原文。 */
+  /** 道具属性、图片和文本差异。 */
   itemChanges: ItemChange[]
-  /** v16 增加技能动画来源。 */
+  /** 技能参数和动画来源。 */
   moveChanges: MoveChange[]
   worldChanges: WorldChange[]
   typeChanges: TypeChange[]
@@ -64,11 +64,23 @@ export interface ProjectDocument {
   mapChanges: MapChange[]
 }
 
-export const formatVersion = 17
+const projectFormat = "rb-studio-project"
+export const formatVersion = 1
+
+// 正式版独立编号，避免与仅支持种族值的历史 v1 混淆。正式版 v1 沿用开发期最后一版的字段与校验规则。
+const lastLegacyVersion = 17
+
+function schemaRevision(format: unknown, version: unknown): number {
+  if (format === projectFormat && version === formatVersion) return lastLegacyVersion
+  if (format === "rb-studio" && typeof version === "number" && Number.isInteger(version) && version >= 1 && version <= lastLegacyVersion) {
+    return version
+  }
+  throw new Error("工程格式或版本不受支持。")
+}
 
 /** 创建绑定当前 ROM 指纹的差异工程文档。 */
 export function createDocument(changes: PokemonStatChange[] = [], itemChanges: ItemChange[] = [], moveChanges: MoveChange[] = []): ProjectDocument {
-  return { format: "rb-studio", version: formatVersion, baseSha256: profile.sha256, changes, itemChanges, moveChanges, worldChanges: [], typeChanges: [], speciesChanges: [], wildChanges: [], trainerChanges: [], mapChanges: [] }
+  return { format: projectFormat, version: formatVersion, baseSha256: profile.sha256, changes, itemChanges, moveChanges, worldChanges: [], typeChanges: [], speciesChanges: [], wildChanges: [], trainerChanges: [], mapChanges: [] }
 }
 
 /** 校验一条种族值修改（有效值为 1–255），返回其在 ROM 文件中的绝对字节偏移。 */
@@ -113,18 +125,15 @@ export function validateDocument(value: unknown, base: Uint8Array): ProjectDocum
     throw new Error("工程内容异常，请检查文件。")
   }
   const input = value as Partial<ProjectDocument>
-  if (input.format !== "rb-studio" || typeof input.version !== "number" || !Number.isInteger(input.version) ||
-    input.version < 1 || input.version > formatVersion) {
-    throw new Error("工程格式或版本不受支持。")
-  }
+  const revision = schemaRevision(input.format, input.version)
   if (input.baseSha256 !== profile.sha256 || base.length !== profile.size) {
     throw new Error("工程所需的原始 ROM 与当前底版不匹配。")
   }
-  const itemChanges = input.version === 1 ? [] : input.itemChanges
-  const moveChanges = input.version < 6 ? [] : input.moveChanges
-  const fieldCount = 4 + [2, 6, 7, 8, 9, 12, 13, 13].filter(version => input.version! >= version).length
+  const itemChanges = revision === 1 ? [] : input.itemChanges
+  const moveChanges = revision < 6 ? [] : input.moveChanges
+  const fieldCount = 4 + [2, 6, 7, 8, 9, 12, 13, 13].filter(version => revision >= version).length
   if (Object.keys(value).length !== fieldCount || !Array.isArray(input.changes) ||
-    !Array.isArray(moveChanges) || moveChanges.length > profile.moveCount * (moveFields.length + 1 + (input.version >= 16 ? 1 : 0)) ||
+    !Array.isArray(moveChanges) || moveChanges.length > profile.moveCount * (moveFields.length + 1 + (revision >= 16 ? 1 : 0)) ||
     input.changes.length > profile.speciesCount * stats.length || !Array.isArray(itemChanges) ||
     itemChanges.length > profile.itemCount * allItemFields.length) {
     throw new Error("工程内容异常，请检查文件。")
@@ -148,13 +157,13 @@ export function validateDocument(value: unknown, base: Uint8Array): ProjectDocum
   for (let id = 0; id < profile.itemCount; id++) functions.add(view.getUint32(itemOffset(id, "fieldUseFunc"), true))
   for (const entry of itemChanges) {
     if (!entry || typeof entry !== "object" || Object.keys(entry).length !== 3) throw new Error("道具修改记录格式错误。")
-    if (typeof entry.id !== "number" || typeof entry.field !== "string" || (input.version < 4 &&
-      entry.field !== "price" && entry.field !== "flingPower" && !(input.version === 3 && isItemTextField(entry.field)))) {
+    if (typeof entry.id !== "number" || typeof entry.field !== "string" || (revision < 4 &&
+      entry.field !== "price" && entry.field !== "flingPower" && !(revision === 3 && isItemTextField(entry.field)))) {
       throw new Error("道具修改记录格式错误。")
     }
     const offset = validateItemChange(entry)
     if (isBerryField(entry.field)) {
-      if (input.version < 5 || typeof entry.value !== "number") throw new Error("当前工程版本不支持树果产量。")
+      if (revision < 5 || typeof entry.value !== "number") throw new Error("当前工程版本不支持树果产量。")
       const range = yields.get(entry.id) ?? readBerry(view, entry.id)
       range[entry.field] = entry.value
       yields.set(entry.id, range)
@@ -172,7 +181,7 @@ export function validateDocument(value: unknown, base: Uint8Array): ProjectDocum
   for (const entry of moveChanges) {
     if (!entry || typeof entry !== "object" || Object.keys(entry).length !== 3) throw new Error("技能修改记录格式错误。")
     if (entry.field === moveAnimationField) {
-      if (input.version < 16) throw new Error("当前工程版本不支持技能动画来源。")
+      if (revision < 16) throw new Error("当前工程版本不支持技能动画来源。")
       validateMoveAnimationChange(entry, view)
       const offset = moveAnimationOffset(entry.id)
       if (offsets.has(offset)) throw new Error("同一个字段存在重复修改记录。")
@@ -186,11 +195,11 @@ export function validateDocument(value: unknown, base: Uint8Array): ProjectDocum
     if (entry.value !== readMoveValue(view, entry.field, offset)) normalizedMoveChanges.push(entry)
   }
   const document = createDocument(changes, normalizedItemChanges, normalizedMoveChanges)
-  if (input.version >= 7) document.worldChanges = normalizeWorldChanges(input.worldChanges, view, offsets)
-  if (input.version >= 8) document.typeChanges = normalizeTypeChanges(input.typeChanges, view, offsets)
-  if (input.version >= 9) document.speciesChanges = normalizeSpeciesChanges(input.speciesChanges, view, offsets, input.version)
-  if (input.version >= 12) document.wildChanges = normalizeWildChanges(input.wildChanges, view)
-  if (input.version >= 13) {
+  if (revision >= 7) document.worldChanges = normalizeWorldChanges(input.worldChanges, view, offsets)
+  if (revision >= 8) document.typeChanges = normalizeTypeChanges(input.typeChanges, view, offsets)
+  if (revision >= 9) document.speciesChanges = normalizeSpeciesChanges(input.speciesChanges, view, offsets, revision)
+  if (revision >= 12) document.wildChanges = normalizeWildChanges(input.wildChanges, view)
+  if (revision >= 13) {
     document.mapChanges = normalizeMapChanges(input.mapChanges, base)
     if (!Array.isArray(input.trainerChanges) || input.trainerChanges.length >= profile.trainerCount) throw new Error("训练家修改数量异常。")
     const seen = new Set<number>()
@@ -200,7 +209,7 @@ export function validateDocument(value: unknown, base: Uint8Array): ProjectDocum
       seen.add(entry.id)
       const original = readTrainer(view, entry.id)
       validateTrainer(entry, original)
-      const legacy = input.version < 17 ? readTrainer(view, entry.id, true) : undefined
+      const legacy = revision < lastLegacyVersion ? readTrainer(view, entry.id, true) : undefined
       const party = entry.value.party.map(member => {
         const raw = legacy?.party[member.source]?.ivs
         const effective = original.party[member.source]?.ivs

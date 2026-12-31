@@ -71,6 +71,7 @@ async function capture(window: BrowserWindow) {
       await frame()
       await frame()
       await wait(() => !document.getAnimations().some(animation => animation.playState === 'running' && animation.effect.getTiming().iterations !== Infinity))
+      await frame()
       const selector = ${JSON.stringify(panel ?? "")}
       if (!selector) return
       const element = find(selector)
@@ -78,9 +79,18 @@ async function capture(window: BrowserWindow) {
       const rect = element.getBoundingClientRect()
       return { x: Math.floor(rect.x), y: Math.floor(rect.y), width: Math.ceil(rect.width), height: Math.ceil(rect.height) }
     `)
-    const image = await window.capturePage(bounds)
-    if (image.isEmpty()) throw new Error(`截图为空：${name}`)
-    images.set(`${name}.png`, image.toPNG())
+    // 隐藏窗口切换页签后，合成器可能仍返回上一帧。
+    for (let attempt = 0; attempt < 5; attempt++) {
+      const image = await window.capturePage(bounds)
+      if (image.isEmpty()) throw new Error(`截图为空：${name}`)
+      const bytes = image.toPNG()
+      if (![...images.values()].some(previous => previous.equals(bytes))) {
+        images.set(`${name}.png`, bytes)
+        return
+      }
+      await run("await frame(); await frame()")
+    }
+    throw new Error(`截图与已采集的界面重复：${name}`)
   }
 
   await run(`

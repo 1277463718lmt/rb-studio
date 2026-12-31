@@ -3,6 +3,7 @@ import os from "node:os"
 import path from "node:path"
 import { app, BrowserWindow } from "electron"
 import { profile } from "#core/profiles/run-bun.js"
+import { formatVersion } from "#core/project/document.js"
 import { readSpecies } from "#core/pokemon/stats.js"
 import { selectArtwork } from "#core/pokemon/artwork.js"
 import { exportPokemonArchive, importPokemonArchive } from "#core/pokemon/artwork-archive.js"
@@ -25,7 +26,8 @@ import { createEditorFixture, setTestTrainer, setTestWild } from "./map-fixture.
 import { readWild } from "#core/wild/encounters.js"
 import { setTestWorld } from "./world-fixture.js"
 import { setTestPokemon, setTestPokemonArtwork } from "./pokemon-fixture.js"
-import { createUpdateSimulation, updateFixture } from "./update-fixture.js"
+import { createUpdateSimulation, packageVersion, updateFixture } from "./update-fixture.js"
+import { loadChangelog } from "./releases.js"
 
 app.disableHardwareAcceleration()
 app.commandLine.appendSwitch("disable-renderer-backgrounding")
@@ -1580,9 +1582,29 @@ async function checkStudio(window: BrowserWindow) {
       Array.from(document.querySelectorAll('.menu-action')).find(button => button.textContent.trim() === '更新日志').click()
       await waitFor(() => document.querySelector('.changelog-dialog')?.clientWidth)
       const changelog = document.querySelector('.changelog-dialog')
-      const version = ${JSON.stringify(process.env.npm_package_version ?? "0.9.0")}
-      if (!changelog.textContent.includes(version) || !changelog.textContent.includes('0.1.0') || document.querySelector('.guide-dialog')?.clientWidth) {
-        throw new Error('Expected a separate changelog dialog with version history')
+      const overlay = changelog.closest('.el-overlay')
+      await waitFor(() => getComputedStyle(overlay).opacity === '1' && !overlay.getAnimations({ subtree: true }).length)
+      const titleHeight = getComputedStyle(document.documentElement).getPropertyValue('--titlebar-height').trim()
+      if (!overlay.contains(document.elementFromPoint(4, 8)) || !getComputedStyle(overlay).backgroundImage.includes('rgba(0, 0, 0, 0) ' + titleHeight)) {
+        throw new Error('Changelog overlay must intercept clicks while leaving the title bar clear')
+      }
+      const version = ${JSON.stringify(packageVersion)}
+      if (!changelog.querySelector('.changelog-build').textContent.includes(version) || document.querySelector('.guide-dialog')?.clientWidth ||
+        /内测|框架预览|早期版本|0[.]9[.]0|0[.]1[.]0|开发构建|本地构建|发布构建|未发布|当前安装版本/.test(changelog.textContent)) {
+        throw new Error('Unexpected version or pre-release history in changelog')
+      }
+      const records = Array.from(changelog.querySelectorAll('.changelog-entry'))
+      const current = ${JSON.stringify(loadChangelog(formatVersion)[0])}
+      const date = current.version === version ? current.date : undefined
+      if (!records[0].open || records.slice(1).some(row => row.open) || changelog.scrollWidth > changelog.clientWidth ||
+        changelog.querySelector('.changelog-build time')?.dateTime !== date || records[0].querySelector('time') ||
+        Boolean(changelog.querySelector('.changelog-compatibility')) !== Boolean(current.compatibility.length)) {
+        throw new Error('Incorrect changelog layout or build metadata')
+      }
+      const section = records[0].querySelector('.changelog-more')
+      if (section) {
+        section.querySelector('summary').click()
+        if (!section.open || !section.querySelector('ul').clientWidth) throw new Error('Cannot expand release notes')
       }
       changelog.closest('.el-dialog').querySelector('.el-dialog__headerbtn').click()
       await waitFor(() => !document.querySelector('.changelog-dialog'))
@@ -1598,7 +1620,8 @@ async function checkStudio(window: BrowserWindow) {
       const technical = about.querySelector('.about-technical')
       if (technical.open || !about.querySelector('.about-meta').textContent.includes('Run&Bun 1.07')) throw new Error('Unexpected about details')
       technical.querySelector('summary').click()
-      if (!technical.open || !technical.textContent.includes('Chromium') || about.scrollWidth > about.clientWidth) throw new Error('Invalid technical information')
+      if (!technical.open || !technical.textContent.includes('v${formatVersion}') || !technical.textContent.includes('Chromium') ||
+        !technical.textContent.includes('当前构建') || about.scrollWidth > about.clientWidth) throw new Error('Invalid technical information')
       about.querySelector('.about-links button').click()
       await waitFor(() => !document.querySelector('.about-dialog') && document.querySelector('.changelog-dialog')?.clientWidth)
       document.querySelector('.changelog-dialog').closest('.el-dialog').querySelector('.el-dialog__headerbtn').click()
@@ -1661,7 +1684,12 @@ async function checkStudio(window: BrowserWindow) {
       Array.from(document.querySelectorAll('.menu-action')).find(button => button.textContent.trim() === '关于 RB Studio').click()
       await waitFor(() => document.querySelector('.about-update')?.clientWidth)
       document.querySelector('.about-update').click()
-      await waitFor(() => document.querySelector('.studio-update-notes')?.textContent === '更新测试')
+      await waitFor(() => document.querySelector('.studio-update-notes')?.clientWidth)
+      const notes = document.querySelector('.studio-update-notes')
+      if (notes.querySelector('a, script, img') || notes.querySelectorAll('h3').length !== 2 ||
+        notes.querySelectorAll('.is-bullet').length !== 2 || notes.textContent !== '更新测试工程 & ROM修复技能说明') {
+        throw new Error('Unexpected remote release notes')
+      }
       action('立即下载').click()
       await waitFor(() => action('稍后安装'))
       action('稍后安装').click()

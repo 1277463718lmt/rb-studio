@@ -18,7 +18,7 @@ RB Studio 是独立的 Run&Bun 桌面编辑器。以本仓库代码、测试和�
 | 工程保存、兼容性和导出 | [工程格式](docs/reference/project-format.md) |
 | 进程通信与图片交换 | [IPC 契约](docs/reference/ipc.md) |
 | 命令、测试与发布 | [开发与构建](docs/development/README.md) |
-| 用户操作变化 | [使用指南](docs/user-guide.md)及对应模块说明、[更新日志](CHANGELOG.md) |
+| 用户操作变化 | [使用指南](docs/user-guide.md)及对应模块说明、[开发记录](docs/changelogs/unreleased.md) |
 
 ## 技术栈
 
@@ -53,7 +53,7 @@ nvm use 20.19.3
 - `views/<模块名>/index.vue` 是模块唯一公开入口。跨模块通过 props、emits、services 或 stores 通信。
 - 不创建无职责的 `common`、`misc`、`helpers`、`temp` 目录；无法归类的代码先补充职责说明再落盘。
 
-`shared/ipc/desktop.ts` 维护跨进程接口、命令和结果类型。`scripts/` 仅用于开发验证，不包含在最终安装包中。Git 仅跟踪只读底版 `resources/rom/base.gba`，更新底版时须同步核对版本配置并执行 `npm run verify:resources`。宝可梦名称从底版读取，`desktop/src/assets/translations/zh-CN/pokemon.json` 仅供显示和检索。
+`shared/ipc/desktop.ts` 维护跨进程接口、命令和结果类型。`scripts/` 用于开发、验证和生成发布说明，不包含在最终安装包中。Git 仅跟踪只读底版 `resources/rom/base.gba`，更新底版时须同步核对版本配置并执行 `npm run verify:resources`。宝可梦名称从底版读取，`desktop/src/assets/translations/zh-CN/pokemon.json` 仅供显示和检索。
 
 ## 架构边界
 
@@ -127,7 +127,7 @@ nvm use 20.19.3
 
 ## 数据安全
 
-- 只读加载内置底版并校验 SHA-256。保存 `.rbproj` 只写版本和净差异，导出始终生成新 `.gba`，不清除未保存状态。新增字段同步更新格式校验、导出映射和测试。
+- 只读加载内置底版并校验 SHA-256。保存 `.rbproj` 写入格式标识、版本、底版指纹与净差异。导出 `.gba` 时允许用户确认替换目标文件，保留未保存状态。新增字段同步更新格式校验、导出映射和测试。
 - 执行批量修改、随机化或破坏性操作前必须确认。
 - 导入和导出失败时必须保留当前内存项目，不得清空用户修改。
 - 修改 ROM 结构前检查容量、对齐、指针和终止符。
@@ -167,11 +167,11 @@ npm run dist
 | 常规修复（含样式和交互问题） | `fix/move-effect-dropdown` | `develop` | `develop` |
 | 代码重构 | `refactor/editor-layout` | `develop` | `develop` |
 | 文档与规范 | `docs/branch-policy` | `develop` | `develop` |
-| 发布准备（版本号、日志、验证） | `release/0.9.0` | `develop` | `develop`，稳定版再由 `develop` 合入 `main` |
+| 发布准备（版本号、日志、验证） | `release/1.0.0` | `develop` | `develop`，稳定版再由 `develop` 合入 `main` |
 | 已发布版本的紧急修复 | `hotfix/project-save` | `main` | `main`，随后同步到 `develop` |
 
 - `main` 用于稳定发布，`develop` 用于集成。禁止直接在这两个长期分支上开发或修复，即使只改一行样式也应使用工作分支。
-- 仅 `release/<主.次.修订>` 使用版本号命名。`0.x` 内测在 `develop`、稳定版在 `main` 的已验证合并提交上打标签，禁止移动已发布标签。按[发布更新](docs/development/README.md#发布更新)复核产物、资源分发授权和更新通道后再公开发布。
+- 仅 `release/<主.次.修订>` 使用版本号命名。正式版在 `main` 的已验证合并提交上创建注释标签，禁止移动已发布标签。按[发布更新](docs/development/README.md#发布更新)复核产物、资源分发授权和更新通道后再公开发布。
 - 每个工作分支只处理一个可独立验收的任务，名称使用小写英文和连字符。同一任务的连续调整复用原分支。新任务先检查本地和远端跟踪分支，确认没有对应分支后，在获得创建分支的授权时按表自动创建并切换。需要授权时先向用户确认。
 - 切换前核对未提交改动的归属。遇到可能覆盖或混入其他任务改动的情况，先与用户确认处理方式。禁止擅自丢弃、暂存或提交他人改动。
 - 提交前执行适用的[验证要求](#验证要求)和 `git diff --check`。仅暂存本次任务相关改动，使用 `git diff --cached` 复核提交内容。
@@ -180,6 +180,8 @@ npm run dist
 
 ## 交付标准
 
+- 日常按模块维护[未发布的更改](docs/changelogs/unreleased.md)。发布准备时按[更新日志维护](docs/development/README.md#更新日志维护)归档到 `docs/changelogs/X.Y.x/X.Y.Z.md`。当前候选版本已有归档时，直接补充该版本明细。通过 `npm run changelog:generate` 生成 [CHANGELOG.md](CHANGELOG.md) 索引。
+- 内置更新日志和 GitHub 发布正文统一取自 [RELEASES.md](RELEASES.md)。当前工程格式读取 `document.ts` 的 `formatVersion`。修改记录后运行 `npm run check`，发布前生成并复核说明。
 - 功能可启动、可构建、无 lint 错误。
 - 未实现的功能明确标记为“待接入”。
 - 文档与实现同步，使用相对链接复用说明。新增文档时更新[文档中心](docs/README.md)。

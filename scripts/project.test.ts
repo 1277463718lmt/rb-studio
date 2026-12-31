@@ -33,6 +33,7 @@ import { encodeGameText, normalizeGameText } from "#core/text/game-text.js"
 import { createProjectFiles } from "#electron/services/project-files.js"
 import { createRecentProjects } from "#electron/services/recent-projects.js"
 import { createUpdater } from "#electron/services/updater.js"
+import { parseChangelog, studioChangelog } from "./releases.js"
 import { updateFixture } from "./update-fixture.js"
 import { setTestDescriptions, setTestItemIcon } from "./item-fixture.js"
 import { readWorld } from "#core/world/records.js"
@@ -46,6 +47,35 @@ import { exportPokemonArchive, importPokemonArchive } from "#core/pokemon/artwor
 import { setTestPokemon, setTestPokemonArtwork } from "./pokemon-fixture.js"
 
 const world = { stocks: [], encounters: {}, randomPool: [] }
+
+test("changelog: only ship official history, keep each format and exclude developer details", async () => {
+  const source = await fs.readFile("RELEASES.md", "utf8")
+  const entries = parseChangelog(source, formatVersion)
+  assert.doesNotMatch(JSON.stringify(entries), /早期版本|内测版|框架预览|0[.]9[.]0|0[.]1[.]0/)
+  assert.equal(studioChangelog("serve", "release", formatVersion).build, "development")
+  assert.equal(studioChangelog("build", "production", formatVersion).build, "local")
+  assert.throws(() => parseChangelog(source, formatVersion + 1), /工程格式/)
+
+  const archive = [
+    "## 1.1.0 · 正式版 · 2030-02-01", "<!-- 工程格式 v2 -->",
+    "### 版本亮点", "- 一", "- 二", "- 三", "### 工程兼容性", "- 另存副本",
+    "## 1.0.0 · 正式版 · 2030-01-01", "<!-- 工程格式 v1 -->",
+    "### 版本亮点", "- 一", "- 二", "- 三",
+  ].join("\n")
+  const released = parseChangelog(archive, 2)
+  assert.deepEqual(released.map(item => item.format), [2, 1])
+  assert.deepEqual(released.map(item => item.compatibility), [["另存副本"], []])
+  const withoutNotice = archive.replace("### 工程兼容性\n- 另存副本\n", "")
+  assert.throws(() => parseChangelog(withoutNotice, 2), /工程兼容性/)
+  assert.deepEqual(parseChangelog(withoutNotice.replace("v2", "v1"), 1)[0].compatibility, [])
+  assert.equal(parseChangelog(archive.replace(" · 2030-02-01", ""), 2)[0].date, undefined)
+  assert.throws(() => parseChangelog(archive.replace(" · 2030-01-01", ""), 2), /发布日期/)
+  assert.throws(() => parseChangelog(archive + "\n### 详细记录\n- 仅供开发者", 2), /摘要分组/)
+  assert.throws(() => parseChangelog("## 1.0.x\n- 开发日志索引", 1), /版本标题/)
+  assert.throws(() => parseChangelog(archive.replace("2030-02-01", "2030-02-30"), 2), /发布日期/)
+  assert.throws(() => parseChangelog(archive.replace("1.0.0", "1.1.0"), 2), /版本号/)
+  assert.throws(() => parseChangelog(archive.replace("1.0.0", "0.9.0"), 2), /版本标题/)
+})
 
 test("updater: serialize checks and downloads, cancel, retry and install only on request", async () => {
   const changes: string[] = []
@@ -116,13 +146,13 @@ const testItemValues: ItemValues = {
   pocket: 8, type: 4, fieldUseFunc: 0x0811daa5, flingPower: 80,
 }
 
-function previousDocument({ format, baseSha256, changes, itemChanges }: ReturnType<typeof createDocument>, version: number) {
-  return { format, version, baseSha256, changes, itemChanges }
+function previousDocument({ baseSha256, changes, itemChanges }: ReturnType<typeof createDocument>, version: number) {
+  return { format: "rb-studio", version, baseSha256, changes, itemChanges }
 }
 
 function speciesDocument(version: number) {
-  const { format, baseSha256, changes, itemChanges, moveChanges, worldChanges, typeChanges, speciesChanges } = createDocument()
-  return { format, version, baseSha256, changes, itemChanges, moveChanges, worldChanges, typeChanges, speciesChanges }
+  const { baseSha256, changes, itemChanges, moveChanges, worldChanges, typeChanges, speciesChanges } = createDocument()
+  return { format: "rb-studio", version, baseSha256, changes, itemChanges, moveChanges, worldChanges, typeChanges, speciesChanges }
 }
 
 function editorFixture() {
@@ -220,11 +250,31 @@ test("trainer IV edits override uniform values and preserve unrelated packed fla
   assert.equal(exportedMember().getUint16(0, true), 88)
 })
 
+test("release v1 distinguishes legacy v1 and v17 and preserves deliberately zero IVs", () => {
+  const { base, session } = editorFixture()
+  const current = createDocument()
+  assert.equal(current.format, "rb-studio-project")
+  assert.equal(current.version, 1)
+  const legacy = { format: "rb-studio", version: 1, baseSha256: current.baseSha256, changes: [] }
+  assert.deepEqual(validateDocument(legacy, base), current)
+  assert.throws(() => validateDocument({ ...legacy, format: current.format }, base))
+  assert.throws(() => validateDocument({ ...current, format: legacy.format, version: 18 }, base))
+  assert.throws(() => validateDocument({ ...current, version: 17 }, base))
+
+  const trainer = session.trainer(1)
+  const member = { ...trainer.party[0]!, ivs: [0, 10, 10, 10, 10, 10] }
+  current.trainerChanges.push({ id: 1, field: "trainer", value: { ...trainer, party: [member] } })
+  const migrated = validateDocument({ ...current, format: legacy.format, version: 17 }, base)
+  assert.deepEqual(migrated, current)
+  assert.deepEqual(validateDocument(JSON.parse(JSON.stringify(migrated)), base), current)
+  assert.deepEqual(readTrainer(new DataView(buildRom(current, base).buffer), 1).party[0]?.ivs, member.ivs)
+})
+
 test("legacy trainer projects restore untouched effective IVs and pack move slots", () => {
   const { base, session } = editorFixture()
   const trainer = session.trainer(1)
   const member = trainer.party[0]!
-  const document = { ...createDocument(), version: 16, trainerChanges: [
+  const document = { ...createDocument(), format: "rb-studio", version: 16, trainerChanges: [
     { id: 1, field: "trainer", value: { ...trainer, party: [{ ...member, ivs: [0, 31, 0, 0, 0, 0], moves: [0, 7, 0, 2] }] } },
   ] }
   const normalized = validateDocument(document, base)
@@ -924,7 +974,7 @@ test("invalid move changes are rejected before export", () => {
     assert.throws(() => buildRom({ ...document, moveChanges: [{ ...power, ...invalid }] }, base))
   }
   assert.throws(() => buildRom({ ...document, moveChanges: [power, power] }, base), /重复/)
-  assert.throws(() => buildRom({ ...document, version: 5, moveChanges: [power] }, base))
+  assert.throws(() => buildRom({ ...document, format: "rb-studio", version: 5, moveChanges: [power] }, base))
   assert.equal(encodeMoveName("A".repeat(12)).length, 13)
   assert.throws(() => encodeMoveName("A".repeat(13)), /12/)
 })
@@ -982,7 +1032,7 @@ test("move animation sources copy immutable base pointers and persist as move di
   assert.equal(session.moveAnimation(2), 2)
   assert.equal(session.dirty, false)
 
-  const legacy = validateDocument({ ...createDocument(), version: 15 }, base)
+  const legacy = validateDocument({ ...createDocument(), format: "rb-studio", version: 15 }, base)
   assert.equal(legacy.version, formatVersion)
   assert.deepEqual(legacy.moveChanges, [])
   assert.throws(() => buildRom({ ...document, moveChanges: [...document.moveChanges, document.moveChanges[0]!] }, base), /重复/)
@@ -990,7 +1040,7 @@ test("move animation sources copy immutable base pointers and persist as move di
     { id: 766, value: 779 }, { id: 766, value: 1.5 }]) {
     assert.throws(() => buildRom({ ...document, moveChanges: [{ field: "animation", ...invalid }] }, base))
   }
-  assert.throws(() => buildRom({ ...document, version: 15 }, base), /版本/)
+  assert.throws(() => buildRom({ ...document, format: "rb-studio", version: 15 }, base), /版本/)
   const broken = new Uint8Array(base)
   new DataView(broken.buffer).setUint32(moveAnimationOffset(1), 0, true)
   assert.throws(() => writeMoveAnimationChange(new DataView(broken.buffer), new DataView(broken.buffer), {
@@ -1045,7 +1095,7 @@ test("shops, fixed encounters, roamers and trades round trip without touching sh
   assert.ok(expected.equals(output))
   const legacy = { ...previousDocument(document, 6), moveChanges: [] }
   assert.deepEqual(validateDocument(legacy, base), createDocument())
-  assert.throws(() => validateDocument({ ...document, version: 6 }, base))
+  assert.throws(() => validateDocument({ ...document, format: "rb-studio", version: 6 }, base))
   base[profile.freeStart] = 0
   assert.throws(() => buildRom(document, base), /预留空间/)
 })
@@ -1179,7 +1229,7 @@ test("invalid type charts and malformed multiplier differences are rejected", ()
   ].map(entry => [{ ...cell, ...entry }])]) {
     assert.throws(() => validateDocument({ ...input, typeChanges: invalid }, base))
   }
-  assert.throws(() => validateDocument({ ...input, version: 7 }, base))
+  assert.throws(() => validateDocument({ ...input, format: "rb-studio", version: 7 }, base))
   assert.throws(() => readTypeChart(base.subarray(0, 0x003adee2 + 721)), /不完整/)
   base[0x003adee2] = 1
   assert.throws(() => readTypeChart(base), /倍率/)
@@ -1288,7 +1338,7 @@ test("growth and breeding fields round-trip per species without touching adjacen
   base.set([0xde, 0xad], start + 12)
   base[start + 24] = 65
   const data = { name: "growth", species: readSpecies(base), items: [], moves: [], typeChart, world, maps: [] }
-  const document = validateDocument({ ...createDocument(), version: 13 }, base)
+  const document = validateDocument({ ...createDocument(), format: "rb-studio", version: 13 }, base)
   assert.equal(document.version, formatVersion)
   const session = new ProjectSession({ ...data, document })
   const edits = [
@@ -1331,7 +1381,7 @@ test("growth values reject unsupported enum codes, out-of-range numbers and pre-
     assert.throws(() => validateDocument({ ...document, speciesChanges: [{ id: 1, field, value }] }, base), /无效/)
   }
   const speciesChanges = [{ id: 1, field: "expYield", value: 65535 }]
-  assert.throws(() => validateDocument({ ...document, version: 13, speciesChanges }, base), /版本/)
+  assert.throws(() => validateDocument({ ...document, format: "rb-studio", version: 13, speciesChanges }, base), /版本/)
   assert.equal(validateDocument({ ...document, speciesChanges }, base).speciesChanges[0]!.value, 65535)
 })
 
@@ -1340,7 +1390,7 @@ test("dex descriptions follow the current mapping, survive reopening and only re
   setTestPokemon(base)
   base.fill(255, profile.freeStart, profile.freeEnd)
   const data = { name: "dex", species: readSpecies(base), items: [], moves: [], typeChart, world, maps: [] }
-  const document = validateDocument({ ...createDocument(), version: 14 }, base)
+  const document = validateDocument({ ...createDocument(), format: "rb-studio", version: 14 }, base)
   assert.equal(document.version, formatVersion)
   const session = new ProjectSession({ ...data, document })
   const field = "dexDescription"
@@ -1380,7 +1430,7 @@ test("dex description limits, versions, pointers and export space are checked", 
   const document = { ...createDocument(), speciesChanges: [entry] }
   assert.equal(validateDocument(document, base).speciesChanges.length, 1)
   assert.throws(() => buildRom(document, base), /预留空间/)
-  assert.throws(() => validateDocument({ ...document, version: 14 }, base), /版本/)
+  assert.throws(() => validateDocument({ ...document, format: "rb-studio", version: 14 }, base), /版本/)
   for (const value of [1, "未知", "1\n2\n3\n4\n5", "a".repeat(171)]) {
     assert.throws(() => validateDocument({ ...document, speciesChanges: [{ ...entry, value }] }, base))
   }
@@ -1488,7 +1538,7 @@ test("pokemon ZIP keeps frames, shared icon palette and per-block project differ
   session.redo()
   const document = validateDocument(JSON.parse(JSON.stringify(session.serialize())), base)
   assert.equal(document.version, formatVersion)
-  assert.throws(() => validateDocument({ ...document, version: 9 }, base))
+  assert.throws(() => validateDocument({ ...document, format: "rb-studio", version: 9 }, base))
   assert.throws(() => validateDocument({ ...document, speciesChanges: [{ id: 1, field: "frontSprite", value: original.backSprite }] }, base))
   const reopened = new ProjectSession({ ...data, document })
   assert.deepEqual(reopened.pokemonArtwork(1), replacement)
@@ -1552,7 +1602,7 @@ test("placeholder learnsets fill atomically and invalid species changes cannot e
     assert.throws(() => validateDocument({ ...document, speciesChanges: [{ id: 1, field, value }] }, base))
   }
   assert.throws(() => validateDocument({ ...document, speciesChanges: [entry, entry] }, base), /重复/)
-  assert.throws(() => validateDocument({ ...document, version: 8 }, base))
+  assert.throws(() => validateDocument({ ...document, format: "rb-studio", version: 8 }, base))
   base.writeUInt32LE(0x08000001, 0x3ec740)
   assert.throws(() => readSpecies(base), /指针/)
   base.writeUInt32LE(0x09fffffc, 0x3ec740)
@@ -1572,7 +1622,7 @@ test("invalid changes and incompatible projects are rejected before export", () 
     assert.throws(() => buildRom({ ...input, itemChanges: [{ ...price, ...invalid }] }, base))
   }
   assert.throws(() => buildRom({ ...input, itemChanges: [price, price] }, base))
-  assert.throws(() => buildRom({ ...input, version: 1 }, base))
+  assert.throws(() => buildRom({ ...input, format: "rb-studio", version: 1 }, base))
   assert.throws(() => buildRom({ ...input, baseSha256: "other" }, base))
   assert.throws(() => buildRom({ ...input, version: formatVersion + 1 }, base))
   assert.throws(() => buildRom(input, base.subarray(1)))
