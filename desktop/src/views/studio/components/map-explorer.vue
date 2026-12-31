@@ -60,10 +60,12 @@
       <span v-if="row.entry" class="resource-id">{{ mapCode(row.entry) }}</span>
       <AppIcon v-else :name="expanded.has(row.group.id) ? 'chevron-down' : 'chevron-right'" />
       <span class="resource-name">{{ row.label }}</span>
-      <span v-if="row.entry && changed.has(row.entry.id)" class="resource-modified" role="img" aria-label="已修改" title="已修改"></span>
       <AppIcon v-if="!wild && row.entry && favorites.includes(row.entry.id)" name="star" title="已收藏" />
       <AppIcon v-if="row.entry && tables.get(row.entry.id)?.length" name="wild" title="有野生遭遇" />
-      <span v-if="!row.entry" class="resource-id">{{ row.group.entries.length }}</span>
+      <span v-if="row.entry" class="resource-status">
+        <span v-if="changed.has(row.entry.id)" class="resource-modified" role="img" aria-label="已修改" title="已修改"></span>
+      </span>
+      <span v-else class="resource-id">{{ row.group.entries.length }}</span>
     </button>
   </div>
   <p v-else class="explorer-empty" role="status">{{ onlyChanged && !changesByResource.size ? '暂无修改' : '未找到匹配结果' }}</p>
