@@ -7,7 +7,7 @@
           :value="value[0]" :disabled="busy" @change="numberAt(0, $event)" @keydown.enter="blur"
         />
       </label>
-      <small>ROM 原值 · 非百分比</small>
+      <small>ROM 数值 · 非百分比</small>
     </div>
     <div v-if="levelBatch" class="wild-level-batch" role="region" aria-label="整表等级批量调整">
       <div class="wild-level-group">
@@ -60,7 +60,12 @@
             />
           </td>
           <td><small>{{ row.summary }}</small></td>
-          <td><button v-if="row.changed" class="wild-link" type="button" :disabled="busy" @click="restore(row.start)">还原</button></td>
+          <td>
+            <RestoreButton
+              v-if="row.changed" variant="icon" :disabled="busy"
+              title="还原此槽位" :aria-label="`还原槽位 ${row.slot}`" @click="restore(row.start)"
+            />
+          </td>
         </tr>
       </tbody>
     </table>
