@@ -6,7 +6,7 @@
       placeholder="搜索名称、区域或编号"
       @keydown.enter="selectFirst" @keydown.down.prevent="focusRow(0)"
     />
-    <kbd>Ctrl+K</kbd>
+    <kbd>Ctrl+F</kbd>
   </label>
   <div class="tree-heading">
     <span>{{ keyword ? '搜索结果' : onlyChanged ? '仅看已修改' : '区域分布' }}</span>

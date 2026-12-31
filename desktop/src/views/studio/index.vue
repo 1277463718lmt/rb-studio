@@ -232,6 +232,7 @@ const {
 } = useUpdater(prepareInstall)
 
 const recentMenuPrefix = "recent:"
+const searchShortcut = "Ctrl+F"
 
 const menus = computed<EditorMenu[]>(() => [
   {
@@ -265,7 +266,7 @@ const menus = computed<EditorMenu[]>(() => [
     items: [
       ...history.value,
       { id: "history-separator", separator: true },
-      { id: "find", label: "搜索当前资源", shortcut: "Ctrl+K", reason: searchUnavailable.value },
+      { id: "find", label: "搜索当前资源", shortcut: searchShortcut, reason: searchUnavailable.value },
     ],
   },
   {
@@ -626,6 +627,11 @@ function handleKeyDown(event: KeyboardEvent): void {
       return
     }
     const shortcut = `Ctrl+${event.shiftKey ? "Shift+" : ""}${event.key.toUpperCase()}`
+    if (shortcut === searchShortcut) {
+      event.preventDefault()
+      focusSearch()
+      return
+    }
     const action = [...actions.value, ...history.value].find(item => item.shortcut === shortcut)
     if (action) {
       if (history.value.includes(action) && event.target instanceof Element && event.target.matches("input, textarea")) return
@@ -636,10 +642,6 @@ function handleKeyDown(event: KeyboardEvent): void {
       execute(action)
       return
     }
-  }
-  if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === "k") {
-    event.preventDefault()
-    focusSearch()
   }
 }
 
