@@ -14,7 +14,7 @@
         <AppIcon class="brand-mark large" name="studio" />
         <div>
           <h2 role="status">{{ heading }}</h2>
-          <p>当前版本 {{ appVersion }}<span v-if="date"> · 发布于 {{ date }}</span></p>
+          <p>当前版本 {{ appVersion }}<span v-if="date"> · 新版本发布于 {{ date }}</span></p>
         </div>
       </div>
       <p v-if="state.mode === 'disabled'">请在 Windows 安装版或便携版中检查更新。</p>
@@ -29,7 +29,12 @@
         <span :style="{ width: state.percent === undefined ? undefined : state.percent + '%' }"></span>
       </div>
       <p v-if="state.status === 'simulated'">当前工程可继续编辑。点击「再次模拟」可重新体验更新流程。</p>
-      <p v-else-if="notes" class="studio-update-notes" tabindex="0">{{ notes }}</p>
+      <div v-else-if="notes.length" class="studio-update-notes" role="region" aria-label="新版本说明" tabindex="0">
+        <template v-for="(line, index) in notes" :key="index">
+          <h3 v-if="line.heading">{{ line.text }}</h3>
+          <p v-else :class="{ 'is-bullet': line.bullet }">{{ line.text }}</p>
+        </template>
+      </div>
       <p v-if="state.mode === 'portable' && state.status === 'available'">便携版仅供本地测试。请在发布页下载安装版，或从源码重新构建便携版。</p>
       <p v-if="ready && busy">正在处理工程，请稍后安装。</p>
       <p v-else-if="ready && dirty">{{ simulation ? '确认后会将修改写入当前工程文件。' : '重启前将保存当前工程。选择稍后安装可继续编辑。' }}</p>
@@ -55,6 +60,7 @@
 import { computed } from "vue"
 import type { UpdateState } from "@shared/ipc/updater"
 import { appVersion } from "@/services/updater"
+import { releaseNoteLines } from "@/utils/release-notes"
 
 const visible = defineModel<boolean>({ required: true })
 const props = defineProps<{ state: UpdateState; warning: string; busy: boolean; dirty: boolean; preparing: boolean }>()
@@ -99,10 +105,5 @@ const date = computed(() => {
   const time = Date.parse(props.state.release?.date ?? "")
   return Number.isFinite(time) ? new Date(time).toLocaleDateString("zh-CN") : ""
 })
-const notes = computed(() => (props.state.release?.notes ?? "")
-  .replace(/<li\b[^>]*>/gi, "• ")
-  .replace(/<br\s*\/?>|<\/(?:p|li|div|h[1-6])>/gi, "\n")
-  .replace(/<[^>]+>/g, "")
-  .replaceAll("&lt;", "<").replaceAll("&gt;", ">").replaceAll("&amp;", "&").replaceAll("&quot;", '"')
-  .replace(/\n{3,}/g, "\n\n").trim())
+const notes = computed(() => releaseNoteLines(props.state.release?.notes ?? ""))
 </script>

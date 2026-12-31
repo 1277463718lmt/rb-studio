@@ -4,7 +4,7 @@
 
 ## 进程边界
 
-`shared/ipc/desktop.ts` 定义桥接方法、工程命令、响应和错误码。`desktop/src/services/desktop.ts` 读取预加载脚本公开的 Electron 版本。浏览器预览缺少桥接时显示预览状态。主进程保留文件和系统权限，渲染进程只消费具名能力。
+`shared/ipc/desktop.ts` 定义桥接方法、工程命令、响应和错误码。`desktop/src/services/desktop.ts` 读取预加载脚本公开的平台、Electron 和 Chromium 版本，供「关于 RB Studio」展示和复制。浏览器预览缺少桥接时显示预览状态。主进程保留文件和系统权限，渲染进程只消费具名能力。
 
 窗口主题通过 `setWindowTheme(theme)` 发送单向通知 `window:theme:v1`。`electron/ipc/window-theme.ts` 仅接受当前窗口主框架发出的 `dark` 或 `light`，忽略无效请求。主进程从窗口配置取色，更新窗口背景和 Windows 标题栏按钮。浏览器预览只应用页面主题。
 
@@ -56,7 +56,7 @@ sequenceDiagram
 | `project:close:v1` | `closeProject(unsaved)` | 已保存时传 `null`，有未保存修改时传工程文档并提示保存、不保存或取消。成功后释放活动工程和底版缓存，返回文件名。取消或保存失败时保留会话 |
 | `project:save:v1` | `saveProject(document)` | 更新活动工程，返回文件名 |
 | `project:save-as:v1` | `saveProjectAs(document)` | 新建副本、切换活动路径并写入最近列表，返回文件名 |
-| `project:export:v1` | `exportRom(document)` | 导出到新文件，返回文件名，保留工程状态 |
+| `project:export:v1` | `exportRom(document)` | 导出到用户选定的 `.gba`，可确认替换已有文件，返回文件名，保留工程状态 |
 | `project:script:v1` | `previewScript(request)` | 仅限活动工程。校验 `document`、`map`、`kind`、`slot`，在内存构建导出结果，解析事件脚本或 `address` 指定的跳转目标。单页最多 128 条指令，不落盘、不执行脚本 |
 | `project:import-artwork:v1` | `importItemArtwork()` | 选择单个 ZIP，校验并返回文件名和 `artwork`，由当前会话记录一次图标编辑 |
 | `project:export-artwork:v1` | `exportItemArtwork(id, artwork)` | 校验道具编号和当前图标，独占创建 ZIP 并返回文件名，保留工程状态 |

@@ -44,7 +44,9 @@ export function createUpdater(
             installer.url !== "RB-Studio-Setup-" + version + ".exe" || !/^[A-Za-z0-9+/]{86}==$/.test(installer.sha512)) {
             throw new Error("Invalid release manifest")
           }
-          const notes = Array.isArray(releaseNotes) ? releaseNotes.map(entry => entry.note).join("\n") : releaseNotes
+          const notes = Array.isArray(releaseNotes)
+            ? releaseNotes.flatMap(entry => typeof entry?.note === "string" ? [entry.note] : []).join("\n")
+            : releaseNotes
           set({ status: "available", release: {
             version, date: typeof releaseDate === "string" ? releaseDate : "", notes: typeof notes === "string" ? notes.slice(0, 32000) : "",
           } })

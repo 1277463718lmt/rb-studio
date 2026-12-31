@@ -1,4 +1,5 @@
 @use "updater";
+@use "changelog";
 
 .app-shell {
   --window-controls-width: 150px;
@@ -1084,8 +1085,7 @@
   }
 }
 
-.guide-content,
-.changelog-dialog {
+.guide-content {
   overflow: auto;
   scrollbar-gutter: stable;
   padding-right: var(--space-2);
@@ -1171,30 +1171,6 @@
   }
 }
 
-.changelog-dialog {
-  max-height: min(64vh, 560px);
-
-  section + section {
-    margin-top: var(--space-4);
-    padding-top: var(--space-4);
-    border-top: var(--divider);
-  }
-
-  dl {
-    display: grid;
-    grid-template-columns: max-content 1fr;
-    gap: var(--space-3) var(--space-4);
-    color: var(--text-secondary);
-  }
-
-  dt {
-    color: var(--text-active);
-    font-weight: var(--weight-semibold);
-  }
-
-  p { margin: 0; }
-}
-
 .guide-files {
   display: grid;
   grid-template-columns: max-content 1fr;
@@ -1217,7 +1193,8 @@
   }
 }
 
-.el-dialog.studio-about-window {
+.el-dialog.studio-about-window,
+.el-dialog.studio-changelog-window {
   padding: 0;
 
   .el-dialog__header {
@@ -1288,7 +1265,11 @@
   color: var(--text-secondary);
   font-size: var(--font-caption);
 
-  > span:first-child { font-family: var(--font-mono); }
+  > span:first-child {
+    color: var(--text-active);
+    font-size: var(--font-title);
+    font-family: var(--font-mono);
+  }
 }
 
 .about-channel {

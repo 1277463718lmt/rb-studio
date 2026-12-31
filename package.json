@@ -1,6 +1,6 @@
 {
   "name": "rb-studio",
-  "version": "0.9.0",
+  "version": "1.0.0",
   "description": "Run & Bun 综合 ROM 编辑器",
   "author": "LINMT",
   "private": true,
@@ -28,11 +28,16 @@
     "predist": "npm run verify:resources",
     "pack": "npm run build && electron-builder --dir --publish never",
     "dist": "npm run build && electron-builder --publish never",
+    "dist:release": "npm run verify:resources && npm run build -- --mode release && electron-builder --win nsis --publish never",
+    "changelog:generate": "npm run build:node && node output/node/scripts/changelog.js --generate",
+    "changelog:check": "npm run build:node && node output/node/scripts/changelog.js",
+    "release:check": "npm run build:node && node output/node/scripts/release-notes.js --check",
+    "release:notes": "npm run build:node && node output/node/scripts/release-notes.js",
     "lint": "eslint . --max-warnings=0",
     "lint:fix": "npm run lint -- --fix",
     "check:structure": "node scripts/check-structure.cjs",
     "test": "npm run build:node && node --test output/node/scripts/project.test.js",
-    "check": "npm run check:structure && npm run lint && npm run build && node --test output/node/scripts/project.test.js && node output/node/scripts/launch-electron.js output/node/scripts/smoke.js --dist"
+    "check": "npm run check:structure && npm run lint && npm run build && node output/node/scripts/changelog.js && node --test output/node/scripts/project.test.js && node output/node/scripts/launch-electron.js output/node/scripts/smoke.js --dist"
   },
   "engines": {
     "node": ">=20.19.0"

@@ -17,7 +17,7 @@ flowchart TB
         IPC[IPC 请求校验] --> Files[工程文件服务]
         Files -->|只读| Base[底版 ROM]
         Files -->|读写| Document[工程文件]
-        Files -->|新建| Export[导出的 ROM]
+        Files -->|新建或确认替换| Export[导出的 ROM]
     end
     Bridge -->|白名单通道| IPC
     Session -.-> Core[共享 TypeScript 领域模块]
@@ -62,6 +62,8 @@ rb-studio/
 │       │   ├── use-resource-filters.ts  搜索、组合筛选和候选数量统计
 │       │   └── use-theme.ts         主题切换与偏好恢复
 │       ├── constants/               公共常量和枚举
+│       │   ├── application.ts       应用信息、构建类型和内置发布记录
+│       │   ├── editor-features.ts   编辑功能开关
 │       │   └── type-icons.ts        属性名与本地 SVG 图标的对应关系
 │       ├── core/                    ROM 领域逻辑，主进程与页面共享纯 TypeScript 模块
 │       │   ├── rom/                 字节读写、指针、空间分配和共用图片编解码
@@ -90,7 +92,7 @@ rb-studio/
 │       ├── types/                   渲染层类型和全局声明
 │       │   ├── index.ts             编辑器模块、资源和菜单类型
 │       │   └── global.d.ts          桌面桥接和全局组件声明
-│       ├── utils/                   纯函数，如同名技能译名匹配、全工程修改摘要格式化
+│       ├── utils/                   纯函数，如同名技能译名匹配、修改摘要和远端发布说明格式化
 │       └── views/
 │           ├── studio/              桌面编辑器外壳
 │           │   ├── index.vue
@@ -109,6 +111,10 @@ rb-studio/
 │   │   ├── images/                  标志、横幅等通用图片
 │   │   ├── screenshots/             工作区及各编辑器的界面截图
 │   │   └── diagrams/                架构图和流程图
+│   ├── changelogs/                  开发记录与版本归档
+│   │   ├── template.md              分模块记录模板
+│   │   ├── unreleased.md            日常开发记录
+│   │   └── 1.0.x/                   按版本系列归档，每个版本独立一份 Markdown
 │   ├── guide/                       各编辑器操作说明
 │   ├── development/                 开发、构建与工程规范
 │   ├── reference/                   工程格式与桌面接口
@@ -130,17 +136,20 @@ rb-studio/
 │   └── window-options.ts
 ├── output/                          自动生成的构建产物，Git 忽略
 │   ├── node/                        Electron、共享模块和开发脚本
+│   ├── notes/                       生成的发布说明 Markdown
 │   ├── renderer/                    Vite 构建的页面和静态资源
 │   └── release/                     解包应用、安装包和便携版
 ├── resources/                       项目独立维护的内置资源
 │   └── rom/
 │       └── base.gba                 Git 跟踪的只读底版，随应用打包
 ├── shared/
+│   ├── changelog.ts                  构建脚本与界面共用的版本摘要类型
 │   └── ipc/                          跨进程命令、返回值和桥接接口
 │       ├── desktop.ts                桌面桥接组合入口
 │       └── updater.ts                更新命令、状态和错误类型
 ├── scripts/                         启动、资源校验和自动化测试
 │   ├── capture-docs.ts              文档截图与标志同步
+│   ├── changelog.ts                 生成与校验开发日志索引
 │   ├── check-structure.cjs
 │   ├── dev-update.ts                本地模拟更新窗口入口
 │   ├── item-fixture.ts
@@ -149,6 +158,8 @@ rb-studio/
 │   ├── world-fixture.ts
 │   ├── launch-electron.ts
 │   ├── project.test.ts
+│   ├── release-notes.ts             生成 GitHub Releases 正文
+│   ├── releases.ts                  解析用户发布记录并校验发布构建身份
 │   ├── update-fixture.ts            更新测试用的合成发布清单
 │   ├── smoke.ts
 │   └── verify-resources.ts
@@ -156,8 +167,9 @@ rb-studio/
 ├── .gitignore
 ├── .nvmrc
 ├── AGENTS.md
-├── CHANGELOG.md
+├── CHANGELOG.md                     自动生成的开发日志索引
 ├── README.md
+├── RELEASES.md                      用户版本发布记录
 ├── eslint.config.mjs
 ├── package.json
 ├── package-lock.json
@@ -168,13 +180,15 @@ rb-studio/
 
 ## 开发脚本
 
-`scripts/` 用于开发和验证，不包含在最终安装包中。
+`scripts/` 用于开发、验证与发布准备，不包含在最终安装包中。
+
+- `changelog.ts` 核对版本目录并生成 [CHANGELOG.md](../../CHANGELOG.md)。`releases.ts` 从 [RELEASES.md](../../RELEASES.md) 提取用户摘要，供 Vite 注入和 `release-notes.ts` 生成[发布说明](README.md#更新日志维护)。
 
 - `check-structure.cjs` 检查模块类型、文件后缀、组件和图标目录约定。
 - 除 `check-structure.cjs` 外，开发脚本使用 TypeScript 并编译到 `output/node/scripts/`。
 - `launch-electron.ts` 统一启动 Electron，并处理可能影响启动的环境变量。
 - `dev-update.ts` 通过 `update-fixture.ts` 提供的模拟客户端验证更新交互，参见[本地模拟更新](README.md#本地模拟更新)。
-- `capture-docs.ts` 用临时工程操作实际桌面界面，更新[文档截图](README.md#更新文档截图)，不随应用打包。
+- `capture-docs.ts` 用临时工程操作实际桌面界面，检查空白或重复帧后更新[文档截图](README.md#更新文档截图)，不随应用打包。
 - `verify-resources.ts` 复用桌面端加载逻辑，校验项目内的只读底版和业务数据表。
 - `world-fixture.ts` 为商店、定点、游走和交换测试构造合成数据。
 - `item-fixture.ts` 为道具解析测试和桌面测试构造共享描述、图标与调色板。
@@ -199,7 +213,7 @@ views/studio/
     └── index.scss
 ```
 
-`studio` 和 `workspace` 使用相同的目录布局。下表路径相对于 `desktop/src/`。项目根目录下的 `shared/` 用于跨进程契约。
+`studio` 和 `workspace` 使用相同的目录布局。下表路径相对于 `desktop/src/`。项目根目录下的 `shared/` 用于跨进程契约和构建时共享类型。
 
 | 代码职责 | 放置位置 | 评审时确认 |
 | --- | --- | --- |

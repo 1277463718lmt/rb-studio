@@ -1,8 +1,8 @@
 # RB Studio 文档中心
 
-[项目首页](../README.md) · [更新日志](../CHANGELOG.md)
+[项目首页](../README.md) · [版本发布记录](../RELEASES.md) · [开发日志](../CHANGELOG.md)
 
-第一次使用？从[创建工程到导出 ROM](user-guide.md#第一次使用)开始。拿到的是源代码？先看[开发环境与本地启动](development/README.md)。
+首次使用请看[创建工程到导出 ROM](user-guide.md#第一次使用)。已有工程请先看[另存副本与兼容性](user-guide.md#工程文件与兼容性)。从源码运行请看[开发环境与本地启动](development/README.md)。
 
 ## 使用软件
 
@@ -19,6 +19,8 @@
 | 文档 | 适用场景 |
 | --- | --- |
 | [开发、验证与发布](development/README.md) | 安装依赖、启动 Electron、运行检查、打包 Windows 应用 |
+| [更新日志维护](development/README.md#更新日志维护) | [未发布的更改](changelogs/unreleased.md) · [记录模板](changelogs/template.md) · [版本明细](../CHANGELOG.md) |
+| [1.0.0 发布验收清单](development/release-plan.md) | 核对工程兼容性、编辑与导出、故障恢复、安装与更新 |
 | [项目目录与模块边界](development/project-structure.md) | 查找入口、确定代码归属、了解开发脚本 |
 | [工程规范](development/standards.md) | 编写 TypeScript 和 Vue、适配主题、管理状态、接入 ROM 功能 |
 | [文档维护](development/standards.md#文档维护) | 更新说明、维护链接、[重新生成界面截图](development/README.md#更新文档截图) |

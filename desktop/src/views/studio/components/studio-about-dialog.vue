@@ -24,7 +24,7 @@
         </div>
       </div>
       <div class="about-info">
-        <p class="about-intro">在同一工程中编辑宝可梦、对战数据与地图。<br />保存工程，核对修改，并导出 ROM。</p>
+        <p class="about-intro">在同一工程中编辑宝可梦、训练家队伍与地图。<br />查看修改记录，保存工程并导出 ROM。</p>
         <dl class="about-meta">
           <dt>支持底版</dt>
           <dd>{{ profile.name }}<small>内置只读底版</small></dd>
@@ -36,6 +36,10 @@
         <details class="about-technical">
           <summary><AppIcon name="chevron-right" />技术信息</summary>
           <dl class="about-meta">
+            <dt>当前构建</dt>
+            <dd>{{ buildLabel }}</dd>
+            <dt>工程文件格式</dt>
+            <dd>v{{ formatVersion }}</dd>
             <dt>操作系统</dt>
             <dd>{{ runtime?.system ?? "浏览器预览" }}</dd>
             <template v-if="runtime">
@@ -80,8 +84,9 @@
 
 <script setup lang="ts">
 import { ref } from "vue"
-import { applicationInfo } from "@/constants/application"
+import { applicationInfo, buildLabel, edition } from "@/constants/application"
 import { profile } from "@/core/profiles/run-bun.js"
+import { formatVersion } from "@/core/project/document"
 import { getRuntimeInfo } from "@/services/desktop"
 import { appVersion } from "@/services/updater"
 
@@ -98,7 +103,6 @@ const emit = defineEmits<{
 }>()
 
 const runtime = getRuntimeInfo()
-const edition = appVersion.startsWith("0.") ? "内测版" : "正式版"
 const copying = ref(false)
 const copyNotice = ref("")
 const copyFailed = ref(false)
@@ -123,6 +127,7 @@ async function copyVersionInfo(): Promise<void> {
   try {
     const lines = [
       `RB Studio ${appVersion} · ${edition}`,
+      `${buildLabel} · 工程格式 v${formatVersion}`,
       `底版：${profile.name}`,
       `操作系统：${runtime?.system ?? "浏览器预览"}`,
       ...(runtime ? [`Electron：${runtime.electron}`, `Chromium：${runtime.chromium}`] : []),
