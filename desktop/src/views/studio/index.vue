@@ -149,6 +149,7 @@
 
     <StudioOverviewDialog
       v-model="overviewVisible"
+      :busy="busy"
       :session="session"
       :changes="changes"
       :modules="modules"

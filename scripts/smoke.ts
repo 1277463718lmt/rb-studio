@@ -362,7 +362,24 @@ async function checkStudio(window: BrowserWindow) {
       filter('')
       await waitFor(() => resourceTypes() === 'type-normal' && status('1 处修改'))
       const dexCategory = () => document.querySelector('.pokemon-dex input[aria-label="图鉴分类"]')
-      const resetField = input => input.closest('.editor-field').querySelector('.editor-reset').click()
+      const assertRestoreIcon = button => {
+        if (!button?.querySelector('[data-icon="undo"]') || button.textContent.trim() || button.disabled) {
+          throw new Error('Expected an enabled icon-only restore action')
+        }
+        const probe = document.createElement('span')
+        probe.style.color = 'var(--accent)'
+        document.body.append(probe)
+        const accent = getComputedStyle(probe).color
+        probe.remove()
+        if (getComputedStyle(button).color !== accent) {
+          throw new Error('Incorrect restore color: ' + button.title)
+        }
+      }
+      const resetField = input => {
+        const button = input.closest('.editor-field').querySelector('.editor-reset')
+        assertRestoreIcon(button)
+        button.click()
+      }
       const growthControl = label => document.querySelector('.pokemon-growth [aria-label="' + label + '"]')
       const growthValues = [
         ['捕获率', '45', '255'], ['基础经验值', '64', '608'], ['初始亲密度', '70', '0'], ['经验成长类型', '3', '0'],
@@ -517,7 +534,12 @@ async function checkStudio(window: BrowserWindow) {
       await waitFor(() => status("3 处修改") && firstPixel('.pokemon-frames canvas') === '0,255,0,255' && firstPixel('.explorer-resource.active canvas') === '0,255,0,255')
       artButton("导出图片").click()
       await waitFor(() => document.querySelector('.pokemon-artwork [role="status"]')?.textContent.includes("pokemon-0001.zip"))
-      artButton("还原图片").click()
+      const textAction = (selector, label) => {
+        const button = document.querySelector(selector)
+        if (button?.innerText.trim() !== label || button.querySelector('.app-icon')) throw new Error('Expected text-only action: ' + label)
+        return button
+      }
+      textAction('.pokemon-artwork .restore-button', '还原').click()
       artButton("普通").click()
       window.confirm = originalConfirm
       await waitFor(() => status("1 处修改") && firstPixel('.pokemon-frames canvas') === '255,0,0,255' && hp()?.value === "88")
@@ -531,6 +553,9 @@ async function checkStudio(window: BrowserWindow) {
       document.querySelector('.explorer-resource').click()
       const activeCell = () => document.querySelector('.type-chart [aria-current="true"]')
       await waitFor(() => activeCell()?.textContent === "2" && selected() === "火 → 草")
+      const chartControlsWidth = () => document.querySelector('.type-chart-controls').offsetWidth
+      const originalControlsWidth = chartControlsWidth()
+      if (document.querySelector('.type-chart-reset')) throw new Error('Unmodified cell should not show restore')
       if (icons('.type-chart-tools .type-icon') !== 'type-fire,type-grass') throw new Error('Incorrect attack or defense type')
       activeCell().click()
       await waitFor(() => activeCell().textContent === "0" && status("2 处修改"))
@@ -542,8 +567,11 @@ async function checkStudio(window: BrowserWindow) {
       await waitFor(() => selected() === "火 → 电" && document.activeElement === activeCell())
       document.querySelector('.studio-change').click()
       await waitFor(() => activeCell().textContent === "0.5")
-      document.querySelector('.type-chart-reset').click()
-      await waitFor(() => status("1 处修改") && activeCell().textContent === "2")
+      const resetCell = document.querySelector('.type-chart-reset[aria-label="还原此格"]')
+      assertRestoreIcon(resetCell)
+      if (chartControlsWidth() !== originalControlsWidth) throw new Error('Restore should not resize type chart controls')
+      resetCell.click()
+      await waitFor(() => status("1 处修改") && activeCell().textContent === "2" && !document.querySelector('.type-chart-reset'))
       document.querySelector('.activity-item[title="地图编辑器"]').click()
       await waitFor(() => tab() === "橙华市 · #0-0" && document.querySelectorAll('.map-group').length === 3)
       shortcut("k")
@@ -926,7 +954,7 @@ async function checkStudio(window: BrowserWindow) {
       await waitFor(() => document.querySelector('.event-marker.active.trainer'))
       action('.map-details nav', '地图连接').click()
       await waitFor(() => document.querySelector('.connection-piece.current'))
-      action('.map-links', '新增连接').click()
+      textAction('.connection-add', '新增连接').click()
       await waitFor(() => action('.map-add-link', '确认新增') && status('1 处修改'))
       const draftDirection = document.querySelector('.map-add-link .connection-direction select')
       if (draftDirection.querySelectorAll('option .app-icon').length !== 6) throw new Error('Missing direction option icons')
@@ -938,6 +966,7 @@ async function checkStudio(window: BrowserWindow) {
       await waitFor(() => action('.map-add-link', '确认新增')?.clientHeight)
       action('.map-add-link', '确认新增').click()
       await waitFor(() => status('2 处修改') && document.querySelectorAll('.connection-piece').length === 2)
+      assertRestoreIcon(document.querySelector('.connection-bar [aria-label="还原连接"]'))
       const mainCanvas = document.querySelector('.connection-piece.current canvas')
       const eastCanvas = document.querySelector('.connection-piece:not(.current) canvas')
       if (mainCanvas.width !== 480 || mainCanvas.height !== 320 || eastCanvas.width !== 48 || eastCanvas.height !== 320) {
@@ -1022,8 +1051,9 @@ async function checkStudio(window: BrowserWindow) {
       const compareWorld = () => document.querySelector('.world-toolbar button[aria-pressed]').click()
       if (document.querySelector('.shop-stock .editor-original')) throw new Error('Shop comparison should start hidden')
       compareWorld()
-      await waitFor(() => document.querySelectorAll('.shop-stock .editor-original').length === 2)
-      await pick(document.querySelector('.world-primary'), "精灵球", async () => {
+      await waitFor(() => document.querySelector('.world-toolbar .editor-compare').ariaPressed === 'true')
+      if (document.querySelector('.shop-stock .editor-original')) throw new Error('Unchanged products should not repeat original values')
+      await pick(textAction('.world-primary', '添加商品'), "精灵球", async () => {
         choose(pickerFilter('背包分类'), '5')
         await waitFor(() => document.querySelectorAll('.world-options button').length === 68 && document.querySelector('.world-options canvas'))
         enterText(document.querySelector('.world-picker input'), '#0001')
@@ -1032,13 +1062,13 @@ async function checkStudio(window: BrowserWindow) {
         await waitFor(() => pickerFilter('背包分类').value === '0' && !document.querySelector('.world-picker input').value)
         choose(pickerFilter('背包分类'), '6')
       })
-      await waitFor(() => status("2 处修改") && document.querySelectorAll('.shop-stock tbody tr').length === 3 && document.querySelector('.world-modified'))
+      await waitFor(() => status("2 处修改") && document.querySelectorAll('.shop-stock tbody tr').length === 3 && document.querySelector('.world-toolbar .editor-change-count')?.textContent.trim() === '1 处修改' && document.querySelectorAll('.shop-stock .editor-original').length === 1)
       document.querySelector('.shop-stock tbody tr:last-child button[aria-label="上移商品"]').click()
       await waitFor(() => document.querySelector('.shop-stock tr:nth-child(2) .world-choice').textContent.includes("精灵球"))
       shortcut("z")
       shortcut("z")
       await waitFor(() => status("1 处修改") && document.querySelectorAll('.shop-stock tbody tr').length === 2)
-      document.querySelector('.shop-stock tbody tr:last-child button[aria-label="删除商品"]').click()
+      document.querySelector('.shop-stock tbody tr:last-child button[aria-label="移除商品"]').click()
       await waitFor(() => document.querySelector('.shop-stock .world-base-slot .editor-original'))
       shortcut('z')
       await waitFor(() => status('1 处修改') && !document.querySelector('.shop-stock .world-base-slot'))
@@ -1100,6 +1130,14 @@ async function checkStudio(window: BrowserWindow) {
       await waitFor(() => document.querySelector('.studio-change')?.textContent.includes("玩家获得"))
       await pick(trade.querySelector('.world-choice'), "0026")
       await waitFor(() => trade.querySelectorAll('.world-trade-reset').length === 1 && status('3 处修改'))
+      assertRestoreIcon(trade.querySelector('.world-trade-reset'))
+      const changeCount = () => document.querySelector('.world-toolbar .editor-change-count')
+      await waitFor(() => changeCount()?.textContent.trim() === '2 处修改')
+      changeCount().click()
+      await waitFor(() => document.querySelectorAll('.inspector-scoped .studio-change').length === 2)
+      document.querySelector('[aria-label="返回属性检查器"]').click()
+      filterChanges()
+      await waitFor(() => resultCount() === 1 && selected() === '卡那兹市')
       const editedTrade = Array.from(trade.querySelectorAll('.world-choice code'), code => code.textContent).join()
       const worldEditor = document.querySelector('.world-editor')
       for (const width of [404, 640, 900]) {
@@ -1113,6 +1151,9 @@ async function checkStudio(window: BrowserWindow) {
       worldEditor.style.removeProperty('width')
       trade.querySelector('.world-trade-reset').click()
       await waitFor(() => !trade.querySelector('.world-trade-reset') && status('1 处修改'))
+      await waitFor(() => !changeCount() && document.querySelector('.explorer-empty')?.textContent === '暂无修改')
+      document.querySelector('.explorer [aria-label="重置筛选"]').click()
+      await waitFor(() => resultCount() === 3)
       if (Array.from(trade.querySelectorAll('.world-choice code'), code => code.textContent).join() !== originalTrade) {
         throw new Error('Trade row restore did not restore both sides')
       }

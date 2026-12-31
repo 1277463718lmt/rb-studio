@@ -55,6 +55,7 @@ rb-studio/
 │       │   ├── move-split-icon/     技能分类筛选与详情共用的图标
 │       │   ├── pixel-image/         列表与详情共用的像素图组件
 │       │   ├── resource-filters/    列表和选择弹窗共用的背包分类、属性与技能分类筛选
+│       │   ├── restore-button/      共用还原按钮（图标、文字和菜单项）
 │       │   └── type-icon/           宝可梦、技能和属性克制表共用的属性图标
 │       ├── composables/             公共 Vue 组合式函数
 │       │   ├── use-map-history.ts   按地图或图块集管理本机收藏和最近使用

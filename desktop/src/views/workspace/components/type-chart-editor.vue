@@ -8,7 +8,7 @@
           <span class="type-label"><TypeIcon :type-id="selected.column" />{{ selected.defense }}</span>
         </strong>
         <span class="type-chart-base" :class="{ changed: current !== original }">
-          底版 ×{{ original }}
+          原值 ×{{ original }}
         </span>
       </div>
       <div class="type-chart-controls">
@@ -26,17 +26,17 @@
             ×{{ value }}
           </button>
         </div>
-        <button
+        <RestoreButton
+          v-if="current !== original"
+          variant="icon"
           class="type-chart-reset"
-          type="button"
+          aria-label="还原此格"
           title="还原此格为底版值（快捷键 Backspace / R）"
-          :disabled="busy || current === original"
+          :disabled="busy"
           @click="setValue(selectedId, original)"
-        >
-          还原此格
-        </button>
+        />
       </div>
-      <div class="type-chart-status">
+      <EditorTools :name="selected.label" :code="resourceCode(selectedId)">
         <button
           v-if="modifiedIds.length"
           class="type-chart-filter"
@@ -44,19 +44,12 @@
           :aria-pressed="highlightModified"
           @click="highlightModified = !highlightModified"
         >
-          仅看已改
+          高亮修改
         </button>
-        <button
-          v-if="modifiedIds.length"
-          class="type-chart-modified-count"
-          type="button"
-          title="点击依次定位到已修改的格子"
-          @click="jumpModified"
-        >
-          <span class="type-chart-dirty-dot" aria-hidden="true"></span>
-          已改 {{ modifiedIds.length }} 格
-        </button>
-      </div>
+        <template #menu>
+          <button v-if="modifiedIds.length" type="button" @click="jumpModified">下一处修改</button>
+        </template>
+      </EditorTools>
     </header>
 
     <div class="type-chart-scroll" @mouseleave="hovered = null">
@@ -113,8 +106,7 @@
             aria-haspopup="dialog"
             @click="helpOpen = !helpOpen"
           >
-            <AppIcon name="info" class="app-icon-small" />
-            <span>快捷键</span>
+            快捷键
           </button>
           <div v-if="helpOpen" class="type-chart-popover" role="dialog" aria-label="属性克制表快捷键">
             <div class="type-chart-popover-row">
@@ -138,7 +130,7 @@
               <span class="type-chart-keys"><kbd>2</kbd></span>
             </div>
             <div class="type-chart-popover-row">
-              <span>还原当前格</span>
+              <span>还原</span>
               <span class="type-chart-keys"><kbd>Backspace</kbd><kbd>R</kbd></span>
             </div>
             <div class="type-chart-popover-row">
@@ -154,10 +146,11 @@
 
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, shallowRef, watch } from "vue"
-import AppIcon from "@/components/app-icon/index.vue"
 import TypeIcon from "@/components/type-icon/index.vue"
 import { multipliers, typeCells, typeNames, typeRows, type Multiplier, type TypeChange } from "@/core/pokemon/type-chart"
 import type { ProjectSession } from "@/core/project/session"
+import { resourceCode } from "@/utils/resource-code"
+import EditorTools from "./editor-tools.vue"
 
 defineOptions({ name: "TypeChartEditor" })
 

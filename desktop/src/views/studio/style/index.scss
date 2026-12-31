@@ -1020,14 +1020,6 @@
   &:is(:hover, :focus-visible) {
     background: var(--surface-inactive);
   }
-
-  &.is-restore {
-    color: var(--text-secondary);
-
-    &:is(:hover, :focus-visible) {
-      color: var(--error-border);
-    }
-  }
 }
 
 .overview-empty {

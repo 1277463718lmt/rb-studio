@@ -249,7 +249,7 @@
   overflow-x: auto;
 
   .world-table input { width: 100%; }
-  .world-table button:not(.pokemon-choice):enabled { color: var(--accent); }
+  .world-table button:not(.pokemon-choice, .restore-button):enabled { color: var(--accent); }
 }
 
 .species-stats {

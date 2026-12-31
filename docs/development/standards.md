@@ -77,9 +77,11 @@ Node 脚本和 Electron 主进程通过根目录 `package.json` 的 `imports` �
 | 背景 | `--surface-canvas`、`--surface-chrome`、`--surface-panel`、`--surface-raised` | 对应工作区、窗口栏、侧面板、浮层 |
 | 文本和状态 | `--text-primary`、`--text-secondary`、`--text-muted`、`--accent` | 主文本、次文本、辅助文字、链接和修改标记。悬停用 `--surface-hover`，选中用 `--surface-selected`，焦点边框用 `--focus-border`，键盘焦点轮廓用 `--focus-ring` |
 
-`_controls.scss` 统一设置原生输入框、文本域和下拉列表。组合搜索框的外层和可搜索选择按钮复用 `.editor-control`，焦点进入内部输入框时只高亮外层边框。操作按钮复用 `.editor-action`，主要操作追加 `.primary`。图标工具按钮使用 `.icon-button`，切换按钮用 `aria-pressed` 表示状态。模块内按需设置宽度、排列和多行文本高度。
+`_controls.scss` 统一设置原生输入框、文本域和下拉列表。组合搜索框的外层和可搜索选择按钮复用 `.editor-control`，焦点进入内部输入框时只高亮外层边框。编辑模块内的文字操作按钮只显示文字，不附加图标。复用 `.editor-action`，主要操作追加 `.primary`。图标工具按钮使用 `.icon-button`，切换按钮用 `aria-pressed` 表示状态。模块内按需设置宽度、排列和多行文本高度。
 
-工作区分组标题复用 `.editor-group-heading`。可单独还原的字段使用 `EditorField`，传入工程值、底版值和可选的原值显示文本。按实际值判断修改，不比较译名或格式化结果。保留 24px 还原按钮位置，避免修改后控件跳动。`EditorGroup` 在组内有差异时显示「已修改」，折叠时也应可见。对比开关只影响展示，不写入工程或撤销历史。
+工作区分组标题复用 `.editor-group-heading`。可单独还原的字段使用 `EditorField`，传入工程值、底版值和可选的原值显示文本。按实际值判断修改，不比较译名或格式化结果。`RestoreButton` 只在对应范围与底版有差异时显示，保存工程不影响显示，忙碌时禁用并降低不透明度。字段、交换行、地图连接、野生遭遇槽位和属性克制单元格使用 `variant="icon"`，箭头统一使用 `--accent`，预留按钮位置以避免布局跳动。其他还原按钮和菜单项使用纯文字「还原」，用悬浮提示说明范围。
+
+`EditorGroup` 在组内有差异时显示「已修改」，折叠时也应可见。对比开关只影响展示，不写入工程或撤销历史。
 
 `use-theme.ts` 在 Vue 挂载前从本地存储 `rb-studio.theme` 读取偏好，通过 `html[data-theme]` 切换颜色。默认深色，无法读取或值无效时回退深色。弹窗挂载到 `body` 后仍继承根变量。`_element-plus.scss` 集中映射按需引入的组件样式。
 

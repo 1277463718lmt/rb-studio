@@ -4,14 +4,9 @@
       <button :aria-pressed="!inbound" @click="inbound = false">当前连接 <small>{{ entry.connections.length }} / 6</small></button>
       <button :aria-pressed="inbound" @click="inbound = true">指向此地图 <small>{{ incoming.length }}</small></button>
       <div v-if="!inbound" class="connection-actions">
-        <button
-          v-if="modified" class="icon-button" title="还原连接" aria-label="还原连接"
-          :disabled="busy" @click="reset"
-        >
-          <AppIcon name="undo" />
-        </button>
+        <RestoreButton v-if="modified" variant="icon" title="还原连接" :disabled="busy" @click="reset" />
         <button class="connection-add" aria-label="新增连接" :title="addReason || '新增连接'" :disabled="!!addReason" @click="beginAdd">
-          <AppIcon name="add" /><span>新增连接</span>
+          新增连接
         </button>
       </div>
     </header>
@@ -64,7 +59,7 @@
               </button>
               <button v-if="map && map.id !== entry.id && status?.kind === 'paired'" :disabled="busy" @click="pair(index, true)">同时删除双向连接</button>
               <button v-bind="{ popovertarget: menuId + index, popovertargetaction: 'hide', disabled: busy }" @click="remove(index)">
-                <AppIcon name="trash" />删除连接
+                删除连接
               </button>
             </div>
           </template>

@@ -44,7 +44,7 @@
         <div class="pokemon-tools">
           <button class="editor-action" type="button" :disabled="busy || !!pending" @click="run('replace')">{{ pending === 'replace' ? '正在替换…' : '替换图片' }}</button>
           <button class="editor-action" type="button" :disabled="busy || !!pending" @click="run('export')">{{ pending === 'export' ? '正在导出…' : '导出图片' }}</button>
-          <button v-if="changed" class="editor-action" type="button" :disabled="busy || !!pending" @click="restore">还原图片</button>
+          <RestoreButton v-if="changed" :disabled="busy || !!pending" title="还原图片和色板" @click="restore" />
         </div>
       </div>
       <p v-if="error" role="alert">{{ error }}</p>
