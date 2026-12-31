@@ -1502,6 +1502,8 @@ async function checkStudio(window: BrowserWindow) {
       saveProject.click()
       await waitFor(() => status("工程已保存"))
       if (document.querySelector('.editor-tab.dirty')) throw new Error('Saving the project left dirty tabs')
+      if (document.querySelector('.statusbar')?.textContent.includes('smoke.rbproj')) throw new Error('Statusbar repeats the project filename')
+      if (!document.querySelector('.status-project')?.textContent.includes('已保存')) throw new Error('Missing project save status')
       const closeSaved = await fileAction('关闭工程')
       closeSaved.click()
       await waitFor(() => status('未打开工程') && !tabCount() && document.querySelectorAll('.workspace-start button').length === 2)
@@ -1672,7 +1674,7 @@ async function checkStudio(window: BrowserWindow) {
       const deadline = performance.now() + 8000
       while (performance.now() < deadline) {
         const statusText = document.querySelector(".statusbar")?.textContent ?? ""
-        if (statusText.includes("smoke.rbproj") && !statusText.includes("正在处理")) return
+        if (document.querySelector(".status-project") && statusText.includes("已保存") && !statusText.includes("正在处理")) return
         await new Promise(resolve => setTimeout(resolve, 25))
       }
       throw new Error("Last project did not auto-open on startup: " + document.querySelector(".statusbar")?.textContent)
