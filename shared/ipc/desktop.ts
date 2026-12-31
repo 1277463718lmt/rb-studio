@@ -5,6 +5,11 @@ import type { ScriptPreview } from "../../desktop/src/core/script/analyze.js"
 import type { EventKind } from "../../desktop/src/core/event/events.js"
 import type { UpdateBridge } from "./updater.js"
 
+export interface ProjectLeaveRequest {
+  document: ProjectDocument
+  tabs?: { count: number; label: string }
+}
+
 export interface ScriptRequest {
   document: ProjectDocument
   map: number
@@ -26,7 +31,7 @@ export type Theme = "dark" | "light"
 export const projectCommands = ["create", "open", "save", "save-as", "export", "close"] as const
 export type ProjectCommand = typeof projectCommands[number]
 export const projectExtraCommands = [
-  "recent", "remove-recent", "clear-recent", "open-recent", "open-file", "open-pending", "space",
+  "recent", "remove-recent", "clear-recent", "open-recent", "open-file", "open-pending", "prepare-leave", "space",
 ] as const
 export type ProjectExtraCommand = typeof projectExtraCommands[number]
 export const artworkCommands = ["import-artwork", "export-artwork", "import-pokemon-artwork", "export-pokemon-artwork"] as const
@@ -55,6 +60,8 @@ export interface RBStudioDesktop {
   clearRecentProjects(): Promise<ProjectResult<RecentProject[]>>
   measureRomSpace(document: ProjectDocument): Promise<ProjectResult<RomSpaceReport>>
   onExternalProject(listener: () => void): () => void
+  onCloseRequested(listener: () => void): () => void
+  prepareProjectLeave(request: ProjectLeaveRequest): Promise<ProjectResult<{ name: string; saved: boolean }>>
   closeProject(unsaved: ProjectDocument | null): Promise<ProjectResult<{ name: string }>>
   saveProject(document: ProjectDocument): Promise<ProjectResult<{ name: string }>>
   saveProjectAs(document: ProjectDocument): Promise<ProjectResult<{ name: string }>>

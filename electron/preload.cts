@@ -40,6 +40,12 @@ contextBridge.exposeInMainWorld("RBStudioDesktop", {
       ipcRenderer.removeListener("project:external-open:v1", handler)
     }
   },
+  onCloseRequested: listener => {
+    const handler = () => listener()
+    ipcRenderer.on("window:close-requested:v1", handler)
+    return () => { ipcRenderer.removeListener("window:close-requested:v1", handler) }
+  },
+  prepareProjectLeave: request => ipcRenderer.invoke("project:prepare-leave:v1", request),
   closeProject: unsaved => ipcRenderer.invoke("project:close:v1", unsaved),
   saveProject: document => ipcRenderer.invoke("project:save:v1", document),
   saveProjectAs: document => ipcRenderer.invoke("project:save-as:v1", document),

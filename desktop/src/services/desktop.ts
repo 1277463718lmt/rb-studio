@@ -1,4 +1,4 @@
-import type { ProjectCommand, ProjectResult, RecentProject, ScriptRequest, Theme } from "@shared/ipc/desktop"
+import type { ProjectCommand, ProjectLeaveRequest, ProjectResult, RecentProject, ScriptRequest, Theme } from "@shared/ipc/desktop"
 import type { RomSpaceReport } from "@/core/project/document"
 import type { ProjectSession } from "@/core/project/session"
 import type { PokemonArtwork } from "@/core/pokemon/artwork"
@@ -37,6 +37,17 @@ export async function clearRecentProjects(): Promise<RecentProject[]> {
   return result?.code === "OK" ? result.data : []
 }
 
+export async function createOrOpenProject(command: "create" | "open") {
+  const desktop = window.RBStudioDesktop
+  if (!desktop) throw new Error("请在桌面端使用工程功能。")
+  return command === "create" ? desktop.createProject() : desktop.openProject()
+}
+
+export async function prepareProjectLeave(request: ProjectLeaveRequest) {
+  if (!window.RBStudioDesktop) throw new Error("请在桌面端使用工程功能。")
+  return window.RBStudioDesktop.prepareProjectLeave(request)
+}
+
 export async function openRecentProject(filePath: string) {
   if (!window.RBStudioDesktop) throw new Error("请在桌面端打开工程。")
   return window.RBStudioDesktop.openRecentProject(filePath)
@@ -63,6 +74,10 @@ export async function measureRomSpace(session: ProjectSession): Promise<ProjectR
 
 export function onExternalProject(listener: () => void): () => void {
   return window.RBStudioDesktop?.onExternalProject(listener) ?? (() => undefined)
+}
+
+export function onCloseRequested(listener: () => void): () => void {
+  return window.RBStudioDesktop?.onCloseRequested(listener) ?? (() => undefined)
 }
 
 export async function previewScript(request: ScriptRequest) {
@@ -99,15 +114,13 @@ export function setWindowTheme(theme: Theme): void {
 
 /**
  * 将工程命令路由至受限的 preload 桥接。
- * 保存和导出会序列化当前会话；新建、打开不需要已有会话。
+ * 保存和导出会序列化当前会话，关闭时只提交未保存的文档。
  *
  * @throws {Error} 桌面桥接不可用时抛出；操作结果及文件错误通过 ProjectResult 返回。
  */
-export async function runProjectCommand(command: ProjectCommand, session: ProjectSession | null): Promise<ProjectResult> {
+export async function runProjectCommand(command: Exclude<ProjectCommand, "create" | "open">, session: ProjectSession | null): Promise<ProjectResult<{ name: string }>> {
   const desktop = window.RBStudioDesktop
   if (!desktop) throw new Error("请在桌面端使用工程功能。")
-  if (command === "create") return desktop.createProject()
-  if (command === "open") return desktop.openProject()
   if (!session) return { code: "NO_PROJECT", message: "请先新建或打开工程。" }
   switch (command) {
     case "close": return desktop.closeProject(session.dirty ? session.serialize() : null)

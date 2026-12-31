@@ -18,7 +18,7 @@ import { exportArtworkArchive, importArtworkArchive } from "#core/item/artwork-a
 import { exportPokemonArchive, importPokemonArchive } from "#core/pokemon/artwork-archive.js"
 import { maxArchiveSize } from "#core/rom/artwork-archive.js"
 import type { SessionData } from "#core/project/session.js"
-import type { ArtworkCommand, ProjectCommand, ProjectErrorCode, ProjectExtraCommand, ProjectResult, RecentProject, ScriptRequest } from "#shared/ipc/desktop.js"
+import type { ArtworkCommand, ProjectCommand, ProjectErrorCode, ProjectExtraCommand, ProjectLeaveRequest, ProjectResult, RecentProject, ScriptRequest } from "#shared/ipc/desktop.js"
 import { analyzeScript, type ScriptPreview } from "#core/script/analyze.js"
 import { eventKinds, readEvents } from "#core/event/events.js"
 import { pointer } from "#core/map/map-pointer.js"
@@ -164,7 +164,7 @@ export interface ProjectFilesOptions {
 }
 
 type ProjectOperation = ProjectCommand | ProjectExtraCommand | ArtworkCommand | "script"
-type ProjectOperationData = SessionData | { name: string; script?: ScriptPreview } | RecentProject[] | RomSpaceReport
+type ProjectOperationData = SessionData | { name: string; script?: ScriptPreview } | { name: string; saved: boolean } | RecentProject[] | RomSpaceReport
 
 /**
  * 为单个窗口创建隔离的工程文件会话。
@@ -263,15 +263,15 @@ export function createProjectFiles(dialog: ProjectDialogs, getBase: typeof loadB
     } catch (cause) {
       throw failure("INVALID_PROJECT", cause instanceof Error ? cause.message : "工程内容异常。", cause)
     }
+    await recent.record(filename)
     active = { filename: path.resolve(filename), text }
-    await recent.record(active.filename)
     return { name: path.basename(active.filename), species, items, moves, typeChart, world, maps, wild, trainers, trainerPortraits, sprites, document }
   }
 
   async function run(
     command: ProjectOperation,
     input?: unknown,
-  ): Promise<SessionData | { name: string; script?: ScriptPreview } | RecentProject[] | RomSpaceReport | null> {
+  ): Promise<ProjectOperationData | null> {
     if (command === "open") {
       const result = await dialog.showOpenDialog({
         title: "打开工程", properties: ["openFile"], filters: projectFilters,
@@ -312,8 +312,8 @@ export function createProjectFiles(dialog: ProjectDialogs, getBase: typeof loadB
       const document = createDocument()
       const text = projectText(document)
       await writeNew(filename, text)
+      await recent.record(filename)
       active = { filename: path.resolve(filename), text }
-      await recent.record(active.filename)
       return { name: path.basename(active.filename), species, items, moves, typeChart, world, maps, wild, trainers, trainerPortraits, sprites, document }
     }
 
@@ -340,17 +340,31 @@ export function createProjectFiles(dialog: ProjectDialogs, getBase: typeof loadB
         throw failure("INVALID_REQUEST", cause instanceof Error ? cause.message : "脚本预览失败。", cause)
       }
     }
-    if (command === "close") {
+    if (command === "close" || command === "prepare-leave") {
       const name = path.basename(active.filename)
+      let saved = false
+      const request = command === "prepare-leave" ? input as ProjectLeaveRequest : undefined
+      const tabs = request?.tabs
+      if (command === "prepare-leave" && (!request?.document || typeof request.document !== "object" ||
+        (tabs !== undefined && (!tabs || !Number.isSafeInteger(tabs.count) || tabs.count < 1 ||
+          typeof tabs.label !== "string" || tabs.label.length > 512)))) {
+        throw failure("INVALID_REQUEST", "无效的保存确认请求。")
+      }
       if (input !== null) {
+        const target = !tabs ? `「${name}」` : tabs.count === 1 ? `标签「${tabs.label}」` : `所选的 ${tabs.count} 个未保存标签`
         const choice = dialog.showMessageBoxSync({
-          type: "question", title: "关闭工程", message: `是否保存对「${name}」的修改？`,
-          detail: "选择不保存将丢失上次保存后的修改。",
+          type: "question", title: "RB Studio", message: `是否保存对${target}的修改？`,
+          detail: tabs ? "仅处理待关闭标签的修改，共享数据会同步更新。选择“不保存”将恢复到上次保存的状态。" : "如果不保存，上次保存后的修改将会丢失。",
           buttons: ["保存", "不保存", "取消"], defaultId: 0, cancelId: 2,
         })
-        if (choice === 0) await replaceProject(active, projectText(validate(input)))
-        else if (choice !== 1) return null
+        if (choice === 0) {
+          const text = projectText(validate(request?.document ?? input))
+          await replaceProject(active, text)
+          active.text = text
+          saved = true
+        } else if (choice !== 1) return null
       }
+      if (command === "prepare-leave") return { name, saved }
       active = null
       resources = null
       return { name }

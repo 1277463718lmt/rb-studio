@@ -584,6 +584,33 @@ test("session keeps only net differences and tracks the saved revision", () => {
   assert.equal(session.dirty, true)
 })
 
+test("tab saves isolate other edits and discarding restores the saved snapshot in one undo step", () => {
+  const base = new Uint8Array(profile.size).fill(50)
+  setTestPokemon(base)
+  const session = new ProjectSession({ name: "tabs", document: createDocument(), species: readSpecies(base), items: [], moves: [], world, typeChart, maps: [] })
+  const first = new Set(["pokemon:1:hp"])
+  const both = new Set([...first, "pokemon:2:hp"])
+  session.edit(change)
+  session.edit({ ...change, id: 2, value: 120 })
+  const snapshot = session.snapshotFor(first)
+  assert.deepEqual(session.serialize(snapshot).changes, [change])
+  session.markSaved("tabs", snapshot)
+  assert.equal(session.dirty, true)
+  session.edit({ ...change, value: 50 })
+  assert.deepEqual(session.serialize(session.snapshotFor(first)).changes, [])
+  session.discardUnsaved(first)
+  assert.equal(session.value(1, "hp"), 100)
+  assert.equal(session.value(2, "hp"), 120)
+  session.undo()
+  session.discardUnsaved(both)
+  assert.equal(session.dirty, false)
+  session.undo()
+  assert.equal(session.value(1, "hp"), 50)
+  assert.equal(session.value(2, "hp"), 120)
+  session.redo()
+  assert.equal(session.dirty, false)
+})
+
 test("item changes validate, undo, migrate, and export without changing adjacent bytes", () => {
   const base = new Uint8Array(profile.size).fill(45)
   const item: Item = { id: 1, name: "Test Item", description: "Test", icon: null, artwork: "", original: { ...testItemValues, price: 11565, flingPower: 45 } }
@@ -1581,6 +1608,42 @@ test("closing a project supports cancel, save, discard and protection against ex
   assert.equal(await fs.readFile(filename, "utf8"), "external change")
   assert.equal((await run("export", input)).code, "NO_PROJECT")
   assert.equal(responses.length, 0)
+})
+
+test("preparing to leave preserves the active file until a switch succeeds", async context => {
+  const directory = await fs.mkdtemp(path.join(os.tmpdir(), "rb-studio-leave-"))
+  context.after(() => fs.rm(directory, { recursive: true, force: true }))
+  const filename = path.join(directory, "current.rbproj")
+  const invalid = path.join(directory, "invalid.rbproj")
+  await fs.writeFile(invalid, "broken")
+  const choices = [2, 1, 0, 0]
+  const run = createProjectFiles({
+    showSaveDialog: async () => ({ filePath: filename }),
+    showOpenDialog: async () => ({ canceled: true, filePaths: [] }),
+    showMessageBoxSync: options => {
+      assert.deepEqual(options.buttons, ["保存", "不保存", "取消"])
+      assert.equal(options.defaultId, 0)
+      assert.equal(options.cancelId, 2)
+      assert.ok(options.message.includes("current.rbproj"))
+      return choices.shift() ?? assert.fail("Unexpected leave prompt")
+    },
+  }, async () => ({ base: new Uint8Array(profile.size).fill(30), species: [], items: [], moves: [], world, typeChart, maps: [], wild: [] }))
+  const input = createDocument([change])
+  assert.equal((await run("create")).code, "OK")
+  const request = { document: input }
+  assert.equal((await run("prepare-leave", { ...request, tabs: { count: 0, label: "" } })).code, "INVALID_REQUEST")
+  assert.equal((await run("prepare-leave", request)).code, "CANCELED")
+  assert.deepEqual(await run("prepare-leave", request), { code: "OK", data: { name: "current.rbproj", saved: false } })
+  assert.equal((await run("open-file", invalid)).code, "INVALID_PROJECT")
+  assert.deepEqual(JSON.parse(await fs.readFile(filename, "utf8")), createDocument())
+  assert.deepEqual(await run("prepare-leave", request), { code: "OK", data: { name: "current.rbproj", saved: true } })
+  assert.equal((await run("open")).code, "CANCELED")
+  assert.deepEqual(JSON.parse(await fs.readFile(filename, "utf8")), input)
+  assert.equal((await run("save", createDocument())).code, "OK")
+  await fs.writeFile(filename, "external change")
+  assert.equal((await run("prepare-leave", request)).code, "PROJECT_CHANGED")
+  assert.equal(await fs.readFile(filename, "utf8"), "external change")
+  assert.equal(choices.length, 0)
 })
 
 test("save, cancel, failed open, external change, save as and export are isolated", async context => {

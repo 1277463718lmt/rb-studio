@@ -23,11 +23,11 @@ export function registerProject(window: BrowserWindow, dialogs: ProjectDialogs =
       return run(command, args[0])
     })
   }
-  window.webContents.on("will-prevent-unload", event => {
-    const result = dialogs.showMessageBoxSync({
-      type: "warning", buttons: ["取消", "放弃修改"], defaultId: 0, cancelId: 0,
-      message: "工程尚未保存或正在写入，确定要离开吗？",
-    })
-    if (result === 1) event.preventDefault()
+  let closing = false
+  window.on("close", () => { closing = true })
+  window.webContents.on("will-prevent-unload", () => {
+    if (!closing) return
+    closing = false
+    window.webContents.send("window:close-requested:v1")
   })
 }

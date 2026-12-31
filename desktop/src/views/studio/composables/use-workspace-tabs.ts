@@ -58,25 +58,45 @@ export function useWorkspaceTabs(session: Ref<ProjectSession | null>, modules: [
   const generation = ref(0)
   const unsaved = computed(() => {
     const project = session.value
-    const keys = new Set<string>()
+    const keys = new Map<string, Set<string>>()
     if (!project) return keys
-    function mark(change: ProjectChange) {
-      if (isMapChange(change)) for (const id of project!.mapTargets(change)) keys.add(`map:${id}`)
-      if (isSpeciesChange(change) && isDexField(change.field)) keys.add(`dex:${change.id}`)
-      else keys.add(resourceKey(changeModule(change), change.id, project!))
-      if (isWildChange(change)) keys.add(`map:${change.id & 65535}`)
+    function mark(key: string, change: ProjectChange) {
+      function add(resource: string) {
+        const fields = keys.get(resource) ?? new Set<string>()
+        fields.add(key)
+        keys.set(resource, fields)
+      }
+      if (isMapChange(change)) for (const id of project!.mapTargets(change)) add(`map:${id}`)
+      if (isSpeciesChange(change) && isDexField(change.field)) add(`dex:${change.id}`)
+      else add(resourceKey(changeModule(change), change.id, project!))
+      if (isWildChange(change)) add(`map:${change.id & 65535}`)
     }
     for (const [key, change] of project.changes) {
-      if (!sameValue(project.saved.get(key)?.value, change.value)) mark(change)
+      if (!sameValue(project.saved.get(key)?.value, change.value)) mark(key, change)
     }
     for (const [key, change] of project.saved) {
-      if (!project.changes.has(key)) mark(change)
+      if (!project.changes.has(key)) mark(key, change)
     }
     return keys
   })
 
+  function resourceKeys(tab: OpenTab): string[] {
+    return tab.module.id === "pokemon" ? [tab.id, `dex:${session.value?.nationalId(tab.selectedId)}`] : [tab.id]
+  }
+
   function isDirty(tab: OpenTab): boolean {
-    return unsaved.value.has(tab.id) || (tab.module.id === "pokemon" && unsaved.value.has(`dex:${session.value?.nationalId(tab.selectedId)}`))
+    return resourceKeys(tab).some(key => unsaved.value.has(key))
+  }
+
+  function unsavedFields(ids: readonly string[]): Set<string> {
+    const fields = new Set<string>()
+    for (const tab of opened.value) {
+      if (!ids.includes(tab.id)) continue
+      for (const resource of resourceKeys(tab)) {
+        for (const key of unsaved.value.get(resource) ?? []) fields.add(key)
+      }
+    }
+    return fields
   }
 
   const tabs = computed<EditorResource[]>(() => {
@@ -208,5 +228,5 @@ export function useWorkspaceTabs(session: Ref<ProjectSession | null>, modules: [
     if (next) activate(next)
   }
 
-  return { tabs, activeId, activeModule, activeModuleId, selectedId, generation, location, locate, select, switchModule, switchRecent, activate, keep, close }
+  return { tabs, activeId, activeModule, activeModuleId, selectedId, generation, location, locate, select, switchModule, switchRecent, activate, keep, close, unsavedFields }
 }
