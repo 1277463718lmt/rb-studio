@@ -34,7 +34,7 @@ export function useProject(onSelect: (moduleId: string, change?: ProjectChange) 
     { id: "save", label: "保存工程", shortcut: "Ctrl+S", reason: needsProject.value },
     { id: "save-as", label: "工程另存为…", shortcut: "Ctrl+Shift+S", reason: needsProject.value },
     { id: "export", label: "导出 ROM…", shortcut: "Ctrl+E", reason: needsProject.value },
-    { id: "close", label: "关闭工程", shortcut: "", reason: needsProject.value },
+    { id: "close", label: "关闭工程", shortcut: "Ctrl+K", reason: needsProject.value },
   ])
   const history = computed<ProjectAction[]>(() => [
     { id: "undo", label: "撤销", shortcut: "Ctrl+Z", reason: needsProject.value || (session.value?.undoStack.length ? "" : "没有可撤销的修改") },

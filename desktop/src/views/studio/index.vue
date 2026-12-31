@@ -286,7 +286,7 @@ const menus = computed<EditorMenu[]>(() => [
     id: "help",
     label: "帮助(H)",
     items: [
-      { id: "guide", label: "使用指南", shortcut: "F1" },
+      { id: "guide", label: "使用指南" },
       { id: "changelog", label: "更新日志" },
       { id: "help-separator", separator: true },
       { id: "update", label: "检查更新…", reason: electronVersion ? "" : "请在桌面端检查更新" },
@@ -593,16 +593,12 @@ function handleShellPointerDown(event: PointerEvent): void {
   openMenu.value = ""
 }
 
+function hasVisibleModal(): boolean {
+  return Array.from(document.querySelectorAll('[role="dialog"][aria-modal="true"]')).some(dialog => dialog.checkVisibility())
+}
+
 function handleKeyDown(event: KeyboardEvent): void {
   if (event.isComposing || event.defaultPrevented || changelogVisible.value || updateVisible.value) return
-  if (event.key === "F1" && !event.ctrlKey && !event.metaKey && !event.altKey && !event.shiftKey) {
-    event.preventDefault()
-    if (!event.repeat) {
-      openMenu.value = ""
-      guideVisible.value = !guideVisible.value
-    }
-    return
-  }
   if (aboutVisible.value || overviewVisible.value || guideVisible.value) return
   if (event.key === "Escape") openMenu.value = ""
   if ((event.ctrlKey || event.metaKey) && !event.altKey) {
@@ -614,7 +610,7 @@ function handleKeyDown(event: KeyboardEvent): void {
     }
     if (!event.shiftKey && (event.key.toLowerCase() === "w" || event.key === "Tab")) {
       event.preventDefault()
-      if (event.repeat || Array.from(document.querySelectorAll('[role="dialog"][aria-modal="true"]')).some(dialog => dialog.checkVisibility())) return
+      if (event.repeat || hasVisibleModal()) return
       if (document.activeElement instanceof HTMLElement) document.activeElement.blur()
       openMenu.value = ""
       if (event.key === "Tab") switchRecent()
@@ -631,7 +627,7 @@ function handleKeyDown(event: KeyboardEvent): void {
     if (action) {
       if (history.value.includes(action) && event.target instanceof Element && event.target.matches("input, textarea")) return
       event.preventDefault()
-      if (event.repeat) return
+      if (event.repeat || (action.id === "close" && hasVisibleModal())) return
       if (document.activeElement instanceof HTMLElement) document.activeElement.blur()
       openMenu.value = ""
       execute(action)
