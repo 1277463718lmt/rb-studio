@@ -634,14 +634,9 @@
   }
 }
 
-.studio-filename,
 .studio-notice {
   overflow: hidden;
   text-overflow: ellipsis;
-}
-
-.studio-filename {
-  max-width: 30%;
 }
 
 .studio-notice {
@@ -688,6 +683,14 @@
       color: var(--error-border);
       font-weight: var(--weight-semibold);
     }
+  }
+
+  .status-project {
+    display: inline-flex;
+    align-items: center;
+    gap: var(--space-1);
+    padding-left: 0;
+    border-left: 0;
   }
 
   .status-button {

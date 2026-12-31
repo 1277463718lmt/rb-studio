@@ -24,7 +24,7 @@
       <template v-if="session">
         <div class="studio-project-info">
           <div class="studio-project-head">
-            <strong>{{ session.name }}</strong>
+            <span>底版 ROM · {{ profile.name }}</span>
             <button
               type="button"
               class="studio-overview-button"
@@ -34,7 +34,6 @@
               总览
             </button>
           </div>
-          <span>底版 ROM · {{ profile.name }}</span>
         </div>
         <template v-if="currentMap && !scoped">
           <div class="tree-heading">地图头</div>

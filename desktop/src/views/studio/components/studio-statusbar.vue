@@ -1,9 +1,14 @@
 <template>
   <footer class="statusbar">
-    <AppIcon name="project" />
     <template v-if="session">
-      <span class="studio-filename" :title="session.name">{{ session.name }}</span>
-      <span class="status-item" :class="{ 'is-dirty': session.dirty }">{{ session.dirty ? '未保存' : '已保存' }}</span>
+      <span
+        class="status-item status-project"
+        :class="{ 'is-dirty': session.dirty }"
+        :title="session.name + ' · ' + (session.dirty ? '未保存' : '已保存')"
+      >
+        <AppIcon name="project" />
+        <span>{{ session.dirty ? '未保存' : '已保存' }}</span>
+      </span>
       <button
         type="button"
         class="status-item status-button"
