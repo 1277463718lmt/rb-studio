@@ -17,6 +17,10 @@
   --el-overlay-color-lighter: var(--overlay);
 }
 
+.el-overlay.el-modal-dialog {
+  background: linear-gradient(transparent var(--titlebar-height), var(--el-overlay-color-lighter) var(--titlebar-height));
+}
+
 .el-dialog {
   --el-dialog-bg-color: var(--surface-panel);
   --el-dialog-border-radius: var(--radius-panel);
